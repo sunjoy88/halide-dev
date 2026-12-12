@@ -3,6 +3,9 @@ name: Deploy Halide GitHub Pages
 on:
   push:
     branches: ["main"]
+    paths:
+      - "docs/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -30,11 +33,21 @@ jobs:
             clone --branch "${GITHUB_REF_NAME}" --depth 1 \
             "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" .
       - name: Setup Pages
+        id: pages
         uses: actions/configure-pages@v5
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
+        with:
+          enablement: true
+      - name: Explain skipped Pages deployment
+        if: steps.pages.outcome != 'success'
+        run: |
+          echo "::notice::GitHub Pages is not enabled or not supported on this repository (e.g., private repo on GitHub Free). Enable Settings -> Pages -> Source: GitHub Actions (or make the repo public) to deploy ./docs."
       - name: Upload docs artifact
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: "./docs"
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4
