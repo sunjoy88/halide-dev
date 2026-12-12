@@ -122,6 +122,7 @@ data class CaptureSettings(
     val cropAspectInCapture: Boolean = false,
     val dateImprintEnabled: Boolean = false,
     val wbWarmthOffset: Float = 0f,
+    val flashMode: FlashMode = FlashMode.OFF,
 )
 
 data class ScopeConfig(

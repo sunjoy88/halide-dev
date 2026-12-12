@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (e.g. v0.1.7)"
         required: true
-        default: "v0.1.0"
+        default: "v0.1.7"
 
 permissions:
   contents: write
@@ -59,6 +59,26 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure debug keystore exists
+        run: |
+          git log -1 --oneline || true
+          if [ ! -s debug.keystore ] && [ -s debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+          if [ ! -s debug.keystore ]; then
+            echo "debug.keystore not found; generating fresh standard Android debug keystore..."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ls -lh debug.keystore
+
       - name: Run unit tests and build debug APK
         run: |
           chmod +x gradlew
@@ -77,6 +97,12 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "release-assets/Halide-${TAG}-arm64.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "release-assets/Halide-latest.apk"
           sha256sum release-assets/*.apk > release-assets/checksums-sha256.txt
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Halide-${{ env.RELEASE_TAG }}-apk
+          path: release-assets/Halide-latest.apk
 
       - name: Prepare release notes from CHANGELOG
         run: |
@@ -97,11 +123,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" release-assets/* --clobber
-            gh release edit "${RELEASE_TAG}" --notes-file release-notes.md
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file release-notes.md
           else
             gh release create "${RELEASE_TAG}" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
               --title "Halide ${RELEASE_TAG}" \
               --latest \
               --notes-file release-notes.md

@@ -323,10 +323,10 @@ class MainViewModel @Inject constructor(
             probeReport.value = engine.initialize()
             engineInitialized = true
             // Restore persisted CaptureSettings (if any) over engine.initialize()'s
-            // freshly-probed defaults, before the stream starts.
+            // freshly-probed defaults, keeping Continuous Autofocus (AF-C) enabled by default.
             val saved = withContext(Dispatchers.IO) { settingsStore.load() }
             if (saved != null) {
-                engine.applySettings(saved)
+                engine.applySettings(saved.copy(focusDiopters = -1f))
             }
             pushActiveFilmLook(reloadLut = true)
             engine.setScopeConfig(scopeConfig.value)
@@ -509,6 +509,24 @@ class MainViewModel @Inject constructor(
 
     fun unlockFocus() {
         engine.unlockFocus()
+        viewModelScope.launch(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+    }
+
+    /** Returns immediately to Continuous Autofocus (AF-C) from AF-Lock or Manual Focus. */
+    fun ensureContinuousAf() {
+        val cur = engine.settings.value
+        val locked = focusState.value.locked
+        if (locked || cur.focusDiopters >= 0f || focusState.value.status != AfPointStatus.CONTINUOUS) {
+            engine.unlockFocus()
+            if (engine.settings.value.focusDiopters >= 0f) {
+                updateSettings { it.copy(focusDiopters = -1f) }
+            } else {
+                viewModelScope.launch(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+            }
+            uiMessage.value = "Continuous AF (AF-C) enabled"
+        } else {
+            uiMessage.value = "Continuous AF (AF-C) active"
+        }
     }
 
     fun onPreviewSurfaceAvailable(surface: Surface) = engine.setPreviewSurface(surface)

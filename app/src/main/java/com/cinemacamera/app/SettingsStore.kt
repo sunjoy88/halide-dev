@@ -5,6 +5,7 @@ import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.CaptureSettings
 import com.cinemacamera.domain.ColorPipelineMode
 import com.cinemacamera.domain.ExposureSettings
+import com.cinemacamera.domain.FlashMode
 import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.LogProfile
@@ -114,6 +115,7 @@ class SettingsStore @Inject constructor(
         put("cropAspectInCapture", s.cropAspectInCapture)
         put("dateImprintEnabled", s.dateImprintEnabled)
         put("wbWarmthOffset", s.wbWarmthOffset.toDouble())
+        put("flashMode", s.flashMode.name)
     }
 
     private fun read(o: JSONObject): CaptureSettings {
@@ -177,6 +179,8 @@ class SettingsStore @Inject constructor(
             cropAspectInCapture = o.optBoolean("cropAspectInCapture", defaults.cropAspectInCapture),
             dateImprintEnabled = o.optBoolean("dateImprintEnabled", defaults.dateImprintEnabled),
             wbWarmthOffset = o.optDouble("wbWarmthOffset", defaults.wbWarmthOffset.toDouble()).toFloat(),
+            flashMode = runCatching { FlashMode.valueOf(o.optString("flashMode")) }
+                .getOrDefault(defaults.flashMode),
         )
     }
 }

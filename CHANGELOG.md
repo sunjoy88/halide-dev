@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.1.7 — Pentax K1000 Classic Chrome UI & Default Continuous AF (AF-C)
+
+- **Continuous Autofocus (`AF-C`) Enabled by Default**: Launches with continuous autofocus active (`CONTROL_AF_MODE_CONTINUOUS_PICTURE` in `PHOTO` mode, `CONTROL_AF_MODE_CONTINUOUS_VIDEO` in `VIDEO` mode) and resets persisted focus locks on restart.
+- **50% Transparent Centered Telemetry Strip with Live `AF-C`**: Displays live shutter/aperture (or FPS/shutter angle), warm-amber ISO, EV trim, and a tappable `● AF-C` / `AF-L` / `MF` indicator right above the prime lens selector and shutter release.
+- **Pentax K1000 Classic Chrome Layout**:
+  - Brushed gunmetal-chrome top bezel with 5 borderless icon controls and expandable strips for **Aspect Ratio** (`FULL`, `4:3`, `1:1`, `16:9`), **Flash Mode** (`AUTO`, `ON`, `ALWAYS ON` torch, `OFF`), and **EV & Cold-to-Warm White Balance** (`AUTO EXP`/`MANUAL` + EV slider + gradient WB slider).
+  - Direct-manipulation viewfinder with tap-to-focus microprism dot-grid reticle + discoverable vertical EV bar, hairline rule-of-thirds grid, 120ms mechanical mirror-slap blackout, and 0.8s `THREADING LEADER...` overlay on stock switch.
+  - Pebble-grain black leatherette thumb-arc control deck framed by a `2dp` satin-chrome trim rail, featuring the recessed-glass prime lens detent pill, sculpted 35mm film canister selector with inline category-tabbed 5-across film drawer, brushed-chrome round shutter release, 3D stacked last-3-frames gallery button, and `PHOTO`/`VIDEO` pill toggle.
+
+## v0.1.6 — Deep Overexposed Highlight Purple-Tint Fix
+
+- **Automatic Hardware RAW Clip-Ceiling Detector**: Detects per-channel RAW16 saturation plateaus below the HAL's reported `SENSOR_INFO_WHITE_LEVEL` (including lower headroom ceilings and bit-depth container mismatches) and locks highlight reconstruction and saved DNG white levels to the sensor's real clip rail.
+- **2-Layer Highlight Reconstruction & Post-Matrix Magenta Safety Net**: Upgraded Bayer highlight recovery to quadratic unclipped-channel weighting with multi-channel convergence (`0.72..0.90` soft knee) plus a post-IDT highlight magenta guard that absorbs CMOS analog soft knees without affecting skin tones, warm lamps, blue skies, or real magenta subjects.
+- **Authoritative RAW White Balance Priority**: Prefers `SENSOR_NEUTRAL_COLOR_POINT` (`AsShotNeutral`) over ISP-space `COLOR_CORRECTION_GAINS` so RAW buffers receive true sensor-space white balance gains.
+- **CFA-Safe Spatial Denoising**: Fixed cross-channel Bayer bleeding in the film debayer denoise path so Green pixels no longer leak into Red/Blue channels when noise reduction is enabled.
+
+## v0.1.5 — Kodak Aerochrome III 1443 Color Infrared LUT & Overexposed Highlight Fix
+
+- **Kodak Aerochrome III 1443 Film Stock (69 Stocks Total)**: Added a custom 33×33×33 Cineon 3D LUT (`LOOK68.LUT`) simulating Kodak Aerochrome III E-6 color infrared film with a Wratten #15 filter — transforming healthy foliage into luminous crimson/ruby-pink, shifting reds to golden-amber, deepening skies to cobalt-cyan, and keeping neutrals clean.
+- **Overexposed Highlight Reconstruction (Purple Tint Fix)**: Added per-frame dynamic sensor black/white level tracking (`SENSOR_DYNAMIC_BLACK_LEVEL` / `SENSOR_DYNAMIC_WHITE_LEVEL`) and clipped-channel highlight reconstruction in the native OpenGL ES debayer & film shaders to eliminate purple/magenta tinting in blown highlights.
+- **CI Release Pipeline Fix**: Automatically restores `debug.keystore` from `debug.keystore.base64` during clean GitHub Actions builds and publishes workflow APK artifacts alongside GitHub Releases.
+
 ## v0.1.4 — Titanium Shutter Identity, Barlow Condensed UI & Expanding Iris Splash
 
 - **Titanium 7-Blade Shutter Brand Identity**: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and `HALIDE` tracked calibration lockup.

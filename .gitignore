@@ -19,6 +19,7 @@ design/
 # Signing material — never commit to a public repo
 *.jks
 *.keystore
+!debug.keystore.base64
 *.p12
 keystore.properties
 signing.properties

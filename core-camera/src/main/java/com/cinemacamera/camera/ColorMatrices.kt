@@ -154,46 +154,110 @@ object ColorMatrices {
     }
 
     /**
-     * Sensor-space Bayer highlight reconstruction matching `reconstructHighlights`
+     * Layer 1: Sensor-space Bayer highlight reconstruction matching `reconstructHighlights`
      * in `film_renderer.cpp` and `gl_debayer.cpp`.
      *
-     * Reconstructs clipped channels before the color matrix using unclipped channel
-     * estimates and smoothly converges to neutral highlight luminance as all three
-     * channels saturate, preventing green-first clipping from turning bright
-     * overexposed highlights purple/magenta under high R/B white-balance gains.
+     * Reconstructs clipped channels relative to the effective per-channel hardware clip
+     * ceiling [clipNorm] before applying the color matrix so green-first saturation
+     * (hard rail or CMOS soft knee) cannot turn overexposed highlights purple/magenta.
      */
-    fun reconstructHighlights(rawRgb: FloatArray, effGain: FloatArray): FloatArray {
+    fun reconstructHighlights(
+        rawRgb: FloatArray,
+        effGain: FloatArray,
+        clipNorm: FloatArray = floatArrayOf(1f, 1f, 1f),
+    ): FloatArray {
         val r = rawRgb[0].coerceIn(0f, 1f)
         val g = rawRgb[1].coerceIn(0f, 1f)
         val b = rawRgb[2].coerceIn(0f, 1f)
         val gr = effGain[0].coerceAtLeast(0.001f)
         val gg = effGain[1].coerceAtLeast(0.001f)
         val gb = effGain[2].coerceAtLeast(0.001f)
+        val cr = clipNorm[0].coerceAtLeast(0.05f)
+        val cg = clipNorm[1].coerceAtLeast(0.05f)
+        val cb = clipNorm[2].coerceAtLeast(0.05f)
+
+        val relR = (r / cr).coerceIn(0f, 1f)
+        val relG = (g / cg).coerceIn(0f, 1f)
+        val relB = (b / cb).coerceIn(0f, 1f)
 
         val wbR = r * gr
         val wbG = g * gg
         val wbB = b * gb
 
-        val cR = smoothstep(0.82f, 0.94f, r)
-        val cG = smoothstep(0.82f, 0.94f, g)
-        val cB = smoothstep(0.82f, 0.94f, b)
+        val cR = smoothstep(0.72f, 0.90f, relR)
+        val cG = smoothstep(0.72f, 0.90f, relG)
+        val cB = smoothstep(0.72f, 0.90f, relB)
         if (maxOf(cR, cG, cB) <= 0.0001f) {
             return floatArrayOf(wbR, wbG, wbB)
         }
 
-        val uR = 1f - cR
-        val uG = 1f - cG
-        val uB = 1f - cB
+        val iR = 1f - cR
+        val iG = 1f - cG
+        val iB = 1f - cB
+        val uR = iR * iR
+        val uG = iG * iG
+        val uB = iB * iB
         val uSum = uR + uG + uB
         val maxCh = maxOf(wbR, wbG, wbB)
         val unclippedEst = if (uSum > 1e-4f) (wbR * uR + wbG * uG + wbB * uB) / uSum else maxCh
-        val allClipBlend = 1f - smoothstep(0f, 0.85f, uSum)
-        val target = unclippedEst * (1f - allClipBlend) + maxCh * allClipBlend
+        val multiClip = 1f - smoothstep(0.15f, 1.65f, uSum)
+        val target = unclippedEst * (1f - multiClip) + maxCh * multiClip
+        val minRB = minOf(wbR, wbB)
+        val gTarget = if (cG > 0f) maxOf(target, minRB) else target
 
+        var outR = wbR * (1f - cR) + maxOf(wbR, target) * cR
+        var outG = wbG * (1f - cG) + maxOf(wbG, gTarget) * cG
+        var outB = wbB * (1f - cB) + maxOf(wbB, target) * cB
+
+        val allHi = smoothstep(0.76f, 0.92f, minOf(relR, minOf(relG, relB)))
+        if (allHi > 0.0001f) {
+            val peak = maxOf(outR, maxOf(outG, outB))
+            outR = outR * (1f - allHi) + peak * allHi
+            outG = outG * (1f - allHi) + peak * allHi
+            outB = outB * (1f - allHi) + peak * allHi
+        }
+
+        return floatArrayOf(outR, outG, outB)
+    }
+
+    /**
+     * Layer 2: Post-matrix highlight magenta safety net matching `suppressHighlightMagenta`
+     * in `film_renderer.cpp` and `gl_debayer.cpp`.
+     */
+    fun suppressHighlightMagenta(
+        srgb: FloatArray,
+        rawRgb: FloatArray,
+        effGain: FloatArray,
+        clipNorm: FloatArray = floatArrayOf(1f, 1f, 1f),
+    ): FloatArray {
+        val sr = srgb[0].coerceAtLeast(0f)
+        val sg = srgb[1].coerceAtLeast(0f)
+        val sb = srgb[2].coerceAtLeast(0f)
+        val cr = clipNorm[0].coerceAtLeast(0.05f)
+        val cg = clipNorm[1].coerceAtLeast(0.05f)
+        val cb = clipNorm[2].coerceAtLeast(0.05f)
+        val relG = (rawRgb[1].coerceIn(0f, 1f) / cg).coerceIn(0f, 1f)
+        val minRB = minOf(sr, sb)
+        if (minRB <= sg || relG <= 0.55f) {
+            return floatArrayOf(sr, sg, sb)
+        }
+        val gr = effGain[0].coerceAtLeast(0.001f)
+        val gg = effGain[1].coerceAtLeast(0.001f)
+        val gb = effGain[2].coerceAtLeast(0.001f)
+        val whiteCeil = minOf(gr * cr, minOf(gg * cg, gb * cb))
+        val maxS = maxOf(sr, maxOf(sg, sb))
+        val gHi = smoothstep(0.55f, 0.76f, relG)
+        val lumHi = smoothstep(0.75f * whiteCeil, 1.15f * whiteCeil, maxS)
+        val magFix = gHi * lumHi
+        if (magFix <= 0.0001f) {
+            return floatArrayOf(sr, sg, sb)
+        }
+        val luma = 0.2126f * sr + 0.7152f * sg + 0.0722f * sb
+        val neutralHi = maxOf(luma, 0.5f * (maxS + minRB))
         return floatArrayOf(
-            wbR * (1f - cR) + maxOf(wbR, target) * cR,
-            wbG * (1f - cG) + maxOf(wbG, target) * cG,
-            wbB * (1f - cB) + maxOf(wbB, target) * cB,
+            sr * (1f - magFix) + neutralHi * magFix,
+            sg * (1f - magFix) + neutralHi * magFix,
+            sb * (1f - magFix) + neutralHi * magFix,
         )
     }
 

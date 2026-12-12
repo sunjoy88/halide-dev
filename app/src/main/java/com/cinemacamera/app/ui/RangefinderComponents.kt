@@ -1,12 +1,16 @@
 package com.cinemacamera.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,8 +23,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,35 +32,37 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -68,28 +74,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemacamera.app.OpticalZoomMapper
+import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.CaptureSettings
 import com.cinemacamera.domain.ColorPipelineMode
+import com.cinemacamera.domain.FilmCategory
 import com.cinemacamera.domain.FilmStock
+import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.LiveExposureReadout
 import com.cinemacamera.domain.RollState
 import com.cinemacamera.domain.SensorInfo
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
-private val STANDARD_ISO_STOPS = listOf(50, 100, 200, 400, 800, 1600, 3200, 6400)
-
-/** Engraved machined chassis plate seam (1dp shadow above 1dp highlight). */
+/** Engraved machined chassis plate seam (1dp shadow above 1dp chrome outline). */
 @Composable
 fun MachinedSeamDivider(
     modifier: Modifier = Modifier,
@@ -98,29 +102,164 @@ fun MachinedSeamDivider(
     if (vertical) {
         Row(modifier = modifier.fillMaxHeight().width(2.dp)) {
             Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(SeamShadow))
-            Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(SeamHighlight))
+            Box(modifier = Modifier.fillMaxHeight().width(1.dp).background(K1000OutlineSubtle))
         }
     } else {
         Column(modifier = modifier.fillMaxWidth().height(2.dp)) {
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SeamShadow))
-            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SeamHighlight))
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(K1000OutlineSubtle))
         }
     }
 }
 
-/** Recessed smoked instrument gauge window with inner bevel shadow. */
+/** Pentax K1000 Classic Chrome 2dp solid #C8CDD4 trim rail. */
+@Composable
+fun K1000ChromeTrimDivider(
+    modifier: Modifier = Modifier,
+    vertical: Boolean = false,
+) {
+    if (vertical) {
+        Row(modifier = modifier.fillMaxHeight().width(2.dp)) {
+            Box(modifier = Modifier.fillMaxHeight().width(2.dp).background(K1000SecondaryChrome))
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(K1000SecondaryChrome),
+        )
+    }
+}
+
+/**
+ * Brushed gunmetal-chrome chassis surface (`.brushed-chassis` from Stitch K1000 Classic Chrome):
+ * horizontal metallic reflection sweep with 1dp alternating brushed striations and top specular edge.
+ */
+@Composable
+fun BrushedChassisBackground(
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0.00f to K1000ChassisStop0,
+                0.26f to K1000ChassisStop1,
+                0.50f to K1000ChassisStop2,
+                0.76f to K1000ChassisStop3,
+                1.00f to K1000ChassisStop4,
+            ),
+        )
+        val band = 1.dp.toPx().coerceAtLeast(1f)
+        var y = 0f
+        var row = 0
+        while (y < size.height) {
+            drawRect(
+                color = if (row % 2 == 0) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.12f),
+                topLeft = Offset(0f, y),
+                size = Size(size.width, band),
+            )
+            y += band
+            row++
+        }
+        // Top specular rim & bottom recessed shadow
+        drawLine(
+            color = Color.White.copy(alpha = 0.22f),
+            start = Offset(0f, 0.5f),
+            end = Offset(size.width, 0.5f),
+            strokeWidth = 1.dp.toPx(),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),
+                startY = (size.height - 4.dp.toPx()).coerceAtLeast(0f),
+                endY = size.height,
+            ),
+            topLeft = Offset(0f, (size.height - 4.dp.toPx()).coerceAtLeast(0f)),
+            size = Size(size.width, 4.dp.toPx()),
+        )
+    }
+}
+
+/**
+ * Pentax K1000 pebble-grain black vulcanite leatherette deck (`.brushed-deck` from Stitch):
+ * deep #16171A textured leatherette with vertical shading and inset top shadow beneath the
+ * 2dp `#C8CDD4` classic chrome trim rail.
+ */
+@Composable
+fun K1000LeatheretteDeckBackground(
+    modifier: Modifier = Modifier,
+    topChromeRail: Boolean = true,
+) {
+    Canvas(modifier = modifier.background(K1000DeckBase)) {
+        val step = 6.5.dp.toPx()
+        val r = 1.35.dp.toPx()
+        val cols = (size.width / step).toInt() + 1
+        val rows = (size.height / step).toInt() + 1
+        for (row in 0..rows) {
+            val rowOffset = if (row % 2 == 0) 0f else step * 0.5f
+            val y = row * step
+            for (col in 0..cols) {
+                val hash = ((row * 73856093) xor (col * 19349663)) and 0xFF
+                val jitterX = ((hash and 0x0F) / 15f - 0.5f) * step * 0.34f
+                val jitterY = (((hash shr 4) and 0x0F) / 15f - 0.5f) * step * 0.34f
+                val x = col * step + rowOffset + jitterX
+                val py = y + jitterY
+                drawCircle(
+                    color = K1000VulcanitePebbleLo,
+                    radius = r * 1.15f,
+                    center = Offset(x + 0.5f, py + 0.7f),
+                )
+                drawCircle(
+                    color = if ((hash and 1) == 0) K1000VulcanitePebbleHi else Color(0xFF1A1C21),
+                    radius = r,
+                    center = Offset(x, py),
+                )
+            }
+        }
+        // Stitch vertical vignette overlay
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to Color.Black.copy(alpha = 0.30f),
+                0.20f to Color.Black.copy(alpha = 0.08f),
+                1.00f to Color.Black.copy(alpha = 0.36f),
+            ),
+        )
+        // Inset top shadow under the chrome trim rail
+        val shadowH = 6.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent),
+                startY = 0f,
+                endY = shadowH,
+            ),
+            size = Size(size.width, shadowH),
+        )
+        if (topChromeRail) {
+            drawRect(
+                color = K1000SecondaryChrome,
+                topLeft = Offset.Zero,
+                size = Size(size.width, 2.dp.toPx()),
+            )
+        }
+    }
+}
+
+/** Recessed instrument glass surface (`.recessed-glass` from Stitch). */
 @Composable
 fun RecessedGaugeWell(
     modifier: Modifier = Modifier,
     radius: Dp = 6.dp,
-    borderColor: Color = GaugeWellEdge,
+    borderColor: Color = K1000Outline,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(GaugeWellBg)
+            .background(
+                Brush.verticalGradient(listOf(K1000RecessedTop, K1000RecessedBottom)),
+            )
             .border(1.dp, borderColor, shape),
     ) {
         Box(
@@ -129,7 +268,7 @@ fun RecessedGaugeWell(
                 .height(4.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xDD020203), Color.Transparent),
+                        listOf(Color(0xCC000000), Color.Transparent),
                     ),
                 ),
         )
@@ -138,491 +277,12 @@ fun RecessedGaugeWell(
 }
 
 /**
- * Top Rangefinder recessed Manual ISO + Auto (`A`) dial window.
- * Horizontally scrubs between `A` (Auto ISO) and hardware ISO stops;
- * double-tap resets smoothly to `A`.
+ * Centered Above Shutter: Prime Lens Detent Pill (`recessed-glass`, rounded-full).
+ * Shows the device's real 35mm-equivalent optical focal stops (e.g. `15mm · 24mm · 50mm · 100mm`).
+ * Tap any focal length to jump cleanly; drag horizontally across the pill to open continuous Vernier zoom.
  */
 @Composable
-fun BrassIsoRulerDial(
-    isAuto: Boolean,
-    manualIso: Int,
-    liveIso: Int,
-    isoMin: Int,
-    isoMax: Int,
-    onIsoChange: (iso: Int?, commit: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    height: Dp = 42.dp,
-) {
-    val haptics = LocalHapticFeedback.current
-    val stops = remember(isoMin, isoMax) {
-        val hwStops = STANDARD_ISO_STOPS.filter { it in isoMin..isoMax }
-            .ifEmpty { listOf(isoMin, ((isoMin + isoMax) / 2).coerceAtLeast(isoMin), isoMax).distinct().sorted() }
-        listOf(0) + hwStops
-    }
-
-    val targetIndex = remember(isAuto, manualIso, stops) {
-        if (isAuto) 0f
-        else stops.drop(1).withIndex().minByOrNull { abs(it.value - manualIso) }?.index?.plus(1)?.toFloat() ?: 1f
-    }
-
-    var dragging by remember { mutableStateOf(false) }
-    var dragIndex by remember { mutableFloatStateOf(targetIndex) }
-    LaunchedEffect(targetIndex, dragging) {
-        if (!dragging) dragIndex = targetIndex
-    }
-
-    val animatedIndex by animateFloatAsState(
-        targetValue = if (dragging) dragIndex else targetIndex,
-        animationSpec = if (dragging) tween(0) else spring(stiffness = Spring.StiffnessMediumLow),
-        label = "isoDialScroll",
-    )
-
-    var lastTickBucket by remember { mutableIntStateOf(-1) }
-    val latestOnChange by rememberUpdatedState(onIsoChange)
-    val latestStops by rememberUpdatedState(stops)
-    val stepPx = with(LocalDensity.current) { 34.dp.toPx() }
-    val activeIdxRounded = animatedIndex.roundToInt().coerceIn(0, stops.lastIndex)
-    val activeStopVal = stops[activeIdxRounded]
-
-    val a11yText = if (isAuto) {
-        "Exposure ISO dial: Auto (live ISO ${if (liveIso > 0) liveIso else manualIso}). Drag horizontally to set manual ISO, double tap for Auto."
-    } else {
-        "Exposure ISO dial: Manual ISO $manualIso. Drag horizontally to adjust, double tap for Auto."
-    }
-
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 152.dp, minHeight = 48.dp)
-            .semantics { contentDescription = a11yText }
-            .pointerInput(stops) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        latestOnChange(null, true)
-                    },
-                    onTap = { tapOffset ->
-                        val center = size.width * 0.5f
-                        val dir = if (tapOffset.x < center - 24f) -1 else if (tapOffset.x > center + 24f) 1 else 0
-                        if (dir != 0) {
-                            val nextIdx = (dragIndex.roundToInt() + dir).coerceIn(0, latestStops.lastIndex)
-                            val nextStop = latestStops[nextIdx]
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            latestOnChange(if (nextStop == 0) null else nextStop, true)
-                        }
-                    },
-                )
-            }
-            .pointerInput(stops, stepPx) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        dragging = true
-                        dragIndex = targetIndex
-                        lastTickBucket = dragIndex.roundToInt()
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        val deltaIdx = -dragAmount / stepPx.coerceAtLeast(1f)
-                        dragIndex = (dragIndex + deltaIdx).coerceIn(0f, latestStops.lastIndex.toFloat())
-                        val snappedIdx = dragIndex.roundToInt().coerceIn(0, latestStops.lastIndex)
-                        if (snappedIdx != lastTickBucket) {
-                            lastTickBucket = snappedIdx
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val st = latestStops[snappedIdx]
-                            latestOnChange(if (st == 0) null else st, false)
-                        }
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        val snappedIdx = dragIndex.roundToInt().coerceIn(0, latestStops.lastIndex)
-                        dragIndex = snappedIdx.toFloat()
-                        val st = latestStops[snappedIdx]
-                        latestOnChange(if (st == 0) null else st, true)
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        val snappedIdx = dragIndex.roundToInt().coerceIn(0, latestStops.lastIndex)
-                        val st = latestStops[snappedIdx]
-                        latestOnChange(if (st == 0) null else st, true)
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        RecessedGaugeWell(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height),
-            radius = 7.dp,
-        ) {
-            // Engraved ticks + glowing brass triangle pointer
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val cx = w * 0.5f
-                val subSteps = 4
-                val totalSub = (stops.size - 1) * subSteps
-                val minVisibleX = 8.dp.toPx()
-                val maxVisibleX = w - 8.dp.toPx()
-
-                for (s in 0..totalSub) {
-                    val fIdx = s.toFloat() / subSteps
-                    val tx = cx + (fIdx - animatedIndex) * stepPx
-                    if (tx < minVisibleX || tx > maxVisibleX) continue
-                    val isMajor = s % subSteps == 0
-                    val isSelectedTick = isMajor && abs(fIdx - activeIdxRounded) < 0.05f
-                    val distAlpha = (1f - (abs(tx - cx) / (w * 0.55f))).coerceIn(0.22f, 1f)
-                    val tickH = if (isMajor) 7.5.dp.toPx() else 4.dp.toPx()
-                    val tickYBottom = h - 7.5.dp.toPx()
-                    drawLine(
-                        color = when {
-                            isSelectedTick -> BrassHighlight
-                            isMajor -> InkMuted.copy(alpha = distAlpha)
-                            else -> Color(0xFF4D525C).copy(alpha = distAlpha)
-                        },
-                        start = Offset(tx, tickYBottom - tickH),
-                        end = Offset(tx, tickYBottom),
-                        strokeWidth = if (isSelectedTick) 1.6.dp.toPx() else 1.dp.toPx(),
-                    )
-                }
-
-                // Glowing brass index triangle at bottom center
-                val ptrW = 8.dp.toPx()
-                val ptrH = 5.dp.toPx()
-                val base = h - 1.5.dp.toPx()
-                val ptrPath = Path().apply {
-                    moveTo(cx, base - ptrH)
-                    lineTo(cx + ptrW * 0.5f, base)
-                    lineTo(cx - ptrW * 0.5f, base)
-                    close()
-                }
-                drawPath(ptrPath, color = BrassHighlight)
-            }
-
-            // Tabular stop numerals anchored cleanly above ticks
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 6.dp, top = 4.dp, end = 6.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-            ) {
-                val boxWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
-                val labelW = 40.dp
-                val labelHalfPx = with(LocalDensity.current) { (labelW * 0.5f).toPx() }
-                stops.forEachIndexed { idx, stopVal ->
-                    val relPx = (idx - animatedIndex) * stepPx
-                    val xCenterPx = boxWidthPx * 0.5f + relPx
-                    if (xCenterPx > labelHalfPx * 0.4f && xCenterPx < boxWidthPx - labelHalfPx * 0.4f) {
-                        val isCenter = idx == activeIdxRounded
-                        val distFrac = (abs(relPx) / (boxWidthPx * 0.52f)).coerceIn(0f, 1f)
-                        val label = when {
-                            stopVal == 0 && isCenter -> "[A]"
-                            stopVal == 0 -> "A"
-                            isCenter -> "[$stopVal]"
-                            else -> "$stopVal"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(labelW)
-                                .offset { IntOffset((xCenterPx - labelHalfPx).roundToInt(), 0) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MonoText(
-                                text = label,
-                                color = if (isCenter) BrassHighlight else InkMuted.copy(alpha = (1f - distFrac * 0.6f).coerceIn(0.35f, 0.9f)),
-                                size = 10,
-                                weight = if (isCenter) FontWeight.Bold else FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Recessed 35mm film canister hardware slot displaying active film stock emulsion / roll state.
- */
-@Composable
-fun FilmCanisterButton(
-    settings: CaptureSettings,
-    activeStock: FilmStock?,
-    rollState: RollState,
-    expanded: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isFilm = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK && activeStock != null
-    val canisterBg = if (isFilm) parseHexColor(activeStock!!.badge.bgHex, CardSurface) else ElevatedSurface
-    val canisterAccent = if (isFilm) parseHexColor(activeStock!!.badge.accentHex, BrassMid) else LiveGreen
-    val canisterFg = contrastForegroundFor(canisterBg)
-    val stockShort = if (isFilm) {
-        activeStock!!.name.uppercase()
-            .replace("CINESTILL ", "")
-            .replace("FUJICHROME ", "")
-            .replace("KODAK ", "")
-            .replace("ILFORD ", "")
-            .replace(Regex("\\s+\\d{2,4}$"), "")
-            .take(6)
-    } else {
-        settings.logProfile.name.take(5)
-    }
-    val subIso = if (isFilm) activeStock!!.boxIso.toString() else "LOG"
-    val rollBadge = when {
-        rollState.enabled -> String.format(Locale.US, "ROLL %02d", rollState.rollNumber)
-        isFilm -> "69 STK"
-        else -> "PRO LOG"
-    }
-
-    RecessedGaugeWell(
-        modifier = modifier
-            .defaultMinSize(minWidth = 82.dp, minHeight = 76.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics {
-                contentDescription = "Film stock $stockShort $subIso, tap to choose film look"
-            },
-        radius = 8.dp,
-        borderColor = if (expanded) BrassHighlight else GaugeWellEdge,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            MonoText(
-                text = "FILM",
-                color = InkEngraved,
-                size = 9,
-                weight = FontWeight.Bold,
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                // 35mm metal film cartridge + label wrap
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 14.dp, height = 3.dp)
-                            .clip(RoundedCornerShape(topStart = 1.dp, topEnd = 1.dp))
-                            .background(InkMuted),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(width = 32.dp, height = 38.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFF1E2025))
-                            .border(1.dp, Color(0xFF4C525E), RoundedCornerShape(3.dp))
-                            .padding(1.5.dp),
-                    ) {
-                        Row(modifier = Modifier.fillMaxSize().background(canisterBg)) {
-                            Box(modifier = Modifier.width(3.dp).fillMaxHeight().background(canisterAccent))
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(vertical = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                androidx.compose.material3.Text(
-                                    text = stockShort.uppercase(Locale.US),
-                                    color = canisterFg,
-                                    fontSize = 6.5.sp,
-                                    fontFamily = BarlowCondensed,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.6.sp,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                                androidx.compose.material3.Text(
-                                    text = subIso.uppercase(Locale.US),
-                                    color = canisterFg,
-                                    fontSize = 7.sp,
-                                    fontFamily = BarlowCondensed,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.6.sp,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Perforated 35mm film tongue leader + ROLL tag
-                Column(
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 25.dp, height = 19.dp)
-                            .background(Color(0xFF282B31))
-                            .border(0.75.dp, Color(0xFF474C56)),
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val holeW = 3.dp.toPx()
-                            val holeH = 2.5.dp.toPx()
-                            val step = 6.dp.toPx()
-                            var hx = 3.dp.toPx()
-                            while (hx + holeW <= size.width - 2.dp.toPx()) {
-                                drawRect(GaugeWellBg, Offset(hx, 2.dp.toPx()), Size(holeW, holeH))
-                                drawRect(GaugeWellBg, Offset(hx, size.height - 4.5.dp.toPx()), Size(holeW, holeH))
-                                hx += step
-                            }
-                        }
-                    }
-                    MonoText(
-                        text = rollBadge,
-                        color = BrassHighlight,
-                        size = 7,
-                        weight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 2.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Tactile machined shutter / CINE record trigger with 32 radial knurled ridges,
- * deep crimson anodized collar, and brushed brass center plunger.
- */
-@Composable
-fun KnurledShutterButton(
-    isCine: Boolean,
-    isRecording: Boolean,
-    busy: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    buttonSize: Dp = 76.dp,
-) {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = when {
-            pressed -> 0.92f
-            busy -> 0.94f
-            else -> 1.0f
-        },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
-        label = "knurledShutterScale",
-    )
-    val collarColor by animateColorAsState(
-        targetValue = if (isCine && isRecording) RecSignalRed else ShutterCrimson,
-        animationSpec = tween(180),
-        label = "shutterCollar",
-    )
-
-    Box(
-        modifier = modifier
-            .size(buttonSize)
-            .scale(scale)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-            ) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onClick()
-            }
-            .semantics {
-                contentDescription = if (isCine) {
-                    if (isRecording) "Stop Video Recording" else "Start Video Recording"
-                } else {
-                    "Capture Photograph"
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val cx = w * 0.5f
-            val cy = w * 0.5f
-            val rOuter = w * 0.49f
-
-            // Outer dark machined skirt
-            drawCircle(color = Color(0xFF191B20), radius = rOuter, center = Offset(cx, cy))
-            drawCircle(
-                color = Color(0xFF3E424C),
-                radius = rOuter - 0.8.dp.toPx(),
-                center = Offset(cx, cy),
-                style = Stroke(width = 1.2.dp.toPx()),
-            )
-
-            // 32 radial knurled notches
-            val rKnurlInner = rOuter * 0.80f
-            val rKnurlOuter = rOuter * 0.98f
-            val tickStroke = 1.6.dp.toPx()
-            for (k in 0 until 32) {
-                val angle = (k * 2.0 * PI / 32.0)
-                val x1 = cx + (rKnurlInner * cos(angle)).toFloat()
-                val y1 = cy + (rKnurlInner * sin(angle)).toFloat()
-                val x2 = cx + (rKnurlOuter * cos(angle)).toFloat()
-                val y2 = cy + (rKnurlOuter * sin(angle)).toFloat()
-                drawLine(Color(0xFF3A3E48), Offset(x1, y1), Offset(x2, y2), strokeWidth = tickStroke, cap = StrokeCap.Round)
-            }
-
-            // Recessed bezel groove + crimson collar ring
-            drawCircle(color = GaugeWellBg, radius = rOuter * 0.78f, center = Offset(cx, cy))
-            drawCircle(color = collarColor, radius = rOuter * 0.72f, center = Offset(cx, cy))
-
-            if (isCine && isRecording) {
-                // CINE active stop indicator: glowing crimson face + rounded stop square
-                drawCircle(color = GaugeWellBg, radius = rOuter * 0.54f, center = Offset(cx, cy))
-                val sq = rOuter * 0.58f
-                drawRoundRect(
-                    color = RecSignalRed,
-                    topLeft = Offset(cx - sq * 0.5f, cy - sq * 0.5f),
-                    size = Size(sq, sq),
-                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                )
-                drawRoundRect(
-                    color = BrassHighlight.copy(alpha = 0.85f),
-                    topLeft = Offset(cx - sq * 0.5f, cy - sq * 0.5f),
-                    size = Size(sq, sq),
-                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                    style = Stroke(width = 1.5.dp.toPx()),
-                )
-            } else {
-                // Brushed brass center plunger
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(BrassHighlight, BrassMid, BrassDim),
-                        center = Offset(cx - rOuter * 0.10f, cy - rOuter * 0.12f),
-                        radius = rOuter * 0.65f,
-                    ),
-                    radius = rOuter * 0.50f,
-                    center = Offset(cx, cy),
-                )
-                drawCircle(
-                    color = BrassHighlight.copy(alpha = 0.75f),
-                    radius = rOuter * 0.50f,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                if (isCine) {
-                    // Subtle crimson inner tally center for CINE standby distinction
-                    drawCircle(color = RecSignalRed, radius = rOuter * 0.16f, center = Offset(cx, cy))
-                }
-            }
-        }
-    }
-}
-
-/**
- * Smoked horizontal focal-length mechanical selector window displaying ONLY the device's
- * detected 35mm-equivalent optical focal stops (e.g. `15 · [24] · 50 · 100`).
- * Supports tapping any stop directly or horizontal drag for continuous zoom + Vernier reveal.
- */
-@Composable
-fun FocalTrackWindow(
+fun K1000PrimeLensPill(
     topology: OpticalZoomMapper.ZoomTopology,
     currentZoom: Float,
     equivFocalMm: Int,
@@ -631,7 +291,7 @@ fun FocalTrackWindow(
     onSelectOpticalStop: (OpticalZoomMapper.OpticalStop) -> Unit,
     onExpandVernier: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    windowHeight: Dp = 38.dp,
+    compact: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val marks = remember(topology.quickMarks, topology.stops, topology.defaultEquivFocalMm) {
@@ -648,58 +308,17 @@ fun FocalTrackWindow(
     val activeIdx = remember(marks, currentZoom) {
         marks.withIndex().minByOrNull { abs(it.value.first - currentZoom) }?.index ?: 0
     }
-    val targetSlotFrac = remember(marks, currentZoom) {
-        if (marks.size <= 1) {
-            0.5f
-        } else {
-            val zVals = marks.map { it.first }
-            val slotFloat = when {
-                currentZoom <= zVals.first() -> 0f
-                currentZoom >= zVals.last() -> zVals.lastIndex.toFloat()
-                else -> {
-                    var seg = 0
-                    for (i in 0 until zVals.lastIndex) {
-                        if (currentZoom >= zVals[i] && currentZoom <= zVals[i + 1]) {
-                            seg = i
-                            break
-                        }
-                    }
-                    val span = (zVals[seg + 1] - zVals[seg]).coerceAtLeast(1e-4f)
-                    seg + ((currentZoom - zVals[seg]) / span).coerceIn(0f, 1f)
-                }
-            }
-            ((slotFloat + 0.5f) / marks.size.toFloat()).coerceIn(0.08f, 0.92f)
-        }
-    }
-    val lugFrac by animateFloatAsState(
-        targetValue = targetSlotFrac,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "focalLugFrac",
-    )
 
     var widthPx by remember { mutableFloatStateOf(1f) }
     var lastHapticIdx by remember { mutableIntStateOf(-1) }
     val latestOnDrag by rememberUpdatedState(onZoomDrag)
     val latestOnCommit by rememberUpdatedState(onZoomCommit)
     val latestExpand by rememberUpdatedState(onExpandVernier)
+    val hPadPx = with(LocalDensity.current) { 8.dp.toPx() }
 
-    val hPadPx = with(LocalDensity.current) { 4.dp.toPx() }
-    val lugHalfPx = with(LocalDensity.current) { 6.dp.toPx() }
-
-    Box(
+    RecessedGaugeWell(
         modifier = modifier
-            .defaultMinSize(minWidth = 116.dp, minHeight = 52.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(marks, widthPx) {
-                detectTapGestures { offset ->
-                    val usable = (widthPx - hPadPx * 2f).coerceAtLeast(1f)
-                    val tapFrac = ((offset.x - hPadPx) / usable).coerceIn(0f, 0.9999f)
-                    val idx = (tapFrac * marks.size).toInt().coerceIn(0, marks.lastIndex)
-                    val (zoomMark, _, opticalStop) = marks[idx]
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (opticalStop != null) onSelectOpticalStop(opticalStop) else latestOnCommit(zoomMark)
-                }
-            }
             .pointerInput(marks, minZ, maxZ, widthPx) {
                 detectHorizontalDragGestures(
                     onDragStart = {
@@ -731,68 +350,45 @@ fun FocalTrackWindow(
             .semantics {
                 contentDescription = "Focal length selector ${equivFocalMm}mm. Tap stop or drag horizontally to zoom."
             },
-        contentAlignment = Alignment.Center,
+        radius = 999.dp,
+        borderColor = K1000Outline,
     ) {
-        val usableLugPx = (widthPx - hPadPx * 2f).coerceAtLeast(0f)
-        val rawCenterPx = if (usableLugPx > lugHalfPx * 2f) {
-            (hPadPx + lugFrac * usableLugPx).coerceIn(lugHalfPx, (widthPx - lugHalfPx).coerceAtLeast(lugHalfPx))
-        } else {
-            widthPx * 0.5f
-        }
-        val lugX = (rawCenterPx - lugHalfPx).roundToInt()
-
-        // Protruding top & bottom mechanical slider lugs straddling the smoked window
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset { IntOffset(lugX, 1) }
-                .size(width = 12.dp, height = 7.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color(0xFF2B2E35))
-                .border(1.dp, BrassDim, RoundedCornerShape(2.dp)),
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset { IntOffset(lugX, -1) }
-                .size(width = 12.dp, height = 7.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color(0xFF2B2E35))
-                .border(1.dp, BrassDim, RoundedCornerShape(2.dp)),
-        )
-
-        RecessedGaugeWell(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(windowHeight),
-            radius = 6.dp,
+        Row(
+            modifier = Modifier.padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                marks.forEachIndexed { idx, (_, mm, _) ->
-                    val isAct = idx == activeIdx
-                    val displayedMm = if (isAct && abs(currentZoom - marks[idx].first) > 0.15f) {
-                        "[${equivFocalMm}]"
-                    } else if (isAct) {
-                        "[$mm]"
-                    } else {
-                        "$mm"
-                    }
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MonoText(
-                            text = displayedMm,
-                            color = if (isAct) BrassHighlight else InkMuted,
-                            size = 10,
-                            weight = if (isAct) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    }
+            marks.forEachIndexed { idx, (zoomMark, mm, opticalStop) ->
+                val isAct = idx == activeIdx
+                val displayedMm = if (isAct && abs(currentZoom - zoomMark) > 0.15f) {
+                    "${equivFocalMm}mm"
+                } else {
+                    "${mm}mm"
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isAct) K1000WarmAmber else Color.Transparent)
+                        .clickable(role = Role.Button) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (opticalStop != null) onSelectOpticalStop(opticalStop) else latestOnCommit(zoomMark)
+                        }
+                        .padding(
+                            horizontal = if (isAct) (if (compact) 6.dp else 9.dp) else (if (compact) 4.dp else 6.dp),
+                            vertical = 3.dp,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = displayedMm,
+                        color = if (isAct) K1000OnWarmAmber else K1000MutedInk,
+                        fontSize = if (compact) 9.5.sp else 10.5.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = if (isAct) FontWeight.SemiBold else FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
@@ -800,185 +396,585 @@ fun FocalTrackWindow(
 }
 
 /**
- * Recessed mechanical rocker pill switching cleanly between `STILL` (`Camera`) and `CINE` (`Video`).
+ * Bottom-Left Thumb-Arc Button (`w-20 h-20`, `rounded-md`, `bg-gunmetal`):
+ * Realistic 35mm film canister dynamically dressed with the active stock's emulsion palette & ASA.
  */
 @Composable
-fun MechanicalModeToggle(
-    captureMode: CaptureMode,
-    isRecording: Boolean,
-    onSelect: (CaptureMode) -> Unit,
+fun K1000FilmCanisterButton(
+    settings: CaptureSettings,
+    activeStock: FilmStock?,
+    rollState: RollState,
+    expanded: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonSize: Dp = 76.dp,
 ) {
-    val isCine = captureMode == CaptureMode.VIDEO
-    val keyOffset by animateDpAsState(
-        targetValue = if (isCine) 35.dp else 3.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-        label = "modeKnobSlide",
+    val isFilm = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK && activeStock != null
+    val canisterBg = if (isFilm) parseHexColor(activeStock!!.badge.bgHex, K1000WarmAmber) else K1000SurfaceContainerHigh
+    val canisterBand = if (isFilm) parseHexColor(activeStock!!.badge.bandHex, K1000Obsidian) else K1000Obsidian
+    val canisterAccent = if (isFilm) parseHexColor(activeStock!!.badge.accentHex, K1000SafelightRed) else LiveGreen
+    val canisterFg = contrastForegroundFor(canisterBg)
+    val brandShort = if (isFilm) {
+        activeStock!!.brand.uppercase(Locale.US).take(7)
+    } else {
+        "HALIDE"
+    }
+    val stockShort = if (isFilm) {
+        activeStock!!.name.uppercase(Locale.US)
+            .replace("CINESTILL ", "")
+            .replace("FUJICHROME ", "")
+            .replace("KODAK ", "")
+            .replace("ILFORD ", "")
+            .replace("AEROCHROME III", "AERO III")
+            .take(8)
+    } else {
+        settings.logProfile.name.take(6)
+    }
+    val asaText = if (isFilm) "${activeStock!!.boxIso}" else "LOG"
+    val shape = RoundedCornerShape(8.dp)
+
+    Box(
+        modifier = modifier
+            .size(buttonSize)
+            .shadow(elevation = 8.dp, shape = shape, clip = false)
+            .clip(shape)
+            .background(K1000Gunmetal)
+            .border(
+                width = if (expanded) 1.5.dp else 1.dp,
+                color = if (expanded) K1000WarmAmber else K1000EngravedWhite.copy(alpha = 0.22f),
+                shape = shape,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = "Switch 35mm film stock, current $stockShort ISO $asaText"
+            }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Dark studio backdrop inside the canister well
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(5.dp))
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF282C34), Color(0xFF101216)),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                // Sprocketed 35mm leader tongue peeking out on the left
+                Box(
+                    modifier = Modifier
+                        .width(10.dp)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp))
+                        .background(Color(0xFF3E2B1E))
+                        .border(0.6.dp, Color(0xFF5D4331), RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp)),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val hole = 2.dp.toPx()
+                        drawRect(K1000Obsidian, Offset(2.dp.toPx(), 3.dp.toPx()), Size(hole, hole))
+                        drawRect(K1000Obsidian, Offset(2.dp.toPx(), size.height - 5.dp.toPx()), Size(hole, hole))
+                        drawRect(K1000Obsidian, Offset(6.dp.toPx(), 3.dp.toPx()), Size(hole, hole))
+                        drawRect(K1000Obsidian, Offset(6.dp.toPx(), size.height - 5.dp.toPx()), Size(hole, hole))
+                    }
+                }
+
+                // 3D cylindrical 35mm cartridge body
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    // Protruding top spool spindle
+                    Box(
+                        modifier = Modifier
+                            .size(width = 16.dp, height = 5.dp)
+                            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF2B2F36), Color(0xFF6B727D), Color(0xFF1F2228)),
+                                ),
+                            ),
+                    )
+                    // Top metallic black crimped cap
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF16181C), Color(0xFF474D57), Color(0xFF121418)),
+                                ),
+                            ),
+                    )
+                    // Main wrapped emulsion cylinder
+                    Box(
+                        modifier = Modifier
+                            .size(width = 42.dp, height = 44.dp)
+                            .background(canisterBg),
+                    ) {
+                        // Top color band & accent stripe
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.fillMaxWidth().height(7.dp).background(canisterBand))
+                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(canisterAccent))
+                            Spacer(modifier = Modifier.weight(1f))
+                            Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(canisterBand.copy(alpha = 0.85f)))
+                        }
+                        // Cylindrical specular highlight & shadow overlay
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.00f to Color.Black.copy(alpha = 0.34f),
+                                        0.26f to Color.White.copy(alpha = 0.24f),
+                                        0.52f to Color.Transparent,
+                                        1.00f to Color.Black.copy(alpha = 0.42f),
+                                    ),
+                                ),
+                        )
+                        // Printed cassette label
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 2.dp, vertical = 1.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = brandShort,
+                                color = contrastForegroundFor(canisterBand),
+                                fontSize = 5.5.sp,
+                                fontFamily = BarlowCondensed,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = stockShort,
+                                    color = canisterFg,
+                                    fontSize = 8.sp,
+                                    fontFamily = BarlowCondensed,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.3.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip,
+                                )
+                                Text(
+                                    text = asaText,
+                                    color = canisterFg,
+                                    fontSize = 10.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                    }
+                    // Bottom metallic crimped cap
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF16181C), Color(0xFF474D57), Color(0xFF121418)),
+                                ),
+                            ),
+                    )
+                }
+            }
+
+            // Optional roll counter pip in top-right when Roll Mode is active
+            if (rollState.enabled) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(K1000Obsidian.copy(alpha = 0.88f))
+                        .border(0.75.dp, K1000WarmAmber, RoundedCornerShape(3.dp))
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%02d", rollState.frameCount),
+                        color = K1000WarmAmber,
+                        fontSize = 7.5.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Center Thumb-Arc Button (`w-20 h-20`):
+ * Simple Round Brushed Chrome Shutter Release matching Stitch `.shutter-chrome-outer` + `.shutter-chrome-cap`
+ * with conic metallic sheen, radial satin-chrome plunger cap, dark threaded cable-release pinhole,
+ * and `ring-2 ring-safelight-red` active recording state in Video mode.
+ */
+@Composable
+fun K1000ChromeShutterButton(
+    isCine: Boolean,
+    isRecording: Boolean,
+    busy: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    buttonSize: Dp = 80.dp,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val outerScale by animateFloatAsState(
+        targetValue = if (pressed || busy) 0.94f else 1.0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "k1000ShutterScale",
+    )
+    val capScale by animateFloatAsState(
+        targetValue = if (pressed || busy) 0.92f else 1.0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "k1000ShutterCapScale",
+    )
+    val ringColor by animateColorAsState(
+        targetValue = if (isCine && isRecording) K1000SafelightRed else K1000SecondaryChrome.copy(alpha = 0.72f),
+        animationSpec = tween(160),
+        label = "k1000ShutterRing",
     )
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 72.dp, minHeight = 48.dp)
+            .size(buttonSize)
+            .scale(outerScale)
+            .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            }
             .semantics {
-                contentDescription = if (isCine) "Capture mode Cinema Video, tap to switch" else "Capture mode Still Film, tap to switch"
+                contentDescription = if (isCine) {
+                    if (isRecording) "Stop Video Recording" else "Start Video Recording"
+                } else {
+                    "Capture 35mm frame"
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
-        RecessedGaugeWell(
-            modifier = Modifier.size(width = 72.dp, height = 34.dp),
-            radius = 17.dp,
-        ) {
-            // Sliding metallic keycap under active glyph
-            val keycapBg = if (isCine) Color(0xFF291517) else Color(0xFF23252C)
-            val keycapRim = if (isCine) RecSignalRed else BrassMid
-            Box(
-                modifier = Modifier
-                    .offset(x = keyOffset, y = 3.dp)
-                    .size(width = 34.dp, height = 28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(keycapBg)
-                    .border(1.dp, keycapRim, RoundedCornerShape(14.dp)),
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rOuter = size.minDimension * 0.49f
+            val center = Offset(size.width * 0.5f, size.height * 0.5f)
+
+            // .shutter-chrome-outer conic metallic chrome collar
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    0.00f to Color(0xFF7B818A),
+                    0.15f to Color(0xFFD8DCE2),
+                    0.33f to Color(0xFF8E959F),
+                    0.56f to Color(0xFFE6E9EE),
+                    0.78f to Color(0xFF747A82),
+                    0.92f to Color(0xFFCFD4DB),
+                    1.00f to Color(0xFF7B818A),
+                    center = center,
+                ),
+                radius = rOuter,
+                center = center,
+            )
+            // Outer rim highlight or Safelight Red recording ring
+            drawCircle(
+                color = ringColor,
+                radius = rOuter - 1.dp.toPx(),
+                center = center,
+                style = Stroke(width = if (isCine && isRecording) 2.5.dp.toPx() else 1.2.dp.toPx()),
+            )
+            // Recessed groove around inner plunger
+            val rCap = rOuter * 0.77f * capScale
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.55f),
+                radius = rCap + 1.5.dp.toPx(),
+                center = center,
             )
 
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.PHOTO) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MFilmIcons.StillCamera,
-                        contentDescription = "Still Photography Mode",
-                        tint = if (!isCine) BrassHighlight else TextFaint,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.VIDEO) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MFilmIcons.CineCamera,
-                        contentDescription = "Cinema Video Mode",
-                        tint = if (isCine) RecSignalRed else TextFaint,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
+            if (isCine && isRecording) {
+                // Active recording stop square inside dark chrome well
+                drawCircle(color = K1000Obsidian, radius = rCap, center = center)
+                val sq = rCap * 0.78f
+                drawRoundRect(
+                    color = K1000SafelightRed,
+                    topLeft = Offset(center.x - sq * 0.5f, center.y - sq * 0.5f),
+                    size = Size(sq, sq),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+            } else {
+                // .shutter-chrome-cap radial satin-chrome plunger cap
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.00f to Color(0xFFF4F6F8),
+                        0.42f to Color(0xFFCFD4DC),
+                        0.82f to Color(0xFF9AA1AB),
+                        1.00f to Color(0xFF767C85),
+                        center = Offset(center.x - rCap * 0.24f, center.y - rCap * 0.36f),
+                        radius = rCap * 1.45f,
+                    ),
+                    radius = rCap,
+                    center = center,
+                )
+                drawCircle(
+                    color = K1000Outline.copy(alpha = 0.65f),
+                    radius = rCap,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                // Center threaded cable-release pinhole (or Safelight Red tally dot in VIDEO standby)
+                val pinR = if (isCine) rCap * 0.24f else rCap * 0.16f
+                drawCircle(
+                    color = if (isCine) K1000SafelightRed else K1000Obsidian.copy(alpha = 0.82f),
+                    radius = pinR,
+                    center = center,
+                )
+                drawCircle(
+                    color = K1000Outline.copy(alpha = 0.55f),
+                    radius = pinR,
+                    center = center,
+                    style = Stroke(width = 0.9.dp.toPx()),
+                )
             }
         }
     }
 }
 
 /**
- * Beveled 35mm slide mount framing latest Darkroom capture + frame counter badge.
+ * Bottom-Right Thumb-Arc Button (`w-20 h-20`):
+ * 3D Stacked Last 3 Frames Gallery Button matching Stitch Universal Gallery Muscle Memory
+ * (`-2` back frame +8°, `-1` middle frame +4°, front latest frame -2°).
  */
 @Composable
-fun DarkroomSlideThumb(
-    thumbBitmap: Bitmap?,
+fun K1000StackedGalleryButton(
+    thumbs: List<Bitmap?>,
     rollState: RollState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 74.dp,
-    height: Dp = 54.dp,
+    buttonSize: Dp = 76.dp,
 ) {
-    RecessedGaugeWell(
+    val frameSize = buttonSize * 0.72f
+    val backBmp = thumbs.getOrNull(2) ?: thumbs.getOrNull(1) ?: thumbs.getOrNull(0)
+    val midBmp = thumbs.getOrNull(1) ?: thumbs.getOrNull(0)
+    val frontBmp = thumbs.getOrNull(0)
+
+    Box(
         modifier = modifier
-            .size(width = width, height = height)
+            .size(buttonSize)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Open Darkroom Gallery" },
-        radius = 7.dp,
-        borderColor = if (rollState.enabled && rollState.frameCount > 0) BrassMid else GaugeWellEdge,
+            .semantics { contentDescription = "Open Darkroom Contact Sheet" },
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
+        // Back Frame (-2)
+        StackedFrameCard(
+            bitmap = backBmp,
+            borderColor = K1000OutlineSubtle,
+            frameSize = frameSize,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                // Physical 35mm off-white cardboard slide frame
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 2.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFFD8D6CF))
-                        .border(1.dp, Color(0xFF52565E), RoundedCornerShape(2.dp))
-                        .padding(2.5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (thumbBitmap != null) {
-                        Image(
-                            bitmap = thumbBitmap.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier.fillMaxSize().background(GaugeWellBg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = MFilmIcons.GalleryGrid,
-                                contentDescription = null,
-                                tint = InkMuted,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
-                    }
+                .graphicsLayer {
+                    translationX = 7.dp.toPx()
+                    translationY = (-7).dp.toPx()
+                    rotationZ = 8f
+                    rotationY = -12f
+                    cameraDistance = 12f * density
                 }
-                if (rollState.enabled && rollState.frameCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(AnodizedDeckLow)
-                            .border(0.75.dp, BrassMid, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 3.dp, vertical = 0.5.dp),
-                    ) {
-                        MonoText(
-                            text = String.format(Locale.US, "%02d", rollState.frameCount),
-                            color = BrassHighlight,
-                            size = 7,
-                            weight = FontWeight.Bold,
-                        )
-                    }
+                .alpha(0.60f),
+        )
+        // Middle Frame (-1)
+        StackedFrameCard(
+            bitmap = midBmp,
+            borderColor = K1000Outline,
+            frameSize = frameSize,
+            modifier = Modifier
+                .graphicsLayer {
+                    translationX = 3.dp.toPx()
+                    translationY = (-3).dp.toPx()
+                    rotationZ = 4f
+                    rotationY = -7f
+                    cameraDistance = 12f * density
                 }
+                .alpha(0.85f),
+        )
+        // Front Frame (Latest)
+        StackedFrameCard(
+            bitmap = frontBmp,
+            borderColor = K1000EngravedWhite.copy(alpha = 0.55f),
+            frameSize = frameSize,
+            showPlaceholderIcon = frontBmp == null,
+            modifier = Modifier.graphicsLayer {
+                translationX = (-3).dp.toPx()
+                translationY = 3.dp.toPx()
+                rotationZ = -2f
+                rotationY = -3f
+                cameraDistance = 12f * density
+            },
+        )
+
+        if (rollState.enabled && rollState.frameCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(K1000Obsidian.copy(alpha = 0.90f))
+                    .border(0.75.dp, K1000WarmAmber, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = String.format(Locale.US, "%02d", rollState.frameCount),
+                    color = K1000WarmAmber,
+                    fontSize = 8.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            MonoText(
-                text = "DARKROOM",
-                color = InkMuted,
-                size = 7,
-                weight = FontWeight.Bold,
+        }
+    }
+}
+
+@Composable
+private fun StackedFrameCard(
+    bitmap: Bitmap?,
+    borderColor: Color,
+    frameSize: Dp,
+    modifier: Modifier = Modifier,
+    showPlaceholderIcon: Boolean = false,
+) {
+    val shape = RoundedCornerShape(3.dp)
+    Box(
+        modifier = modifier
+            .size(frameSize)
+            .shadow(elevation = 4.dp, shape = shape, clip = false)
+            .clip(shape)
+            .background(K1000Obsidian)
+            .border(1.dp, borderColor, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (showPlaceholderIcon) {
+            Icon(
+                imageVector = MFilmIcons.GalleryGrid,
+                contentDescription = null,
+                tint = K1000MutedInk,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(K1000SurfaceContainer),
             )
         }
     }
 }
 
 /**
- * Recessed telemetry bezel directly along bottom optical viewfinder edge (`1/250s   f/1.8   ISO 200      EV +0.0`).
+ * Bottom-Centered Photo / Video Mode Toggle Pill (`recessed-glass`, rounded-full):
+ * PHOTO highlights in Warm Amber (`#F5A623`); VIDEO highlights in Safelight Red (`#D9381E`).
  */
 @Composable
-fun ViewfinderTelemetryBezel(
+fun K1000CaptureModePill(
+    captureMode: CaptureMode,
+    isRecording: Boolean,
+    onSelect: (CaptureMode) -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val isVideo = captureMode == CaptureMode.VIDEO
+    RecessedGaugeWell(
+        modifier = modifier,
+        radius = 999.dp,
+        borderColor = K1000Outline,
+    ) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (!isVideo) K1000WarmAmber else Color.Transparent)
+                    .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.PHOTO) }
+                    .padding(horizontal = if (compact) 8.dp else 13.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "PHOTO",
+                    color = if (!isVideo) K1000OnWarmAmber else K1000MutedInk,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isVideo) K1000SafelightRed else Color.Transparent)
+                    .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.VIDEO) }
+                    .padding(horizontal = if (compact) 8.dp else 13.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "VIDEO",
+                    color = if (isVideo) Color.White else K1000MutedInk,
+                    fontSize = if (compact) 9.sp else 10.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 50% Transparent Centered Telemetry Strip directly above the lens/shutter deck:
+ *   Photo: `1/250s · f/1.8 · ISO 400 · EV +0.0 · [● AF-C]`
+ *   Video: `24 FPS · 180° · ISO 400 · EV +0.0 · [● AF-C]`
+ * Always displays Continuous Autofocus (`AF-C` / `AF-L` / `MF`) right above the shutter button;
+ * tapping `AF-L` or `MF` restores `AF-C` immediately.
+ */
+@Composable
+fun K1000ViewfinderTelemetryStrip(
     isCine: Boolean,
     isRecording: Boolean,
     timecodeText: String,
     settings: CaptureSettings,
     activeSensor: SensorInfo?,
     liveExposure: LiveExposureReadout,
-    equivFocalMm: Int,
-    rollState: RollState,
+    focusState: FocusPointState,
+    onTapAfBadge: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shutterNs = when {
@@ -996,70 +992,376 @@ fun ViewfinderTelemetryBezel(
         else -> settings.exposure.iso
     }
     val evStr = String.format(Locale.US, "EV %+.1f", settings.filmPushEv)
-    val evNonZero = abs(settings.filmPushEv) > 0.04f
 
-    Column(modifier = modifier.fillMaxWidth().background(GaugeWellBg)) {
-        MachinedSeamDivider()
+    val isManualFocus = settings.focusDiopters >= 0f && !focusState.locked
+    val isAfLocked = focusState.locked
+    val isAfContinuous = !isManualFocus && !isAfLocked
+    val afLabel = when {
+        isAfLocked -> "AF-L"
+        isManualFocus -> "MF"
+        else -> "AF-C"
+    }
+    val afColor = when {
+        isAfLocked -> K1000WarmAmber
+        isManualFocus -> K1000SecondaryChrome
+        focusState.status == AfPointStatus.SEARCHING -> K1000WarmAmber
+        else -> LiveGreen
+    }
+
+    val primaryMetric = if (isCine) {
+        if (isRecording) "REC $timecodeText · ${settings.fps} FPS" else "${settings.fps} FPS · ${settings.exposure.shutterAngle.roundToInt()}°"
+    } else {
+        buildList {
+            add(shutterStr.ifEmpty { "AUTO" })
+            if (apertureStr.isNotEmpty()) add(apertureStr)
+        }.joinToString(" · ")
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(K1000Obsidian.copy(alpha = 0.56f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(K1000OutlineSubtle),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!isCine) {
-                val leftParts = buildList {
-                    if (shutterStr.isNotEmpty()) add(shutterStr) else add("AUTO")
-                    if (apertureStr.isNotEmpty()) add(apertureStr)
-                    if (isoVal > 0) add("ISO $isoVal")
-                    if (rollState.enabled) add("#${rollState.rollNumber} ${rollState.frameCount}/${rollState.capacity}")
-                }.joinToString("   ")
-                MonoText(
-                    text = leftParts,
-                    color = InkEngraved,
-                    size = 11,
-                    weight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f, fill = false),
+            Text(
+                text = primaryMetric,
+                color = if (isCine && isRecording) K1000SafelightRed else K1000EngravedWhite,
+                fontSize = 10.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = if (isCine && isRecording) FontWeight.Bold else FontWeight.Medium,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+            Text(
+                text = if (isoVal > 0) "ISO $isoVal" else "ISO AUTO",
+                color = K1000WarmAmber,
+                fontSize = 10.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+            Text(
+                text = evStr,
+                color = if (abs(settings.filmPushEv) > 0.04f) K1000WarmAmber else K1000EngravedWhite,
+                fontSize = 10.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Medium,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+            // Continuous Autofocus status pill (`● AF-C` / `AF-L` / `MF`) right above the shutter
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isAfContinuous) LiveGreen.copy(alpha = 0.14f) else K1000SurfaceContainerHigh.copy(alpha = 0.85f))
+                    .border(
+                        width = 0.85.dp,
+                        color = afColor.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(999.dp),
+                    )
+                    .clickable(role = Role.Button, onClick = onTapAfBadge)
+                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    .semantics {
+                        contentDescription = when {
+                            isAfLocked -> "Autofocus locked, tap to resume Continuous Autofocus"
+                            isManualFocus -> "Manual focus active, tap to resume Continuous Autofocus"
+                            else -> "Continuous Autofocus active"
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(4.5.dp)
+                        .clip(CircleShape)
+                        .background(afColor),
                 )
-            } else {
+                Text(
+                    text = afLabel,
+                    color = afColor,
+                    fontSize = 9.5.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Inline Film Selection Drawer matching Stitch `#canister-drawer`:
+ * `.brushed-chassis` deck with Warm Amber top border, `SELECT FILM` header, category filter tabs
+ * (`ALL`, `SAVED`, `COLOR`, `CINE`, `SLIDE`, `B&W`, `SPECIAL`), and 5-across GPU-emulated stock previews.
+ */
+@Composable
+fun K1000InlineFilmDrawer(
+    allStocks: List<FilmStock>,
+    favorites: Set<String>,
+    activeStockKey: String,
+    isFilmPipeline: Boolean,
+    selectedCategory: FilmCategory,
+    onSelectCategory: (FilmCategory) -> Unit,
+    previewLoader: suspend (FilmStock) -> Bitmap?,
+    onSelectStock: (FilmStock) -> Unit,
+    onOpenFullShelf: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val filteredStocks = remember(allStocks, favorites, selectedCategory) {
+        when (selectedCategory) {
+            FilmCategory.ALL -> allStocks
+            FilmCategory.FAVORITES -> allStocks.filter { it.key in favorites }.ifEmpty { allStocks.take(10) }
+            else -> allStocks.filter { it.group.equals(selectedCategory.id, ignoreCase = true) }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        BrushedChassisBackground(modifier = Modifier.matchParentSize())
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Warm Amber 1.5dp top accent rule
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(K1000WarmAmber),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Header: SELECT FILM + ALL 69 shelf button + close X
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.weight(1f, fill = false),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (isRecording) RecSignalRed else TextFaint),
+                    FilmTitleText(
+                        text = "SELECT FILM",
+                        color = K1000EngravedWhite,
+                        size = 16,
+                        weight = FontWeight.SemiBold,
                     )
-                    val cineLine = buildList {
-                        add("${if (isRecording) "REC" else "STBY"}  $timecodeText")
-                        add("${settings.fps}P")
-                        if (shutterStr.isNotEmpty()) add(shutterStr)
-                        if (isoVal > 0) add("ISO $isoVal")
-                        if (apertureStr.isNotEmpty()) add(apertureStr)
-                        add("${equivFocalMm}mm")
-                    }.joinToString(" · ")
-                    MonoText(
-                        text = cineLine,
-                        color = if (isRecording) SpecRedText else InkEngraved,
-                        size = 10,
-                        weight = FontWeight.Bold,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(K1000Gunmetal)
+                                .border(1.dp, K1000Outline, RoundedCornerShape(999.dp))
+                                .clickable(role = Role.Button, onClick = onOpenFullShelf)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "ALL ${allStocks.size}",
+                                color = K1000WarmAmber,
+                                fontSize = 9.5.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(K1000Gunmetal)
+                                .border(1.dp, K1000Outline, CircleShape)
+                                .clickable(role = Role.Button, onClick = onClose)
+                                .semantics { contentDescription = "Close film selector" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MFilmIcons.Close,
+                                contentDescription = null,
+                                tint = K1000EngravedWhite,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+
+                // Category tabs: ALL, SAVED, COLOR, CINE, SLIDE, B&W, SPECIAL
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(FilmCategory.entries) { cat ->
+                        val active = cat == selectedCategory
+                        val shape = RoundedCornerShape(999.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(shape)
+                                .background(
+                                    if (active) K1000WarmAmber else K1000RecessedTop,
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (active) K1000WarmAmber else K1000Outline,
+                                    shape = shape,
+                                )
+                                .clickable(role = Role.Tab) { onSelectCategory(cat) }
+                                .padding(horizontal = 9.dp, vertical = 3.5.dp),
+                        ) {
+                            Text(
+                                text = cat.label.uppercase(Locale.US),
+                                color = if (active) K1000OnWarmAmber else K1000MutedInk,
+                                fontSize = 10.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                // 5-Across Emulated Photo Previews
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(end = 6.dp),
+                ) {
+                    items(filteredStocks, key = { it.key }) { stock ->
+                        val selected = isFilmPipeline && stock.key == activeStockKey
+                        val previewBmp by produceState<Bitmap?>(initialValue = null, key1 = stock.key) {
+                            value = previewLoader(stock)
+                        }
+                        val shortName = remember(stock.name) {
+                            stock.name.uppercase(Locale.US)
+                                .replace("CINESTILL ", "")
+                                .replace("FUJICHROME ", "")
+                                .replace("KODAK ", "")
+                                .replace("ILFORD ", "")
+                                .replace("AEROCHROME III", "AERO III")
+                                .take(8)
+                        }
+                        val fallbackBg = remember(stock.badge.bgHex) {
+                            parseHexColor(stock.badge.bgHex, K1000SurfaceContainerHigh)
+                        }
+
+                        RecessedGaugeWell(
+                            modifier = Modifier
+                                .width(66.dp)
+                                .clickable(role = Role.Button) { onSelectStock(stock) },
+                            radius = 4.dp,
+                            borderColor = if (selected) K1000WarmAmber else K1000Outline,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(fallbackBg.copy(alpha = 0.5f)),
+                                ) {
+                                    previewBmp?.let { bmp ->
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = "${stock.name} preview",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = shortName,
+                                    color = if (selected) K1000WarmAmber else K1000EngravedWhite,
+                                    fontSize = 9.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
-            MonoText(
-                text = evStr,
-                color = if (evNonZero) BrassHighlight else InkEngraved,
-                size = 11,
-                weight = if (evNonZero) FontWeight.Bold else FontWeight.Medium,
-            )
         }
-        MachinedSeamDivider()
+    }
+}
+
+/**
+ * 0.8s Leader-Threading Overlay matching Stitch `#leader-overlay` when switching film stocks.
+ */
+@Composable
+fun K1000LeaderThreadingOverlay(
+    stockName: String?,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = !stockName.isNullOrBlank(),
+        enter = fadeIn(tween(120)) + slideInHorizontally(tween(260)) { it / 2 },
+        exit = fadeOut(tween(220)) + slideOutHorizontally(tween(240)) { -it / 2 },
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(K1000Obsidian.copy(alpha = 0.88f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(K1000WarmAmber))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .background(K1000SurfaceContainerHigh)
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "THREADING LEADER...",
+                        color = K1000WarmAmber,
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.6.sp,
+                    )
+                    FilmTitleText(
+                        text = (stockName ?: "").uppercase(Locale.US),
+                        color = K1000EngravedWhite,
+                        size = 16,
+                        weight = FontWeight.SemiBold,
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(K1000WarmAmber))
+            }
+        }
     }
 }
 

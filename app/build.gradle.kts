@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -14,22 +16,38 @@ android {
         applicationId = "com.cinemacamera.rahklk"
         minSdk = 33
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 8
+        versionName = "0.1.7"
+    }
+
+    // Optional shared debug keystore: restore from debug.keystore.base64 when present,
+    // and only override AGP's built-in debug signingConfig if the keystore is non-empty and readable.
+    // Otherwise AGP automatically generates and uses ~/.android/debug.keystore (never fails CI).
+    val customDebugKeystore = rootProject.file("debug.keystore")
+    val base64DebugKeystore = rootProject.file("debug.keystore.base64")
+    if ((!customDebugKeystore.isFile || customDebugKeystore.length() == 0L) && base64DebugKeystore.isFile) {
+        runCatching {
+            val decoded = Base64.getMimeDecoder().decode(base64DebugKeystore.readText())
+            if (decoded.isNotEmpty()) {
+                customDebugKeystore.writeBytes(decoded)
+            }
+        }
     }
 
     signingConfigs {
-        create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        getByName("debug") {
+            if (customDebugKeystore.isFile && customDebugKeystore.length() > 0L) {
+                storeFile = customDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debugConfig")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

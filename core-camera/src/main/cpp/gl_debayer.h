@@ -32,6 +32,9 @@ struct LookParams {
     // Optional per-frame dynamic sensor levels from CaptureResult (< 0 = use static sensor info).
     float dynamicBlack = -1.f;
     float dynamicWhite = -1.f;
+    // Per-channel effective sensor clip ceiling normalized to [effBlack..effWhite] (0.05..1.0).
+    // Automatically tracks hardware clipping below reported SENSOR_INFO_WHITE_LEVEL.
+    float rawClipNorm[3] = {1.f, 1.f, 1.f};
 
     // M-Film 69-stock film simulation parameters
     int   filmEnabled = 0;       // 1 = M-Film linear sRGB + auto-key + halation + Cineon + LUT + grain
@@ -118,6 +121,7 @@ private:
     int uPeak_ = -1, uPeakGain_ = -1, uBlack_ = -1, uInvRange_ = -1, uRange_ = -1;
     int uColorMat_ = -1, uLutEnabled_ = -1, uLutSize_ = -1;
     int uWbGain_ = -1;
+    int uClipNorm_ = -1;
     int uHotPixel_ = -1, uSharpen_ = -1, uDenoise_ = -1, uShading_ = -1;
     int uTexRange_ = -1, uRotDeg_ = -1;
     GLuint shadingTex_ = 0; int shadingCols_ = 0, shadingRows_ = 0;

@@ -39,7 +39,7 @@ fun FramingGuideOverlay(
         val w = size.width
         val h = size.height
         val viewAspect = w / h.coerceAtLeast(1f)
-        val mask = Color(0x99000000)
+        val mask = K1000Obsidian.copy(alpha = 0.95f)
 
         val rectLeft: Float
         val rectTop: Float
@@ -68,7 +68,7 @@ fun FramingGuideOverlay(
             }
             // Precision hairline active frame
             drawRect(
-                color = HairlineSubtle.copy(alpha = 0.35f),
+                color = K1000EngravedWhite.copy(alpha = 0.28f),
                 topLeft = Offset(rectLeft, rectTop),
                 size = Size(rectRight - rectLeft, rectBottom - rectTop),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
@@ -80,11 +80,11 @@ fun FramingGuideOverlay(
             rectBottom = h
         }
 
-        // Subtle rule-of-thirds intersections (rangefinder center reticle draws independently on top)
+        // Ultra-thin Hairline Rule-of-Thirds Grid (border-engraved-white/20)
         val fw = rectRight - rectLeft
         val fh = rectBottom - rectTop
-        val sw = 1.dp.toPx()
-        val ruleColor = GuideHairline.copy(alpha = 0.34f)
+        val sw = 0.85.dp.toPx()
+        val ruleColor = K1000EngravedWhite.copy(alpha = 0.20f)
         drawLine(ruleColor, Offset(rectLeft + fw / 3f, rectTop), Offset(rectLeft + fw / 3f, rectBottom), strokeWidth = sw)
         drawLine(ruleColor, Offset(rectLeft + 2f * fw / 3f, rectTop), Offset(rectLeft + 2f * fw / 3f, rectBottom), strokeWidth = sw)
         drawLine(ruleColor, Offset(rectLeft, rectTop + fh / 3f), Offset(rectRight, rectTop + fh / 3f), strokeWidth = sw)

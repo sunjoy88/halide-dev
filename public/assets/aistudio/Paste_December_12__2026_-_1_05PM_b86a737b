@@ -1,0 +1,842 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Concept: Pentax K1000 Classic Chrome</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="543727203485b04c===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FFB000',
+        'on-primary': '#0D0D0D',
+        'secondary': '#E63926',
+        'on-secondary': '#101010',
+        'accent': '#FF5A1F',
+        'on-accent': '#0D0D0D',
+        'surface': '#0D0D0D',
+        'on-surface': '#EAE6DF',
+        'surface-container': '#141414',
+        'on-surface-container': '#EAE6DF',
+        'surface-container-high': '#1A1A1A',
+        'on-surface-container-high': '#EAE6DF',
+        'surface-container-highest': '#262524',
+        'on-surface-container-highest': '#EAE6DF',
+        'obsidian-black': '#0D0D0D',
+        'on-obsidian-black': '#EAE6DF',
+        'anodized-deck': '#141414',
+        'on-anodized-deck': '#EAE6DF',
+        'gunmetal': '#1A1A1A',
+        'on-gunmetal': '#EAE6DF',
+        'warm-amber': '#FFB000',
+        'on-warm-amber': '#0D0D0D',
+        'led-orange': '#FF5A1F',
+        'on-led-orange': '#0D0D0D',
+        'safelight-red': '#E63926',
+        'on-safelight-red': '#101010',
+        'engraved-white': '#EAE6DF',
+        'on-engraved-white': '#0D0D0D',
+        'muted-ink': '#9E9A93',
+        'outline': '#313030',
+        'outline-subtle': '#242322',
+        'error': '#FF5449',
+        'on-error': '#0D0D0D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Barlow Condensed"', 'sans-serif'],
+        'headline': ['"Barlow Condensed"', 'sans-serif'],
+        'title': ['"Barlow Condensed"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '40px', letterSpacing: '1.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '1.25px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '28px', letterSpacing: '1px', fontWeight: '600' }],
+        'headline-lg-mobile': ['20px', { lineHeight: '24px', letterSpacing: '0.75px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '22px', letterSpacing: '0.5px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-xs': ['10px', { lineHeight: '12px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'shutter-slap': '120ms',
+        'detent-snap': '100ms',
+        'drawer-slide': '220ms',
+        'leader-thread': '800ms',
+      },
+      transitionDelay: {
+        'shutter-slap': '0ms',
+        'detent-snap': '0ms',
+        'drawer-slide': '0ms',
+        'leader-thread': '0ms',
+      },
+      transitionTimingFunction: {
+        'shutter-slap': 'cubic-bezier(0.2, 0, 0, 1)',
+        'detent-snap': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'leader-thread': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <script>
+    Object.assign(globalThis.tailwind.config.theme.extend.colors, {
+      'primary': '#D9381E',
+      'on-primary': '#FFFFFF',
+      'secondary': '#C8CDD4',
+      'on-secondary': '#14171C',
+      'accent': '#D9381E',
+      'on-accent': '#FFFFFF',
+      'surface': '#16181B',
+      'on-surface': '#F2F4F7',
+      'surface-container': '#1E2126',
+      'on-surface-container': '#F2F4F7',
+      'surface-container-high': '#282C32',
+      'on-surface-container-high': '#F2F4F7',
+      'obsidian-black': '#141619',
+      'on-obsidian-black': '#F2F4F7',
+      'gunmetal': '#2A2E35',
+      'on-gunmetal': '#F2F4F7',
+      'warm-amber': '#F5A623',
+      'on-warm-amber': '#141619',
+      'safelight-red': '#D9381E',
+      'on-safelight-red': '#FFFFFF',
+      'engraved-white': '#F2F4F7',
+      'muted-ink': '#A7AEB8',
+      'outline': '#8E96A0',
+      'outline-subtle': '#4B515B',
+    });
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Commissioner:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style data-stitch-original-css="422007e1554acba2===../../images/tex_k1000_leather.jpg">
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .brushed-chassis {
+      background:
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 1px, rgba(0,0,0,0.12) 1px, rgba(0,0,0,0.12) 2px),
+        linear-gradient(90deg, #272B30 0%, #3A4048 26%, #4A515B 50%, #363C44 76%, #24282D 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -2px 4px rgba(0,0,0,0.55);
+    }
+    .shutter-chrome-outer {
+      background: conic-gradient(from 135deg, #7B818A 0deg, #D8DCE2 55deg, #8E959F 120deg, #E6E9EE 200deg, #747A82 280deg, #CFD4DB 330deg, #7B818A 360deg);
+      box-shadow: 0 6px 14px rgba(0,0,0,0.85), inset 0 1px 1px rgba(255,255,255,0.65), inset 0 -2px 4px rgba(0,0,0,0.55);
+    }
+    .shutter-chrome-cap {
+      background: radial-gradient(circle at 38% 32%, #F4F6F8 0%, #CFD4DC 42%, #9AA1AB 82%, #767C85 100%);
+      box-shadow: inset 0 1px 2px rgba(255,255,255,0.85), inset 0 -2px 4px rgba(0,0,0,0.45), 0 1px 3px rgba(0,0,0,0.65);
+    }
+    .brushed-deck {
+      background-color: #16171A;
+      background-image: linear-gradient(180deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.08) 20%, rgba(0,0,0,0.35) 100%), url('https://lh3.googleusercontent.com/aida/ALJJyrAekMEfnMYq645aYHvcLrjTJBKybSlddU7_4QfdNdHkefiN7B2dFZKk6H0U9GQ3EskXcqFUXExKjGtMoVMdXyGu9LGPndlDSq2TH5qGOC_ykAthhg8S2CBAJdFPBJbKXi6RxDxggaWY5cciV0l70XwDJgMwdy1SEggWE1bNINSpu5xfcuMUeTStMeKBd6JD10ERuTg2seFB6B4TnGrAOnMvsF1TPk7genVOojZxQQ0431SLEYpoQTz5c-SZag');
+      background-size: auto, 240px 240px;
+      border-top: 2px solid #C8CDD4;
+      box-shadow: inset 0 2px 6px rgba(0,0,0,0.8);
+    }
+    .recessed-glass {
+      background: linear-gradient(180deg, #101214 0%, #1C1F24 100%);
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.22);
+    }
+    .brass-glow {
+      text-shadow: 0 0 8px rgba(255, 176, 0, 0.45);
+    }
+    .microprism-grid {
+      background-image: radial-gradient(rgba(234, 230, 223, 0.22) 1px, transparent 0);
+      background-size: 3px 3px;
+    }
+    .lut-portra { filter: contrast(1.04) saturate(1.06) sepia(0.06) brightness(1.02); }
+    .lut-gold { filter: contrast(1.08) saturate(1.18) sepia(0.16) hue-rotate(-4deg); }
+    .lut-cinestill { filter: contrast(1.12) saturate(1.1) hue-rotate(10deg) brightness(0.96); }
+    .lut-kodak2383 { filter: contrast(1.18) saturate(1.05) sepia(0.08) brightness(0.95); }
+    .lut-slide { filter: contrast(1.16) saturate(1.32) brightness(0.98); }
+    .lut-hp5 { filter: grayscale(1) contrast(1.24) brightness(0.98); }
+    .lut-trix { filter: grayscale(1) contrast(1.38) brightness(0.94); }
+    .lut-custom { filter: contrast(1.1) saturate(1.15) sepia(0.22) hue-rotate(-8deg); }
+    .lut-blind { filter: grayscale(1) contrast(1.45) brightness(0.92); }
+    @keyframes leaderThread {
+      0% { transform: translateX(100%); opacity: 0.95; }
+      45% { transform: translateX(0%); opacity: 1; }
+      100% { transform: translateX(-100%); opacity: 0; }
+    }
+    .animate-leader { animation: leaderThread 800ms ease-in-out forwards; }
+  </style>
+</head>
+<body class="bg-obsidian-black text-engraved-white font-body antialiased select-none overflow-x-hidden">
+
+  <div class="h-screen w-full max-w-md mx-auto flex flex-col bg-obsidian-black border-x border-outline-subtle relative overflow-hidden">
+
+    <!-- ZONE 1: BORDERLESS ICON TOP BEZEL -->
+    <header class="brushed-chassis border-b border-outline px-gutter-lg py-gutter-xs flex items-center justify-between gap-gutter-sm z-20 shrink-0">
+      <!-- Aspect Ratio Selector Icon -->
+      <button id="aspect-grid-btn" type="button" aria-label="Select aspect ratio" aria-expanded="false" aria-controls="aspect-ratio-strip" class="w-9 h-9 flex items-center justify-center text-engraved-white hover:text-warm-amber active:scale-95 transition-transform duration-detent-snap shrink-0">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">grid_on</span>
+      </button>
+
+      <!-- Flash Mode Icon -->
+      <button id="flash-btn" type="button" aria-label="Flash off" aria-expanded="false" aria-controls="flash-mode-strip" class="w-9 h-9 flex items-center justify-center text-engraved-white hover:text-warm-amber active:scale-95 transition-transform duration-detent-snap shrink-0">
+        <span id="flash-icon" class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">flash_off</span>
+      </button>
+
+      <!-- EV & White Balance Icon -->
+      <button id="ev-btn" type="button" aria-label="Exposure and white balance" aria-expanded="false" aria-controls="ev-wb-strip" class="w-9 h-9 flex items-center justify-center text-engraved-white hover:text-warm-amber active:scale-95 transition-transform duration-detent-snap shrink-0">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">exposure</span>
+      </button>
+
+      <!-- Preferences Menu Icon -->
+      <button id="preferences-btn" type="button" aria-label="Preferences menu" aria-expanded="false" class="w-9 h-9 flex items-center justify-center text-engraved-white hover:text-warm-amber active:scale-95 transition-transform duration-detent-snap shrink-0">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">tune</span>
+      </button>
+
+      <!-- Settings Icon -->
+      <button id="settings-btn" type="button" aria-label="Camera settings" aria-expanded="false" class="w-9 h-9 flex items-center justify-center text-engraved-white hover:text-warm-amber active:scale-95 transition-transform duration-detent-snap shrink-0">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">settings</span>
+      </button>
+    </header>
+
+    <!-- ZONE 2: DIRECT-MANIPULATION OPTICAL VIEWFINDER -->
+    <main class="flex-1 min-h-0 bg-obsidian-black flex flex-col justify-between relative">
+
+      <!-- Expandable Aspect Ratio Strip -->
+      <div id="aspect-ratio-strip" hidden role="group" aria-label="Aspect ratio options" class="absolute inset-x-0 top-0 z-20 bg-obsidian-black/85 backdrop-blur-md border-b border-outline px-gutter-lg py-1.5 flex items-center justify-center gap-gutter-sm">
+        <button data-aspect="full" type="button" aria-pressed="true" class="aspect-opt px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap">FULL</button>
+        <button data-aspect="4:3" type="button" aria-pressed="false" class="aspect-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">4:3</button>
+        <button data-aspect="1:1" type="button" aria-pressed="false" class="aspect-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">1:1</button>
+        <button data-aspect="16:9" type="button" aria-pressed="false" class="aspect-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">16:9</button>
+      </div>
+
+      <!-- Expandable Flash Mode Strip -->
+      <div id="flash-mode-strip" hidden role="group" aria-label="Flash mode options" class="absolute inset-x-0 top-0 z-20 bg-obsidian-black/85 backdrop-blur-md border-b border-outline px-gutter-lg py-1.5 flex items-center justify-center gap-gutter-sm">
+        <button data-flash="auto" data-icon="flash_auto" type="button" aria-pressed="false" class="flash-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">AUTO</button>
+        <button data-flash="on" data-icon="flash_on" type="button" aria-pressed="false" class="flash-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">ON</button>
+        <button data-flash="always on" data-icon="flashlight_on" type="button" aria-pressed="false" class="flash-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">ALWAYS ON</button>
+        <button data-flash="off" data-icon="flash_off" type="button" aria-pressed="true" class="flash-opt px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap">OFF</button>
+      </div>
+
+      <!-- Expandable EV & White Balance Strip -->
+      <div id="ev-wb-strip" hidden role="region" aria-label="Exposure and white balance controls" class="absolute inset-x-0 top-0 z-20 bg-obsidian-black/85 backdrop-blur-md border-b border-outline px-gutter-lg py-2 flex flex-col gap-2">
+        <!-- Exposure Mode Toggle + EV Trim -->
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <div role="group" aria-label="Exposure mode" class="recessed-glass border border-outline rounded-full p-0.5 flex items-center gap-0.5 shrink-0">
+            <button id="exp-auto-btn" type="button" aria-pressed="true" class="px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap">AUTO EXP</button>
+            <button id="exp-manual-btn" type="button" aria-pressed="false" class="px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">MANUAL</button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-1 justify-end">
+            <label for="ev-slider" class="font-mono text-mono-xs text-muted-ink uppercase shrink-0">EV</label>
+            <input id="ev-slider" type="range" min="-2.0" max="2.0" step="0.1" value="0" class="w-20 accent-warm-amber cursor-pointer">
+            <span id="ev-strip-val" class="font-mono text-mono-xs text-engraved-white tabular-nums w-9 text-right">+0.0</span>
+          </div>
+        </div>
+
+        <!-- White Balance Cold-to-Warm Slider -->
+        <div class="flex items-center gap-2">
+          <label for="wb-slider" class="font-mono text-mono-xs text-muted-ink uppercase shrink-0">WB</label>
+          <span class="font-mono text-mono-xs text-muted-ink uppercase shrink-0">COLD</span>
+          <input id="wb-slider" type="range" min="2800" max="8000" step="100" value="5500" aria-label="White balance cold to warm" class="flex-1 h-1.5 rounded-full appearance-none cursor-pointer accent-engraved-white" style="background: linear-gradient(90deg, #60A5FA 0%, #EAE6DF 50%, #F5A623 100%);">
+          <span class="font-mono text-mono-xs text-warm-amber uppercase shrink-0">WARM</span>
+          <span id="wb-strip-val" class="font-mono text-mono-xs text-engraved-white tabular-nums w-11 text-right">5500K</span>
+        </div>
+      </div>
+
+      <!-- Optical Frame -->
+      <div id="viewfinder-stage" class="flex-1 min-h-0 relative overflow-hidden bg-surface-container cursor-crosshair">
+        <img id="viewfinder-photo" src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Rangefinder optical viewfinder live preview" class="absolute inset-0 w-full h-full object-cover lut-portra transition-transform duration-detent-snap ease-detent-snap" style="transform: scale(1.08);" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+        <div id="wb-tint-overlay" class="absolute inset-0 pointer-events-none transition-colors duration-detent-snap" style="background-color: transparent;"></div>
+
+        <!-- Dynamic Aspect Ratio Crop Masks -->
+        <div id="aspect-mask-top" class="absolute inset-x-0 top-0 h-0 bg-obsidian-black/95 pointer-events-none transition-all duration-detent-snap ease-detent-snap z-10"></div>
+        <div id="aspect-mask-bottom" class="absolute inset-x-0 bottom-0 h-0 bg-obsidian-black/95 pointer-events-none transition-all duration-detent-snap ease-detent-snap z-10"></div>
+
+        <!-- Ultra-thin Hairline Rule-of-Thirds Grid -->
+        <div id="thirds-grid" class="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3">
+          <div class="border-r border-b border-engraved-white/20"></div>
+          <div class="border-r border-b border-engraved-white/20"></div>
+          <div class="border-b border-engraved-white/20"></div>
+          <div class="border-r border-b border-engraved-white/20"></div>
+          <div class="border-r border-b border-engraved-white/20"></div>
+          <div class="border-b border-engraved-white/20"></div>
+          <div class="border-r border-engraved-white/20"></div>
+          <div class="border-r border-engraved-white/20"></div>
+          <div></div>
+        </div>
+
+        <!-- Tap-at-Point Microprism Reticle + Discoverable EV Slider -->
+        <div id="reticle-group" class="absolute pointer-events-none flex items-center gap-gutter-sm transition-transform duration-detent-snap ease-detent-snap" style="left: 50%; top: 50%; transform: translate(-50%, -50%);">
+          <div class="relative w-20 h-20 rounded-full border border-warm-amber/75 flex items-center justify-center">
+            <span class="absolute -top-1.5 w-px h-2.5 bg-warm-amber"></span>
+            <span class="absolute -bottom-1.5 w-px h-2.5 bg-warm-amber"></span>
+            <span class="absolute -left-1.5 h-px w-2.5 bg-warm-amber"></span>
+            <span class="absolute -right-1.5 h-px w-2.5 bg-warm-amber"></span>
+            <div class="w-9 h-9 rounded-full border border-engraved-white/75 microprism-grid"></div>
+          </div>
+
+          <!-- Discoverable Vertical EV Indicator right beside reticle -->
+          <div class="flex flex-col items-center gap-1 bg-obsidian-black/75 border border-outline rounded-xs px-1 py-1.5">
+            <span class="material-symbols-outlined text-warm-amber" style="font-size: 12px;" aria-hidden="true">wb_sunny</span>
+            <div class="w-0.5 h-10 bg-gunmetal relative rounded-full overflow-hidden">
+              <div id="reticle-ev-bar" class="w-full h-1/2 bg-warm-amber absolute bottom-0"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 120ms Mirror-Slap Blackout -->
+        <div id="shutter-blackout" class="absolute inset-0 bg-obsidian-black pointer-events-none opacity-0 transition-opacity duration-shutter-slap ease-shutter-slap"></div>
+
+        <!-- 0.8s Leader-Threading Overlay -->
+        <div id="leader-overlay" hidden class="absolute inset-0 bg-obsidian-black/95 flex items-center justify-center z-20 pointer-events-none">
+          <div class="w-full h-14 bg-surface-container-high border-y border-warm-amber flex items-center justify-between px-gutter-lg animate-leader">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-warm-amber uppercase">THREADING LEADER...</span>
+            <span id="leader-stock-name" data-design-text-token="title-md" class="font-headline text-title-md text-engraved-white uppercase">PORTRA 400</span>
+          </div>
+        </div>
+        <!-- 50% Transparent Centered Telemetry Strip (just above zoom/lens selector) -->
+        <div class="absolute inset-x-0 bottom-0 z-10 bg-obsidian-black/50 backdrop-brightness-50 border-t border-outline-subtle px-gutter-lg py-gutter-xs flex items-center justify-center gap-gutter-md">
+          <span id="shutter-telemetry" data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white tabular-nums">1/250s · f/2.8</span>
+          <span class="text-muted-ink" aria-hidden="true">·</span>
+          <span id="telemetry-iso" data-design-text-token="mono-xs" class="font-mono text-mono-xs text-warm-amber tabular-nums uppercase">ISO 400</span>
+          <span class="text-muted-ink" aria-hidden="true">·</span>
+          <span id="ev-status-text" data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white tabular-nums">EV +0.0</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- ZONE 3: NATURAL THUMB-ARC CONTROL DECK -->
+    <footer class="brushed-deck px-gutter-lg pt-gutter-sm pb-gutter-md flex flex-col justify-between gap-gutter-sm z-20 relative shrink-0">
+
+      <!-- Centered Above Shutter: Prime Lens Detent Pill (Thumb Reach) -->
+      <div class="flex justify-center">
+        <div class="recessed-glass border border-outline rounded-full px-gutter-md py-1 flex items-center gap-gutter-md">
+          <button data-focal="28" type="button" class="arc-focal font-mono text-mono-xs text-muted-ink hover:text-engraved-white px-1.5 py-0.5 rounded-full">28mm</button>
+          <button data-focal="35" type="button" class="arc-focal font-mono text-mono-xs bg-warm-amber text-on-warm-amber px-2 py-0.5 rounded-full">35mm</button>
+          <button data-focal="50" type="button" class="arc-focal font-mono text-mono-xs text-muted-ink hover:text-engraved-white px-1.5 py-0.5 rounded-full">50mm</button>
+          <button data-focal="85" type="button" class="arc-focal font-mono text-mono-xs text-muted-ink hover:text-engraved-white px-1.5 py-0.5 rounded-full">85mm</button>
+        </div>
+      </div>
+
+      <!-- Thumb-Arc Primary Row: Film Gate (Left) | Brass Shutter (Center) | Darkroom Well (Right) -->
+      <div class="grid grid-cols-3 items-center gap-gutter-sm">
+
+        <!-- Bottom-Left: Active 35mm Film Canister (Hyper-Realistic Illustration with Baked Label) -->
+        <div class="flex justify-start">
+          <button id="film-bay-btn" type="button" aria-label="Switch 35mm film stock" class="w-20 h-20 p-1 rounded-md overflow-hidden bg-gunmetal border border-engraved-white/20 hover:border-warm-amber active:scale-95 transition-transform duration-detent-snap [box-shadow:inset_0_1px_0_rgba(255,255,255,0.2),inset_0_-1px_0_rgba(0,0,0,0.5),0_6px_14px_rgba(0,0,0,0.75),0_2px_4px_rgba(0,0,0,0.85)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-warm-amber">
+            <img id="gate-canister-img" src="https://lh3.googleusercontent.com/aida/ALJJyrCpP1aN19WCDdo6Rgi22bGNLKV71_1kcJXdCA23BMrgWsJueZtQUNlEmzWl9OAxsiLblcDygevcKCgGO5ykOxB0VoIXPneuzocmAvXel5pMOiB8-6oetSJmQZah9wZ9ZC68ozxHXVIQvu1rVkjqrJPtd_MycgRRTEZbrEv_eWduygK6HyhXOKCo_kun-eY4ltgGgL6hOLkoDH_GY4DX04FaCIKAdw3xz1vqbM9YybvIWknSrPS6pimWplZKHKZ3JRhlCQ" alt="Kodak Portra 400 ISO 400 Color C-41 35mm film canister" class="w-full h-full object-cover rounded-sm" data-stitch-original-src="f49dde62eb2b3374===../../images/canister_pro_portra_400.jpg">
+          </button>
+        </div>
+
+        <!-- Center: Simple Round Brushed Chrome Shutter Release -->
+        <div class="flex items-center justify-center">
+          <button id="brass-shutter-btn" type="button" aria-label="Capture 35mm frame" class="w-20 h-20 rounded-full p-2 shutter-chrome-outer border border-secondary/70 flex items-center justify-center active:scale-95 transition-transform duration-shutter-slap focus-visible:outline focus-visible:outline-2 focus-visible:outline-warm-amber">
+            <span id="shutter-iris-img" class="w-full h-full rounded-full shutter-chrome-cap border border-outline/60 flex items-center justify-center transition-transform duration-shutter-slap ease-shutter-slap">
+              <span class="w-2.5 h-2.5 rounded-full bg-obsidian-black/80 border border-outline/50 shadow-inner"></span>
+            </span>
+          </button>
+        </div>
+
+        <!-- Bottom-Right: Universal Gallery Muscle Memory (3D Stacked Last 3 Frames) -->
+        <div class="flex justify-end">
+          <a href="../darkroom/DarkroomContactSheet.html" aria-label="Open Darkroom Contact Sheet" class="group relative w-20 h-20 flex items-center justify-center [perspective:420px] active:scale-95 transition-transform duration-detent-snap focus-visible:outline focus-visible:outline-2 focus-visible:outline-warm-amber">
+            <!-- Back Frame (-2) -->
+            <div class="absolute w-14 h-14 rounded-xs overflow-hidden border border-outline-subtle bg-obsidian-black shadow-md [transform:translate3d(7px,-7px,-18px)_rotateY(-12deg)_rotate(8deg)] opacity-60">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBd3B8u2RNxSrgqOZvOWyanpCy3xqN7Q6UkRylhdrcFsHGJsBDCxQVy-QRnrYX78T_uNLo7mT_FU6iBHyfwwxl6pUVhdSLHnkntKsxnYuLNTTDKJphio-REOsXEJ2WYDS5fOGDBe6PuKnltKuEF6YC_MsajEk1Uj1r2-oillSuyd4zN7Qe77-CKWVQxSwtcRCC0RJbk2x4thq2IIbeEaJwSFcro-AN1ZJ3n1ftRHNBXI6c_vecq98kgInfw" alt aria-hidden="true" class="w-full h-full object-cover" data-stitch-original-src="5d125dd9447866ee===../../images/contact_frame_03.jpg">
+            </div>
+            <!-- Middle Frame (-1) -->
+            <div class="absolute w-14 h-14 rounded-xs overflow-hidden border border-outline bg-obsidian-black shadow-lg [transform:translate3d(3px,-3px,-8px)_rotateY(-7deg)_rotate(4deg)] opacity-85">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDikRzNqD0079FGHqjW9693lpgfA5LfTOwxM0EQA7RXrsbRZfCfr_17o00KrbDRz8lxyplCJ3Kk_gfD2H1wz3bT1XmXzcLxno9P5oN8w1cSrycGudUMT4A7mQOxjiO1kv1fTVP-YbQCvNDXM6OwXAlOYNxcuPSgJpzSOcg6ZZYxpDeY0A-KYUn4hAPjRX3xSE5Jnymu2RCfj4VzA41lmF-27SWF5qFv4bUVgWIxOf2AQyhR-IexVMx3Klw" alt aria-hidden="true" class="w-full h-full object-cover" data-stitch-original-src="5c4c6a9631b49153===../../images/contact_frame_02.jpg">
+            </div>
+            <!-- Front Frame (Latest) -->
+            <div class="relative z-10 w-14 h-14 rounded-xs overflow-hidden border border-engraved-white/50 group-hover:border-warm-amber bg-obsidian-black shadow-xl [transform:translate3d(-3px,3px,0)_rotateY(-3deg)_rotate(-2deg)] transition-colors duration-detent-snap">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBSOuY2aDPO_--58DJGCEaP8E1TxP8H35oPZ1RB3aK72hFMHVtBWk33RkYJMfUrBsQcjvSqUFyKg-mO21fW5Y8nCG27PyN-QqT2Fi3oeqW3XSiL-GUZSKwDqDFZnW17rrIpOmDPHUyFeS87mhwIii1jucN8U2dgiP1aQzCoakbbxfPnvDw04uTNWKl8e555v-HoRLHhfyx_efzg3kekkNGlTTB6H9fZFQZ7yFT05L9Qvc7yzAS_ZHbGUzeE" alt="Open Darkroom Contact Sheet" class="w-full h-full object-cover" data-stitch-original-src="bdb4b671c90c2373===../../images/contact_frame_01.jpg">
+            </div>
+          </a>
+        </div>
+
+      </div>
+
+      <!-- Photo / Video Mode Toggle Pill -->
+      <div class="flex items-center justify-center">
+        <div role="group" aria-label="Capture mode" class="recessed-glass border border-outline rounded-full p-1 flex items-center gap-gutter-xs">
+          <button id="mode-photo-btn" type="button" aria-pressed="true" class="px-gutter-md py-gutter-xs rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap">
+            <span data-design-text-token="mono-xs">PHOTO</span>
+          </button>
+          <button id="mode-video-btn" type="button" aria-pressed="false" class="px-gutter-md py-gutter-xs rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap">
+            <span data-design-text-token="mono-xs">VIDEO</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Film Selection Drawer: Category Tabs + 5-Across Emulated Photo Previews -->
+      <div id="canister-drawer" hidden class="absolute inset-x-0 bottom-0 brushed-chassis border-t border-warm-amber px-gutter-md py-gutter-sm z-30 flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="title-md" class="font-headline text-title-md text-engraved-white uppercase">SELECT FILM</span>
+          <button id="close-drawer-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Close film selector" class="w-7 h-7 rounded-full bg-gunmetal border border-outline flex items-center justify-center text-engraved-white hover:border-warm-amber">
+            <span class="material-symbols-outlined" style="font-size: 16px;">close</span>
+          </button>
+        </div>
+
+        <!-- Category Tabs: All, Saved, Color, Cine, Slide, B&W, Custom -->
+        <div role="tablist" aria-label="Film categories" class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button data-cat="all" type="button" role="tab" aria-selected="true" class="film-cat-tab px-2 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase shrink-0">ALL</button>
+          <button data-cat="saved" type="button" role="tab" aria-selected="false" class="film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">SAVED</button>
+          <button data-cat="color" type="button" role="tab" aria-selected="false" class="film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">COLOR</button>
+          <button data-cat="cine" type="button" role="tab" aria-selected="false" class="film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">CINE</button>
+          <button data-cat="slide" type="button" role="tab" aria-selected="false" class="film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">SLIDE</button>
+          <button data-cat="bw" type="button" role="tab" aria-selected="false" class="film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">B&amp;W</button>
+          <button data-cat="custom" type="button" role="tab" aria-selected="false" class="film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">CUSTOM</button>
+        </div>
+
+        <!-- Emulated Photo Previews (5 visible across 390px screen) -->
+        <div class="flex gap-1.5 overflow-x-auto pb-1">
+          <button data-stock="PORTRA 400" data-asa="400" data-short="P400" data-exp="36" data-lut="lut-portra" data-category="color" data-saved="true" type="button" class="illu-stock-opt w-16 recessed-glass border border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Portra 400 preview" class="w-full h-14 object-cover rounded-xs lut-portra" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-warm-amber uppercase">PORTRA</span>
+          </button>
+
+          <button data-stock="GOLD 200" data-asa="200" data-short="G200" data-exp="36" data-lut="lut-gold" data-category="color" data-saved="true" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Gold 200 preview" class="w-full h-14 object-cover rounded-xs lut-gold" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">GOLD</span>
+          </button>
+
+          <button data-stock="CINESTILL 800T" data-asa="800" data-short="800T" data-exp="36" data-lut="lut-cinestill" data-category="cine" data-saved="true" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Cinestill 800T preview" class="w-full h-14 object-cover rounded-xs lut-cinestill" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">800T</span>
+          </button>
+
+          <button data-stock="VELVIA 50" data-asa="50" data-short="V50" data-exp="36" data-lut="lut-slide" data-category="slide" data-saved="false" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Velvia 50 preview" class="w-full h-14 object-cover rounded-xs lut-slide" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">VELVIA</span>
+          </button>
+
+          <button data-stock="ILFORD HP5" data-asa="400" data-short="HP5" data-exp="24" data-lut="lut-hp5" data-category="bw" data-saved="true" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Ilford HP5 preview" class="w-full h-14 object-cover rounded-xs lut-hp5" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">HP5</span>
+          </button>
+
+          <button data-stock="KODAK 2383" data-asa="250" data-short="2383" data-exp="36" data-lut="lut-kodak2383" data-category="cine" data-saved="false" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Kodak 2383 preview" class="w-full h-14 object-cover rounded-xs lut-kodak2383" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">2383</span>
+          </button>
+
+          <button data-stock="EKTACHROME" data-asa="100" data-short="E100" data-exp="36" data-lut="lut-slide" data-category="slide" data-saved="false" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Ektachrome 100 preview" class="w-full h-14 object-cover rounded-xs lut-slide" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">E100</span>
+          </button>
+
+          <button data-stock="TRI-X 400" data-asa="400" data-short="TX" data-exp="36" data-lut="lut-trix" data-category="bw" data-saved="false" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Kodak Tri-X 400 preview" class="w-full h-14 object-cover rounded-xs lut-trix" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">TRI-X</span>
+          </button>
+
+          <button data-stock="WARM LUT" data-asa="400" data-short="CSTM" data-exp="36" data-lut="lut-custom" data-category="custom" data-saved="false" type="button" class="illu-stock-opt w-16 recessed-glass border border-outline hover:border-warm-amber rounded-sm p-1 flex flex-col items-center gap-1 shrink-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCj0yFXffx-p5RN6svyJU5TaJbWHz2UTd8rw_pMBP8ZutK9CQb_vUlykTEvQt3CI5e-CuTxbfOdABgYG-beI8G8MbKThIFtP--GpF0wyaNW0fQVkTIF5PouZTdcicyKBprtwx88M7_Jdp0V_M5E2yEl3NswoZHVdui7EzkuSypYOdgdzAgsK2NUTnF0xHIkGYvLQZLh4FFigganVgS1flcJsn7jLhThMQXHcJcr4dy1HRXRTSvgGWSRLVtF2qXLQPn-lA" alt="Custom Warm LUT preview" class="w-full h-14 object-cover rounded-xs lut-custom" data-stitch-original-src="91630886d2d2f59b===../../images/viewfinder_street_brass.jpg">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase">WARM</span>
+          </button>
+        </div>
+      </div>
+
+    </footer>
+  </div>
+
+  <script data-stitch-original-script="f49dde62eb2b3374===../../images/canister_pro_portra_400.jpg|||ac02c9d66b93829c===../../images/canister_pro_gold_200.jpg|||d74601c8f19182db===../../images/canister_pro_cinestill_800t.jpg|||7c2f4a728c7d346b===../../images/canister_pro_ilford_hp5.jpg|||f49dde62eb2b3374===../../images/canister_pro_portra_400.jpg">
+    (function () {
+      let frameNum = 14;
+      let maxFrames = 36;
+      let evVal = 0.0;
+      let isBlind = false;
+      let currentLut = 'lut-portra';
+      const aspects = ['3:2', '4:3', '65:24'];
+      let aspectIdx = 0;
+
+      const stage = document.getElementById('viewfinder-stage');
+      const photo = document.getElementById('viewfinder-photo');
+      const reticleGroup = document.getElementById('reticle-group');
+      const reticleEvBar = document.getElementById('reticle-ev-bar');
+      const blackout = document.getElementById('shutter-blackout');
+      const evStatus = document.getElementById('ev-status-text');
+      const drawer = document.getElementById('canister-drawer');
+      const leaderOverlay = document.getElementById('leader-overlay');
+      const leaderStockName = document.getElementById('leader-stock-name');
+      const telemetryIso = document.getElementById('telemetry-iso');
+      const gateCanisterImg = document.getElementById('gate-canister-img');
+      const settingsBtn = document.getElementById('settings-btn');
+
+      // Tap anywhere on viewfinder to move microprism focus reticle to tap point
+      stage.addEventListener('click', (e) => {
+        const rect = stage.getBoundingClientRect();
+        const x = Math.max(48, Math.min(rect.width - 48, e.clientX - rect.left));
+        const y = Math.max(48, Math.min(rect.height - 48, e.clientY - rect.top));
+        reticleGroup.style.left = `${x}px`;
+        reticleGroup.style.top = `${y}px`;
+      });
+
+      // Vertical drag on viewfinder: update EV + reticle bar
+      let dragging = false;
+      let startY = 0;
+      let startEv = 0;
+      stage.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        startY = e.clientY;
+        startEv = evVal;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dy = startY - e.clientY;
+        evVal = Math.max(-2.0, Math.min(2.0, Math.round((startEv + dy / 50) * 10) / 10));
+        const sign = evVal >= 0 ? '+' : '';
+        evStatus.textContent = `EV ${sign}${evVal.toFixed(1)}`;
+        reticleEvBar.style.height = `${((evVal + 2.0) / 4.0) * 100}%`;
+      });
+      window.addEventListener('pointerup', () => { dragging = false; });
+
+      let isVideoMode = false;
+      let isRecording = false;
+      const shutterTelemetry = document.getElementById('shutter-telemetry');
+      const shutterBtn = document.getElementById('brass-shutter-btn');
+      const shutterIrisImg = document.getElementById('shutter-iris-img');
+      const modePhotoBtn = document.getElementById('mode-photo-btn');
+      const modeVideoBtn = document.getElementById('mode-video-btn');
+
+      // Photo / Video toggle
+      function setCaptureMode(video) {
+        isVideoMode = video;
+        isRecording = false;
+        shutterBtn.classList.remove('ring-2', 'ring-safelight-red');
+        modePhotoBtn.setAttribute('aria-pressed', String(!video));
+        modeVideoBtn.setAttribute('aria-pressed', String(video));
+        if (video) {
+          modeVideoBtn.className = 'px-gutter-md py-gutter-xs rounded-full bg-safelight-red text-on-safelight-red font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+          modePhotoBtn.className = 'px-gutter-md py-gutter-xs rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+          shutterTelemetry.textContent = '24 FPS · 180°';
+          shutterTelemetry.classList.remove('text-safelight-red');
+        } else {
+          modePhotoBtn.className = 'px-gutter-md py-gutter-xs rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+          modeVideoBtn.className = 'px-gutter-md py-gutter-xs rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+          shutterTelemetry.textContent = '1/250s · f/2.8';
+          shutterTelemetry.classList.remove('text-safelight-red');
+        }
+      }
+
+      modePhotoBtn.addEventListener('click', () => setCaptureMode(false));
+      modeVideoBtn.addEventListener('click', () => setCaptureMode(true));
+
+      // Shutter blackout + iris close (Photo) or REC toggle (Video)
+      shutterBtn.addEventListener('click', () => {
+        shutterIrisImg.style.transform = 'scale(0.92)';
+        setTimeout(() => {
+          shutterIrisImg.style.transform = '';
+        }, 120);
+
+        if (isVideoMode) {
+          isRecording = !isRecording;
+          shutterBtn.classList.toggle('ring-2', isRecording);
+          shutterBtn.classList.toggle('ring-safelight-red', isRecording);
+          shutterTelemetry.textContent = isRecording ? 'REC 00:01 · 24 FPS' : '24 FPS · 180°';
+          shutterTelemetry.classList.toggle('text-safelight-red', isRecording);
+          return;
+        }
+        blackout.classList.remove('opacity-0');
+        blackout.classList.add('opacity-100');
+        setTimeout(() => {
+          blackout.classList.remove('opacity-100');
+          blackout.classList.add('opacity-0');
+          frameNum = frameNum < maxFrames ? frameNum + 1 : 1;
+        }, 120);
+      });
+
+      // Grid & aspect button (icon-only)
+      const aspectGridBtn = document.getElementById('aspect-grid-btn');
+      // Aspect ratio strip toggle & crop framing
+      const aspectStrip = document.getElementById('aspect-ratio-strip');
+      const aspectMaskTop = document.getElementById('aspect-mask-top');
+      const aspectMaskBottom = document.getElementById('aspect-mask-bottom');
+      const aspectMasks = {
+        'full': '0%',
+        '4:3': '10%',
+        '1:1': '19%',
+        '16:9': '28%'
+      };
+
+      const flashStrip = document.getElementById('flash-mode-strip');
+      const flashBtn = document.getElementById('flash-btn');
+      const flashIcon = document.getElementById('flash-icon');
+      const evWbStrip = document.getElementById('ev-wb-strip');
+      const evBtn = document.getElementById('ev-btn');
+
+      function closeAllTopStrips(except) {
+        if (except !== 'aspect' && aspectStrip && !aspectStrip.hasAttribute('hidden')) {
+          aspectStrip.setAttribute('hidden', '');
+          aspectGridBtn.setAttribute('aria-expanded', 'false');
+        }
+        if (except !== 'flash' && flashStrip && !flashStrip.hasAttribute('hidden')) {
+          flashStrip.setAttribute('hidden', '');
+          flashBtn.setAttribute('aria-expanded', 'false');
+        }
+        if (except !== 'ev' && evWbStrip && !evWbStrip.hasAttribute('hidden')) {
+          evWbStrip.setAttribute('hidden', '');
+          evBtn.setAttribute('aria-expanded', 'false');
+        }
+      }
+
+      aspectGridBtn.addEventListener('click', () => {
+        closeAllTopStrips('aspect');
+        const isOpen = !aspectStrip.hasAttribute('hidden');
+        if (isOpen) {
+          aspectStrip.setAttribute('hidden', '');
+          aspectGridBtn.setAttribute('aria-expanded', 'false');
+        } else {
+          aspectStrip.removeAttribute('hidden');
+          aspectGridBtn.setAttribute('aria-expanded', 'true');
+        }
+      });
+
+      document.querySelectorAll('.aspect-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ratio = btn.dataset.aspect;
+          document.querySelectorAll('.aspect-opt').forEach((b) => {
+            const active = b === btn;
+            b.setAttribute('aria-pressed', String(active));
+            b.className = active
+              ? 'aspect-opt px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap'
+              : 'aspect-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+          });
+          const maskH = aspectMasks[ratio] || '0%';
+          if (aspectMaskTop && aspectMaskBottom) {
+            aspectMaskTop.style.height = maskH;
+            aspectMaskBottom.style.height = maskH;
+          }
+          aspectGridBtn.setAttribute('aria-label', `Aspect ratio (${ratio.toUpperCase()})`);
+          aspectStrip.setAttribute('hidden', '');
+          aspectGridBtn.setAttribute('aria-expanded', 'false');
+        });
+      });
+
+      // Flash mode strip toggle & selection (Auto, On, Always On, Off)
+      flashBtn.addEventListener('click', () => {
+        closeAllTopStrips('flash');
+        const isOpen = !flashStrip.hasAttribute('hidden');
+        if (isOpen) {
+          flashStrip.setAttribute('hidden', '');
+          flashBtn.setAttribute('aria-expanded', 'false');
+        } else {
+          flashStrip.removeAttribute('hidden');
+          flashBtn.setAttribute('aria-expanded', 'true');
+        }
+      });
+
+      document.querySelectorAll('.flash-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.flash;
+          const icon = btn.dataset.icon;
+          document.querySelectorAll('.flash-opt').forEach((b) => {
+            const active = b === btn;
+            b.setAttribute('aria-pressed', String(active));
+            b.className = active
+              ? 'flash-opt px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap'
+              : 'flash-opt px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+          });
+          flashIcon.textContent = icon;
+          flashBtn.setAttribute('aria-label', `Flash ${mode}`);
+          flashStrip.setAttribute('hidden', '');
+          flashBtn.setAttribute('aria-expanded', 'false');
+        });
+      });
+
+      // EV & White Balance strip toggle, Auto/Manual Exposure, and Cold-to-Warm WB slider
+      const expAutoBtn = document.getElementById('exp-auto-btn');
+      const expManualBtn = document.getElementById('exp-manual-btn');
+      const evSlider = document.getElementById('ev-slider');
+      const evStripVal = document.getElementById('ev-strip-val');
+      const wbSlider = document.getElementById('wb-slider');
+      const wbStripVal = document.getElementById('wb-strip-val');
+      const wbTintOverlay = document.getElementById('wb-tint-overlay');
+
+      evBtn.addEventListener('click', () => {
+        closeAllTopStrips('ev');
+        const isOpen = !evWbStrip.hasAttribute('hidden');
+        if (isOpen) {
+          evWbStrip.setAttribute('hidden', '');
+          evBtn.setAttribute('aria-expanded', 'false');
+        } else {
+          evWbStrip.removeAttribute('hidden');
+          evBtn.setAttribute('aria-expanded', 'true');
+        }
+      });
+
+      function setExposureMode(isManual) {
+        expAutoBtn.setAttribute('aria-pressed', String(!isManual));
+        expManualBtn.setAttribute('aria-pressed', String(isManual));
+        expAutoBtn.className = !isManual
+          ? 'px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap'
+          : 'px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+        expManualBtn.className = isManual
+          ? 'px-2.5 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase transition-colors duration-detent-snap'
+          : 'px-2.5 py-0.5 rounded-full text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase transition-colors duration-detent-snap';
+      }
+
+      expAutoBtn.addEventListener('click', () => setExposureMode(false));
+      expManualBtn.addEventListener('click', () => setExposureMode(true));
+
+      evSlider.addEventListener('input', () => {
+        evVal = Number(evSlider.value);
+        const sign = evVal >= 0 ? '+' : '';
+        const formatted = `${sign}${evVal.toFixed(1)}`;
+        evStripVal.textContent = formatted;
+        evStatus.textContent = `EV ${formatted}`;
+        reticleEvBar.style.height = `${((evVal + 2.0) / 4.0) * 100}%`;
+      });
+
+      wbSlider.addEventListener('input', () => {
+        const kelvin = Number(wbSlider.value);
+        wbStripVal.textContent = `${kelvin}K`;
+        if (kelvin < 5400) {
+          const alpha = ((5400 - kelvin) / 2600) * 0.24;
+          wbTintOverlay.style.backgroundColor = `rgba(96, 165, 250, ${alpha.toFixed(3)})`;
+        } else if (kelvin > 5600) {
+          const alpha = ((kelvin - 5600) / 2400) * 0.24;
+          wbTintOverlay.style.backgroundColor = `rgba(245, 166, 35, ${alpha.toFixed(3)})`;
+        } else {
+          wbTintOverlay.style.backgroundColor = 'transparent';
+        }
+      });
+
+      // Preferences menu button
+      const preferencesBtn = document.getElementById('preferences-btn');
+      preferencesBtn.addEventListener('click', () => {
+        const expanded = preferencesBtn.getAttribute('aria-expanded') === 'true';
+        preferencesBtn.setAttribute('aria-expanded', String(!expanded));
+        preferencesBtn.classList.toggle('text-engraved-white', !expanded);
+        preferencesBtn.classList.toggle('text-warm-amber', expanded);
+      });
+
+      // Settings button: toggles Shoot Blind monochrome rangefinder mode
+      settingsBtn.addEventListener('click', () => {
+        isBlind = !isBlind;
+        photo.classList.remove('lut-portra', 'lut-gold', 'lut-cinestill', 'lut-hp5', 'lut-blind');
+        photo.classList.add(isBlind ? 'lut-blind' : currentLut);
+        settingsBtn.classList.toggle('text-engraved-white', isBlind);
+        settingsBtn.classList.toggle('text-warm-amber', !isBlind);
+      });
+
+      // Thumb-arc prime lens pill
+      const focalScale = { 28: 1.0, 35: 1.08, 50: 1.28, 85: 1.56 };
+      document.querySelectorAll('.arc-focal').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const f = Number(btn.dataset.focal);
+          document.querySelectorAll('.arc-focal').forEach((b) => {
+            const active = Number(b.dataset.focal) === f;
+            b.className = active
+              ? 'arc-focal font-mono text-mono-xs bg-warm-amber text-on-warm-amber px-2 py-0.5 rounded-full'
+              : 'arc-focal font-mono text-mono-xs text-muted-ink hover:text-engraved-white px-1.5 py-0.5 rounded-full';
+          });
+          photo.style.transform = `scale(${focalScale[f]})`;
+        });
+      });
+
+      // Category-tabbed film selector with direct-tap emulated photo previews
+      const allLuts = ['lut-portra', 'lut-gold', 'lut-cinestill', 'lut-kodak2383', 'lut-slide', 'lut-hp5', 'lut-trix', 'lut-custom'];
+
+      document.getElementById('film-bay-btn').addEventListener('click', () => drawer.removeAttribute('hidden'));
+      document.getElementById('close-drawer-btn').addEventListener('click', () => drawer.setAttribute('hidden', ''));
+
+      document.querySelectorAll('.film-cat-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const cat = tab.dataset.cat;
+          document.querySelectorAll('.film-cat-tab').forEach((t) => {
+            const active = t === tab;
+            t.setAttribute('aria-selected', String(active));
+            t.className = active
+              ? 'film-cat-tab px-2 py-0.5 rounded-full bg-warm-amber text-on-warm-amber font-mono text-mono-xs uppercase shrink-0'
+              : 'film-cat-tab px-2 py-0.5 rounded-full recessed-glass border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0';
+          });
+          document.querySelectorAll('.illu-stock-opt').forEach((opt) => {
+            const show = cat === 'all' || (cat === 'saved' ? opt.dataset.saved === 'true' : opt.dataset.category === cat);
+            opt.classList.toggle('hidden', !show);
+          });
+        });
+      });
+
+      document.querySelectorAll('.illu-stock-opt').forEach((opt) => {
+        opt.addEventListener('click', () => {
+          document.querySelectorAll('.illu-stock-opt').forEach((o) => {
+            o.classList.remove('border-warm-amber');
+            o.classList.add('border-outline');
+            const lbl = o.querySelector('span');
+            if (lbl) {
+              lbl.classList.remove('text-warm-amber');
+              lbl.classList.add('text-engraved-white');
+            }
+          });
+          opt.classList.remove('border-outline');
+          opt.classList.add('border-warm-amber');
+          const activeLbl = opt.querySelector('span');
+          if (activeLbl) {
+            activeLbl.classList.remove('text-engraved-white');
+            activeLbl.classList.add('text-warm-amber');
+          }
+
+          const stock = opt.dataset.stock;
+          const asa = opt.dataset.asa;
+          maxFrames = Number(opt.dataset.exp);
+          currentLut = opt.dataset.lut;
+
+          const canisterMap = {
+            'PORTRA 400': 'https://lh3.googleusercontent.com/aida/ALJJyrCpP1aN19WCDdo6Rgi22bGNLKV71_1kcJXdCA23BMrgWsJueZtQUNlEmzWl9OAxsiLblcDygevcKCgGO5ykOxB0VoIXPneuzocmAvXel5pMOiB8-6oetSJmQZah9wZ9ZC68ozxHXVIQvu1rVkjqrJPtd_MycgRRTEZbrEv_eWduygK6HyhXOKCo_kun-eY4ltgGgL6hOLkoDH_GY4DX04FaCIKAdw3xz1vqbM9YybvIWknSrPS6pimWplZKHKZ3JRhlCQ',
+            'GOLD 200': 'https://lh3.googleusercontent.com/aida/ALJJyrAR62dLhDkH_ltDDsbe9XKzYr9eYqRSRUJYmk5gGZg1S03dVPpQsrodwnKuweHFN9P_sJLDObk_kuOzYy9ZpKGUJGBVprZ59TNkJErBQ7WAbFHHjNaK-OjxKBr3FnVx5ridMa3QeDlwONCsH8s_lLaP7CFa1-i0lPWJH4Xe6HgOFKcA6us_jrTzExXxVKrBcloMwmbX9C7M8ZCJqcTd7MPQgBbYrA9-9aKu8NDmiFINVhwHPOE72AKDORjvfh3jzI0',
+            'CINESTILL 800T': 'https://lh3.googleusercontent.com/aida/ALJJyrCxi9YLhtxY4tkNAN5gnY3POTH-kqdkQcpfZwWq_XD50R5dQqGNWypUNgW8G1YbZ5eLOSkQPhMG5spo1uC4XG4m7xOUQTCiuilqD0nfdxSjY7NyTHYrIysQvmNa7YvK8cRv6_nNwkHAHUw29UF9v22QjvkUMaRBWZXxZtGro6IGLlcSTY1snjZH9s3fiZZa3zs6v1lJphv2713D_6FaV6bWYRQphQoPsJ2QYfXNzE_Qw9AAQuHdzE6wXF-sAmHU-Mf8KNyB-DY',
+            'ILFORD HP5': 'https://lh3.googleusercontent.com/aida/ALJJyrCpp8bmz-_4gImlzuyXSgF-3Pa7YEPwozSmMN0U5Y_CMUpXPkWjEMfSbYBNJCagvMBYXMGYOMTk8lxFyGhnvKCPgFapX6Hb3QHVMTz0kArYfza8ASRxcz401yIy9xEfPZ08T7qO8ieM4SYKykikhaGXps2gLvfC6OE-9j-hlbZUeWui28TUme2rY-tir-yfz1niULizPhj8b_KAwvmuaTEzFyFxCX2oWDf22ZsWidSol973P5QTinI0-LY6iBWfYHml'
+          };
+          if (gateCanisterImg) {
+            gateCanisterImg.src = canisterMap[stock] || 'https://lh3.googleusercontent.com/aida/ALJJyrCpP1aN19WCDdo6Rgi22bGNLKV71_1kcJXdCA23BMrgWsJueZtQUNlEmzWl9OAxsiLblcDygevcKCgGO5ykOxB0VoIXPneuzocmAvXel5pMOiB8-6oetSJmQZah9wZ9ZC68ozxHXVIQvu1rVkjqrJPtd_MycgRRTEZbrEv_eWduygK6HyhXOKCo_kun-eY4ltgGgL6hOLkoDH_GY4DX04FaCIKAdw3xz1vqbM9YybvIWknSrPS6pimWplZKHKZ3JRhlCQ';
+            gateCanisterImg.alt = `${stock} ISO ${asa} 35mm film canister`;
+          }
+
+          telemetryIso.textContent = `ISO ${asa}`;
+          leaderStockName.textContent = stock;
+          if (!isBlind) {
+            photo.classList.remove(...allLuts);
+            photo.classList.add(currentLut);
+          }
+
+          drawer.setAttribute('hidden', '');
+          leaderOverlay.removeAttribute('hidden');
+          frameNum = 1;
+          setTimeout(() => {
+            leaderOverlay.setAttribute('hidden', '');
+          }, 800);
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

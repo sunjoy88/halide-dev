@@ -179,28 +179,31 @@ class Camera2Engine @Inject constructor(
             request: CaptureRequest,
             result: TotalCaptureResult,
         ) {
-            val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)
-            val rawGain: FloatArray = if (gains != null) {
-                val r = gains.red
-                val g = (gains.greenEven + gains.greenOdd) / 2f
-                val b = gains.blue
-                if (g > 0f && r.isFinite() && g.isFinite() && b.isFinite()) {
-                    floatArrayOf(r / g, 1f, b / g)
-                } else DEFAULT_WB_GAIN
-            } else {
-                // SENSOR_NEUTRAL_COLOR_POINT is only ever populated on a
-                // CaptureResult (android.sensor.neutralColorPoint), not on
-                // CameraCharacteristics — read it off the same result.
-                val neutral = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT)
-                if (neutral != null && neutral.size >= 3) {
-                    val rn = neutral[0].toDouble()
-                    val gn = neutral[1].toDouble()
-                    val bn = neutral[2].toDouble()
-                    val rg = if (rn > 0.0) (1.0 / rn).toFloat() else 1f
-                    val gg = if (gn > 0.0) (1.0 / gn).toFloat() else 1f
-                    val bg = if (bn > 0.0) (1.0 / bn).toFloat() else 1f
-                    if (gg > 0f && rg.isFinite() && gg.isFinite() && bg.isFinite()) {
-                        floatArrayOf(rg / gg, 1f, bg / gg)
+            // Prefer SENSOR_NEUTRAL_COLOR_POINT (the authoritative RAW_SENSOR / DNG
+            // AsShotNeutral white point) over COLOR_CORRECTION_GAINS, which many HALs
+            // report in ISP/YUV space and can exaggerate R/B gains on RAW buffers.
+            val neutral = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT)
+            val neutralGain: FloatArray? = if (neutral != null && neutral.size >= 3) {
+                val rn = neutral[0].toDouble()
+                val gn = neutral[1].toDouble()
+                val bn = neutral[2].toDouble()
+                if (rn > 1e-5 && gn > 1e-5 && bn > 1e-5 &&
+                    rn.isFinite() && gn.isFinite() && bn.isFinite()
+                ) {
+                    val rg = (gn / rn).toFloat()
+                    val bg = (gn / bn).toFloat()
+                    if (rg.isFinite() && bg.isFinite()) floatArrayOf(rg, 1f, bg) else null
+                } else null
+            } else null
+
+            val rawGain: FloatArray = neutralGain ?: run {
+                val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)
+                if (gains != null) {
+                    val r = gains.red
+                    val g = (gains.greenEven + gains.greenOdd) / 2f
+                    val b = gains.blue
+                    if (g > 0f && r.isFinite() && g.isFinite() && b.isFinite()) {
+                        floatArrayOf(r / g, 1f, b / g)
                     } else DEFAULT_WB_GAIN
                 } else {
                     DEFAULT_WB_GAIN
@@ -689,8 +692,40 @@ class Camera2Engine @Inject constructor(
             b.set(CaptureRequest.SENSOR_EXPOSURE_TIME, shutter)
             // Hard CFR: lock the sensor readout cadence, no HAL fps drifting.
             b.set(CaptureRequest.SENSOR_FRAME_DURATION, frameNs)
+            val hasFlash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            if (hasFlash) {
+                b.set(
+                    CaptureRequest.FLASH_MODE,
+                    if (cfg.flashMode == com.cinemacamera.domain.FlashMode.ALWAYS_ON) {
+                        CameraMetadata.FLASH_MODE_TORCH
+                    } else {
+                        CameraMetadata.FLASH_MODE_OFF
+                    },
+                )
+            }
         } else {
-            b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+            val hasFlash = ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val aeMode = when {
+                !hasFlash -> CameraMetadata.CONTROL_AE_MODE_ON
+                cfg.flashMode == com.cinemacamera.domain.FlashMode.AUTO &&
+                    supports(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES, CameraMetadata.CONTROL_AE_MODE_ON_AUTO_FLASH) ->
+                    CameraMetadata.CONTROL_AE_MODE_ON_AUTO_FLASH
+                cfg.flashMode == com.cinemacamera.domain.FlashMode.ON &&
+                    supports(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES, CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH) ->
+                    CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH
+                else -> CameraMetadata.CONTROL_AE_MODE_ON
+            }
+            b.set(CaptureRequest.CONTROL_AE_MODE, aeMode)
+            if (hasFlash) {
+                b.set(
+                    CaptureRequest.FLASH_MODE,
+                    if (cfg.flashMode == com.cinemacamera.domain.FlashMode.ALWAYS_ON) {
+                        CameraMetadata.FLASH_MODE_TORCH
+                    } else {
+                        CameraMetadata.FLASH_MODE_OFF
+                    },
+                )
+            }
             b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(cfg.fps, cfg.fps))
             val aeRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val aeStep = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
@@ -732,9 +767,22 @@ class Camera2Engine @Inject constructor(
                 b.set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)
             }
         } else {
-            if (supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES,
-                    CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
-                b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            val preferPictureAf = cfg.captureMode == com.cinemacamera.domain.CaptureMode.PHOTO
+            val primaryAf = if (preferPictureAf) {
+                CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+            } else {
+                CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+            }
+            val fallbackAf = if (preferPictureAf) {
+                CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+            } else {
+                CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+            }
+            when {
+                supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, primaryAf) ->
+                    b.set(CaptureRequest.CONTROL_AF_MODE, primaryAf)
+                supports(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, fallbackAf) ->
+                    b.set(CaptureRequest.CONTROL_AF_MODE, fallbackAf)
             }
             if (afTrigger != CaptureRequest.CONTROL_AF_TRIGGER_IDLE) {
                 b.set(CaptureRequest.CONTROL_AF_TRIGGER, afTrigger)

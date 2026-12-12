@@ -27,80 +27,125 @@ import com.cinemacamera.R
 import java.util.Locale
 
 // =====================================================================
-// Design System — "Machined Brass & Anodized Obsidian Rangefinder" (Halide)
+// Design System — "Pentax K1000 Classic Chrome" (Halide)
 //
-// Core principles:
-//   • Edge-to-edge optical glass (#050506) framed in sculpted two-tier
-//     anodized aluminum chassis (#1C1D20 -> #151619 -> #0F1012).
-//   • Recessed smoked instrument gauge wells (#08090B) bounded by engraved
-//     horizontal/vertical seams (#07080A shadow + #2E3138 highlight).
-//   • Semantic restraint:
-//       - Brass (#E9CA8C / #D4AC63 / #8E6E36): active indices, sliders,
-//         focus lock, gear/optics triggers, center shutter plunger.
-//       - Crimson (#DF4243 / #A92D2E): shutter collar & CINE recording state.
-//       - IRE Phosphor (#3DDC97): CINE / optional STILL waveform & VU.
-//   • Translucent smoked glass sheets (~75% deck, ~84% cell) keep the live
-//     viewfinder visible while preserving contrast >= 4.5:1 on all labels.
+// Exact color & material tokens ported from Concept: Pentax K1000 Classic Chrome:
+//   • Brushed Gunmetal Chrome Top Bezel (.brushed-chassis):
+//       #272B30 -> #3A4048 -> #4A515B -> #363C44 -> #24282D with fine
+//       horizontal brushed-metal striations and #8E96A0 outline seam.
+//   • Classic Chrome Trim Rail + Pebble Leatherette Deck (.brushed-deck):
+//       2dp solid #C8CDD4 satin-chrome rail above deep #16171A leatherette.
+//   • Recessed Glass Controls (.recessed-glass):
+//       #101214 -> #1C1F24 with #8E96A0 border.
+//   • Semantic Accents:
+//       - Warm Amber (#F5A623 / on #141619): active pills, telemetry ISO,
+//         microprism reticle ring, EV bar, leader-thread highlight.
+//       - Safelight / K1000 Vermilion (#D9381E / on #FFFFFF): VIDEO mode,
+//         recording ring, tally.
+//       - AF-C Phosphor (#3DDC97): Continuous Autofocus indicator.
 // =====================================================================
 
-// --- Rangefinder Hardware & Surface Tokens ----------------------------
+// --- Pentax K1000 Classic Chrome Tokens (from Stitch HTML) --------------
 
-val ViewfinderGlass = Color(0xFF050506)
-val AnodizedDeckTop = Color(0xFF1C1D20)
-val AnodizedDeckMid = Color(0xFF151619)
-val AnodizedDeckLow = Color(0xFF0F1012)
-val GaugeWellBg = Color(0xFF08090B)
-val GaugeWellEdge = Color(0xFF2D3139)
-val SeamHighlight = Color(0xFF2E3138)
-val SeamShadow = Color(0xFF07080A)
+val K1000Obsidian = Color(0xFF141619)
+val K1000Surface = Color(0xFF16181B)
+val K1000SurfaceContainer = Color(0xFF1E2126)
+val K1000SurfaceContainerHigh = Color(0xFF282C32)
+val K1000Gunmetal = Color(0xFF2A2E35)
+val K1000SecondaryChrome = Color(0xFFC8CDD4)
+val K1000Outline = Color(0xFF8E96A0)
+val K1000OutlineSubtle = Color(0xFF4B515B)
+val K1000WarmAmber = Color(0xFFF5A623)
+val K1000OnWarmAmber = Color(0xFF141619)
+val K1000SafelightRed = Color(0xFFD9381E)
+val K1000EngravedWhite = Color(0xFFF2F4F7)
+val K1000MutedInk = Color(0xFFA7AEB8)
+val K1000RecessedTop = Color(0xFF101214)
+val K1000RecessedBottom = Color(0xFF1C1F24)
+val K1000DeckBase = Color(0xFF16171A)
+val K1000WbColdBlue = Color(0xFF60A5FA)
+
+// Brushed chassis horizontal metallic gradient stops (.brushed-chassis)
+val K1000ChassisStop0 = Color(0xFF272B30)
+val K1000ChassisStop1 = Color(0xFF3A4048)
+val K1000ChassisStop2 = Color(0xFF4A515B)
+val K1000ChassisStop3 = Color(0xFF363C44)
+val K1000ChassisStop4 = Color(0xFF24282D)
+
+// Legacy K1000 aliases kept consistent with Classic Chrome palette
+val K1000ChromeTop = Color(0xFFD8DCE2)
+val K1000ChromeMid = K1000SecondaryChrome
+val K1000ChromeLow = Color(0xFF9AA1AB)
+val K1000ChromeHighlight = Color(0xFFF4F6F8)
+val K1000ChromeEdge = K1000Outline
+val K1000EngravedInk = K1000Obsidian
+val K1000EngravedSubtle = K1000OutlineSubtle
+val K1000VulcaniteBg = K1000DeckBase
+val K1000VulcanitePebbleHi = Color(0xFF22252A)
+val K1000VulcanitePebbleLo = Color(0xFF0C0D10)
+val K1000Vermilion = K1000SafelightRed
+val K1000ShutterSilverHi = Color(0xFFF4F6F8)
+val K1000ShutterSilverMid = Color(0xFFCFD4DC)
+val K1000ShutterSilverLow = Color(0xFF767C85)
+
+// --- Rangefinder / SLR Hardware & Surface Tokens -----------------------
+
+val ViewfinderGlass = K1000Obsidian
+val AnodizedDeckTop = K1000SurfaceContainerHigh
+val AnodizedDeckMid = K1000SurfaceContainer
+val AnodizedDeckLow = K1000Obsidian
+val GaugeWellBg = K1000RecessedTop
+val GaugeWellEdge = K1000Outline
+val SeamHighlight = K1000Outline
+val SeamShadow = Color(0xFF0A0B0D)
 
 val Viewfinder = ViewfinderGlass
-val DarkroomSurface = Color(0xFF0D0E10)
-val CardSurface = Color(0xD615171A)
-val ElevatedSurface = Color(0xE2212429)
-val HairlineRule = GaugeWellEdge
-val HairlineSubtle = Color(0x26EAE8E1)
+val DarkroomSurface = K1000Obsidian
+val CardSurface = Color(0xE01E2126)
+val ElevatedSurface = Color(0xEB282C32)
+val HairlineRule = K1000OutlineSubtle
+val HairlineSubtle = Color(0x33F2F4F7)
 
 // --- Accent & Semantic Tokens -----------------------------------------
 
-val BrassHighlight = Color(0xFFE9CA8C)
-val BrassMid = Color(0xFFD4AC63)
-val BrassDim = Color(0xFF8E6E36)
-val ShutterCrimson = Color(0xFFA92D2E)
-val RecSignalRed = Color(0xFFDF4243)
-val GuideHairline = Color(0x62EAE8E1)
+val BrassHighlight = K1000WarmAmber
+val BrassMid = K1000WarmAmber
+val BrassDim = Color(0xFF9E6D18)
+val ShutterCrimson = K1000SafelightRed
+val RecSignalRed = K1000SafelightRed
+val GuideHairline = Color(0x33F2F4F7)
 
-val FilmAmber = BrassMid
-val FilmVermilion = RecSignalRed
+val FilmAmber = K1000WarmAmber
+val FilmVermilion = K1000SafelightRed
 val SpecRedText = Color(0xFFFF787E)
 val LiveGreen = Color(0xFF3DDC97)
-val WarnAmber = BrassMid
-val CriticalRed = RecSignalRed
+val WarnAmber = K1000WarmAmber
+val CriticalRed = K1000SafelightRed
 
 // --- Typography Tokens -------------------------------------------------
 
-val InkEngraved = Color(0xFFEFECE6)
-val InkMuted = Color(0xFF9BA1AB)
+val InkEngraved = K1000EngravedWhite
+val InkMuted = K1000MutedInk
 
 val TextPrimary = InkEngraved
 val TextDim = InkMuted
-val TextFaint = Color(0xFF8B929D)
+val TextFaint = Color(0xFF8E96A0)
 
 // --- Smoked Instrument Glass ------------------------------------------
 
-val GlassFill = Color(0xCC0D0E10)
-val GlassBorder = SeamHighlight
-val ScrimHud = Color(0xB808090B)
-val ScrimDock = Color(0xCC0D0E10)
-val ScrimRail = AnodizedDeckMid
-val HairlineScrim = Color(0xFF424957)
-val DeckFill = Color(0xD40D0E10)
-val DeckBorder = SeamHighlight
+val GlassFill = Color(0xD9141619)
+val GlassBorder = K1000Outline
+val ScrimHud = Color(0xB8141619)
+val ScrimDock = Color(0xD9141619)
+val ScrimRail = K1000SurfaceContainer
+val HairlineScrim = K1000OutlineSubtle
+val DeckFill = Color(0xE6141619)
+val DeckBorder = K1000Outline
 
 // --- Selection Emphasis ------------------------------------------------
 
 val SelectedFill = ElevatedSurface
-val SelectedBorder = BrassHighlight.copy(alpha = 0.85f)
+val SelectedBorder = K1000WarmAmber
 
 // --- Radius & Spec Constants ------------------------------------------
 

@@ -50,6 +50,7 @@ uniform float uZebraHi;
 uniform int uPeak;
 uniform float uPeakGain;
 uniform vec3 uWbGain;     // per-channel white-balance gain, applied before uColorMat
+uniform vec3 uClipNorm;   // per-channel normalized hardware clip ceiling (0.05..1.0)
 uniform mat3 uColorMat;    // IDT: linear camera RGB -> working RGB, identity = off
 uniform sampler3D uLut;
 uniform int uLutEnabled;
@@ -100,23 +101,62 @@ float lumaAt(ivec2 cell) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// Reconstruct clipped Bayer channels before applying the color matrix so
-// green-first sensor saturation under high R/B WB gains cannot create
-// false purple/magenta tinting in overexposed highlights.
-vec3 reconstructHighlights(vec3 rawRgb, vec3 effGain) {
+// Layer 1: Sensor-space highlight reconstruction relative to the effective per-channel
+// hardware clip ceiling (uClipNorm). Reconstructs clipped channels before the color matrix
+// so green-first saturation (hard rail or CMOS soft knee) cannot turn highlights purple.
+vec3 reconstructHighlights(vec3 rawRgb, vec3 effGain, vec3 clipNorm) {
+    vec3 safeClip = max(clipNorm, vec3(0.05));
+    vec3 rel = clamp(rawRgb / safeClip, 0.0, 1.0);
     vec3 wbRgb = rawRgb * effGain;
-    vec3 clipMask = smoothstep(vec3(0.82), vec3(0.94), rawRgb);
+
+    vec3 clipMask = smoothstep(vec3(0.72), vec3(0.90), rel);
     float maxClip = max(clipMask.r, max(clipMask.g, clipMask.b));
     if (maxClip <= 0.0001) {
         return wbRgb;
     }
-    vec3 uWeight = 1.0 - clipMask;
+
+    vec3 inv = 1.0 - clipMask;
+    vec3 uWeight = inv * inv;
     float uSum = uWeight.r + uWeight.g + uWeight.b;
     float maxCh = max(wbRgb.r, max(wbRgb.g, wbRgb.b));
     float unclippedEst = (uSum > 1e-4) ? (dot(wbRgb, uWeight) / uSum) : maxCh;
-    float allClipBlend = 1.0 - smoothstep(0.0, 0.85, uSum);
-    float target = mix(unclippedEst, maxCh, allClipBlend);
-    return mix(wbRgb, max(wbRgb, vec3(target)), clipMask);
+    float multiClip = 1.0 - smoothstep(0.15, 1.65, uSum);
+    float target = mix(unclippedEst, maxCh, multiClip);
+    float minRB = min(wbRgb.r, wbRgb.b);
+    float gTarget = (clipMask.g > 0.0) ? max(target, minRB) : target;
+
+    vec3 rec = vec3(
+        mix(wbRgb.r, max(wbRgb.r, target),  clipMask.r),
+        mix(wbRgb.g, max(wbRgb.g, gTarget), clipMask.g),
+        mix(wbRgb.b, max(wbRgb.b, target),  clipMask.b)
+    );
+    float allHi = smoothstep(0.76, 0.92, min(rel.r, min(rel.g, rel.b)));
+    if (allHi > 0.0001) {
+        float peak = max(rec.r, max(rec.g, rec.b));
+        rec = mix(rec, vec3(peak), allHi);
+    }
+    return rec;
+}
+
+// Layer 2: Post-matrix highlight magenta safety net.
+vec3 suppressHighlightMagenta(vec3 srgb, vec3 rawRgb, vec3 effGain, vec3 clipNorm) {
+    vec3 safeClip = max(clipNorm, vec3(0.05));
+    vec3 rel = clamp(rawRgb / safeClip, 0.0, 1.0);
+    float minRB = min(srgb.r, srgb.b);
+    if (minRB <= srgb.g || rel.g <= 0.55) {
+        return srgb;
+    }
+    float whiteCeil = min(effGain.r * safeClip.r, min(effGain.g * safeClip.g, effGain.b * safeClip.b));
+    float maxS = max(srgb.r, max(srgb.g, srgb.b));
+    float gHi = smoothstep(0.55, 0.76, rel.g);
+    float lumHi = smoothstep(0.75 * whiteCeil, 1.15 * whiteCeil, maxS);
+    float magFix = gHi * lumHi;
+    if (magFix <= 0.0001) {
+        return srgb;
+    }
+    float luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+    float neutralHi = max(luma, 0.5 * (maxS + minRB));
+    return mix(srgb, vec3(neutralHi), magFix);
 }
 
 vec3 applyLog(vec3 x) {
@@ -163,8 +203,9 @@ void main() {
     vec3 rawRgb = clamp(rgb, 0.0, 1.0);
     vec3 shading = (uShading == 1) ? max(texture(uShadingMap, vUv).rgb, vec3(0.001)) : vec3(1.0);
     vec3 effGain = shading * max(uWbGain, vec3(0.001));
-    rgb = reconstructHighlights(rawRgb, effGain);
+    rgb = reconstructHighlights(rawRgb, effGain, uClipNorm);
     rgb = max(uColorMat * rgb, vec3(0.0));
+    rgb = suppressHighlightMagenta(rgb, rawRgb, effGain, uClipNorm);
     vec3 enc = applyLog(rgb);
     float eLuma = dot(enc, vec3(0.2126, 0.7152, 0.0722));
     vec3 outc = enc;
@@ -273,6 +314,7 @@ bool GlDebayer::initContext() {
     uRange_ = glGetUniformLocation(program_, "uRange");
     uColorMat_ = glGetUniformLocation(program_, "uColorMat");
     uWbGain_ = glGetUniformLocation(program_, "uWbGain");
+    uClipNorm_ = glGetUniformLocation(program_, "uClipNorm");
     uHotPixel_ = glGetUniformLocation(program_, "uHotPixel");
     uSharpen_  = glGetUniformLocation(program_, "uSharpen");
     uDenoise_  = glGetUniformLocation(program_, "uDenoise");
@@ -309,6 +351,7 @@ bool GlDebayer::configureSource(int rawW, int rawH, float blackLevel,
     float range = white_ - black_ > 0 ? white_ - black_ : 1.0f;
     glUniform1f(uInvRange_, 1.0f / range);
     glUniform1f(uRange_, range);
+    glUniform3f(uClipNorm_, 1.0f, 1.0f, 1.0f);
     glUniform1i(glGetUniformLocation(program_, "uCfa"), cfa_);
     if (!film_.configure(rawW_, rawH_, black_, white_, cfa_)) return false;
     LOGI("GlDebayer: source %dx%d cfa=%d black=%.0f white=%.0f",
@@ -385,6 +428,7 @@ void GlDebayer::applyUniforms(const LookParams& look, bool scopes, bool allowLut
             colMajor[c * 3 + r] = look.colorMat[r * 3 + c];
     glUniformMatrix3fv(uColorMat_, 1, GL_FALSE, colMajor);
     glUniform3fv(uWbGain_, 1, look.wbGain);
+    glUniform3fv(uClipNorm_, 1, look.rawClipNorm);
     const float effBlack = (look.dynamicBlack >= 0.0f) ? look.dynamicBlack : black_;
     const float effWhite = (look.dynamicWhite > effBlack + 1.0f) ? look.dynamicWhite : white_;
     const float effRange = effWhite - effBlack > 1.0f ? effWhite - effBlack : 1.0f;

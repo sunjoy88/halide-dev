@@ -3,6 +3,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -92,8 +93,116 @@ std::mutex g_wfM;
 uint8_t g_wfBins[WF_COLS * WF_ROWS];
 std::atomic<int64_t> g_wfSeq{0};
 
-// Render-thread-local copy of the active source config (for the waveform).
+// Render-thread-local copy of the active source config (for the waveform & clip detector).
 SrcCfg g_src;
+float g_observedClip[3] = {-1.f, -1.f, -1.f};
+float g_lastClipWhite = -1.f;
+
+// Fast per-channel hardware clip-ceiling detector (~6,912 Bayer quads/frame).
+// Many Android HALs report SENSOR_INFO_WHITE_LEVEL (e.g. 1023/4095/16383) higher than
+// the actual RAW16 saturation plateau, causing Green to clip silently below 1.0 and
+// turn overexposed highlights heavy purple after WB + color matrix. Detecting a real
+// saturation pile-up at the top of the histogram lets highlight reconstruction lock
+// onto the true hardware ceiling while ignoring isolated hot pixels and non-clipped walls.
+void detectRawClipNorm(const uint8_t* raw, const SrcCfg& s,
+                       float effBlack, float effWhite,
+                       float observedClip[3], float outClipNorm[3]) {
+    outClipNorm[0] = 1.0f;
+    outClipNorm[1] = 1.0f;
+    outClipNorm[2] = 1.0f;
+    const float range = effWhite - effBlack;
+    if (!raw || s.w < 8 || s.h < 8 || range <= 16.0f) return;
+
+    constexpr int kBins = 512;
+    constexpr int kSampleW = 96;
+    constexpr int kSampleH = 72;
+    uint16_t hist[3][kBins];
+    double binSum[3][kBins];
+    memset(hist, 0, sizeof(hist));
+    memset(binSum, 0, sizeof(binSum));
+
+    const uint16_t* px = reinterpret_cast<const uint16_t*>(raw);
+    const int availW = std::max(2, (s.w - 4) & ~1);
+    const int availH = std::max(2, (s.h - 4) & ~1);
+    const float binScale = float(kBins - 1) / range;
+
+    for (int ry = 0; ry < kSampleH; ++ry) {
+        const int y = 2 + (((ry * availH) / kSampleH) & ~1);
+        const uint16_t* row0 = px + (size_t)y * (size_t)s.w;
+        const uint16_t* row1 = row0 + (size_t)s.w;
+        for (int rx = 0; rx < kSampleW; ++rx) {
+            const int x = 2 + (((rx * availW) / kSampleW) & ~1);
+            const uint16_t p00 = row0[x];
+            const uint16_t p10 = row0[x + 1];
+            const uint16_t p01 = row1[x];
+            const uint16_t p11 = row1[x + 1];
+
+            uint16_t ch[3];
+            if (s.cfa == 0) {           // RGGB
+                ch[0] = p00; ch[1] = std::max(p10, p01); ch[2] = p11;
+            } else if (s.cfa == 1) {    // GRBG
+                ch[0] = p10; ch[1] = std::max(p00, p11); ch[2] = p01;
+            } else if (s.cfa == 2) {    // GBRG
+                ch[0] = p01; ch[1] = std::max(p00, p11); ch[2] = p10;
+            } else {                    // BGGR
+                ch[0] = p11; ch[1] = std::max(p10, p01); ch[2] = p00;
+            }
+
+            for (int c = 0; c < 3; ++c) {
+                const float v = std::clamp(float(ch[c]), effBlack, effWhite);
+                const int b = std::clamp(int((v - effBlack) * binScale), 0, kBins - 1);
+                hist[c][b]++;
+                binSum[c][b] += double(v);
+            }
+        }
+    }
+
+    for (int c = 0; c < 3; ++c) {
+        int aboveCount = 0;
+        for (int b = kBins - 1; b >= 28; --b) {
+            const int top2 = int(hist[c][b]) + int(hist[c][b - 1]);
+            const int top3 = top2 + int(hist[c][b - 2]);
+            if (top3 >= 12) {
+                const double sum3 = binSum[c][b] + binSum[c][b - 1] + binSum[c][b - 2];
+                const float peakVal = float(sum3 / double(top3));
+
+                // Never stay latched below genuine observed signal on a brighter frame.
+                if (observedClip[c] > 0.f && peakVal > observedClip[c]) {
+                    observedClip[c] = (peakVal >= effWhite - range * 0.015f) ? effWhite : peakVal;
+                }
+
+                int below6 = 0;
+                for (int k = 3; k <= 8 && (b - k) >= 0; ++k) {
+                    below6 += int(hist[c][b - k]);
+                }
+
+                // Branch A: clip ceiling >= ~55% of reported white (handles hard rail + PRNU jitter).
+                // Branch B: lower bit-depth container mismatch (e.g. 10-bit in 12/14-bit buffer)
+                // requiring an unmistakable sharp digital wall at the top 1-2 bins.
+                const bool highPlateau = (b >= 280) && (top3 >= 16) && (aboveCount <= 8) &&
+                                         (top3 * 5 >= below6 * 6);
+                const bool lowBitWall = (b < 280) && (top2 >= 24) && (aboveCount <= 8) &&
+                                        (top2 >= below6 * 4);
+                if (highPlateau || lowBitWall) {
+                    if (observedClip[c] <= 0.f) {
+                        observedClip[c] = peakVal;
+                        LOGI("detectRawClipNorm: ch=%d hardware clip plateau at %.0f / %.0f (norm=%.3f)",
+                             c, peakVal, effWhite, (peakVal - effBlack) / range);
+                    } else if (peakVal > observedClip[c]) {
+                        observedClip[c] = peakVal;
+                    }
+                }
+                break;
+            }
+            aboveCount += int(hist[c][b]);
+        }
+
+        const float effClip = (observedClip[c] > effBlack + 16.f && observedClip[c] < effWhite)
+                                  ? observedClip[c]
+                                  : effWhite;
+        outClipNorm[c] = std::clamp((effClip - effBlack) / range, 0.05f, 1.0f);
+    }
+}
 
 void computeWaveform(const uint8_t* raw, const SrcCfg& s) {
     static uint8_t local[WF_COLS * WF_ROWS];
@@ -157,6 +266,8 @@ void processCommands() {
         g_ring.init(cfg.w, cfg.h, cfg.slots);
         g_gl.configureSource(cfg.w, cfg.h, cfg.black, cfg.white, cfg.cfa);
         g_src = cfg;
+        g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
+        g_lastClipWhite = cfg.white;
         l.lock();
     }
     if (g_previewChange) {
@@ -263,6 +374,13 @@ void renderLoop() {
                 std::lock_guard<std::mutex> l(g_lookM);
                 look = g_look;
             }
+            const float effBlack = (look.dynamicBlack >= 0.0f) ? look.dynamicBlack : g_src.black;
+            const float effWhite = (look.dynamicWhite > effBlack + 1.0f) ? look.dynamicWhite : g_src.white;
+            if (std::fabs(effWhite - g_lastClipWhite) > 8.0f) {
+                g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
+                g_lastClipWhite = effWhite;
+            }
+            detectRawClipNorm(data, g_src, effBlack, effWhite, g_observedClip, look.rawClipNorm);
             if (drawPreviewThis) g_gl.drawPreview(look);
             if (captureStillThis) {
                 std::vector<uint8_t> rgba;
@@ -274,13 +392,18 @@ void renderLoop() {
                     rawCopy.resize(rawBytes);
                     memcpy(rawCopy.data(), data, rawBytes);
                 }
+                SrcCfg stillCfg = g_src;
+                stillCfg.black = effBlack;
+                const float minClipNorm = std::min(look.rawClipNorm[0],
+                                                   std::min(look.rawClipNorm[1], look.rawClipNorm[2]));
+                stillCfg.white = effBlack + (effWhite - effBlack) * minClipNorm;
                 {
                     std::lock_guard<std::mutex> l(g_cmdM);
                     g_stillRgba = std::move(rgba);
                     g_stillRawCopy = std::move(rawCopy);
                     g_stillW = sw;
                     g_stillH = sh;
-                    g_stillRawCfg = g_src;
+                    g_stillRawCfg = stillCfg;
                     g_stillOk = ok;
                     g_stillDone = true;
                     g_stillReq = false;

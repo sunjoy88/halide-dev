@@ -18,6 +18,14 @@ enum class ColorPipelineMode(val label: String) {
     PRO_LOG("LOG"),
 }
 
+/** Camera flash / continuous torch mode exposed in the K1000 top bezel strip. */
+enum class FlashMode(val label: String) {
+    AUTO("AUTO"),
+    ON("ON"),
+    ALWAYS_ON("ALWAYS ON"),
+    OFF("OFF"),
+}
+
 /** Viewfinder / crop aspect ratio presets. */
 enum class AspectGuide(val ratio: Float, val label: String) {
     FULL(0f, "FULL"),

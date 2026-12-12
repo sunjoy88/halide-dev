@@ -535,4 +535,111 @@ object MFilmIcons {
             }
         }
     }
+
+    /** 3x3 Grid icon (`grid_on`) for aspect ratio selector */
+    val GridOn: ImageVector by lazy {
+        strokeIcon("GridOn") {
+            strokePath {
+                roundedRect(3f, 3f, 18f, 18f, 2f)
+                moveTo(9f, 3f); lineTo(9f, 21f)
+                moveTo(15f, 3f); lineTo(15f, 21f)
+                moveTo(3f, 9f); lineTo(21f, 9f)
+                moveTo(3f, 15f); lineTo(21f, 15f)
+            }
+        }
+    }
+
+    /** Flash On (`flash_on`) */
+    val FlashOn: ImageVector by lazy {
+        strokeIcon("FlashOn") {
+            strokePath {
+                moveTo(13f, 2f)
+                lineTo(4.5f, 13.5f)
+                lineTo(11.5f, 13.5f)
+                lineTo(11f, 22f)
+                lineTo(19.5f, 10.5f)
+                lineTo(12.5f, 10.5f)
+                close()
+            }
+        }
+    }
+
+    /** Flash Off (`flash_off`) */
+    val FlashOff: ImageVector by lazy {
+        strokeIcon("FlashOff") {
+            strokePath {
+                moveTo(13f, 2f)
+                lineTo(10.5f, 5.5f)
+                moveTo(12.5f, 10.5f)
+                lineTo(19.5f, 10.5f)
+                lineTo(16.5f, 14.5f)
+                moveTo(11f, 22f)
+                lineTo(11.5f, 13.5f)
+                lineTo(4.5f, 13.5f)
+                lineTo(8.2f, 8.5f)
+                moveTo(3f, 3f)
+                lineTo(21f, 21f)
+            }
+        }
+    }
+
+    /** Flash Auto (`flash_auto`) */
+    val FlashAuto: ImageVector by lazy {
+        strokeIcon("FlashAuto") {
+            strokePath {
+                moveTo(11f, 2f)
+                lineTo(3.5f, 13f)
+                lineTo(9.5f, 13f)
+                lineTo(9f, 21f)
+                lineTo(16.5f, 10f)
+                lineTo(10.5f, 10f)
+                close()
+                // Small 'A' badge in bottom-right
+                moveTo(16.2f, 21f)
+                lineTo(18.5f, 15f)
+                lineTo(20.8f, 21f)
+                moveTo(17f, 19.2f)
+                lineTo(20f, 19.2f)
+            }
+        }
+    }
+
+    /** Continuous Torch (`flashlight_on`) */
+    val FlashlightOn: ImageVector by lazy {
+        strokeIcon("FlashlightOn") {
+            strokePath {
+                moveTo(18f, 6f)
+                curveTo(18f, 8f, 16f, 9f, 16f, 11f)
+                lineTo(16f, 20f)
+                arcTo(2f, 2f, 0f, false, true, 14f, 22f)
+                lineTo(10f, 22f)
+                arcTo(2f, 2f, 0f, false, true, 8f, 20f)
+                lineTo(8f, 11f)
+                curveTo(8f, 9f, 6f, 8f, 6f, 6f)
+                lineTo(6f, 4f)
+                lineTo(18f, 4f)
+                close()
+                moveTo(6f, 7f)
+                lineTo(18f, 7f)
+                moveTo(12f, 12f)
+                lineTo(12f, 14f)
+            }
+        }
+    }
+
+    /** Exposure +/- (`exposure`) */
+    val ExposurePlusMinus: ImageVector by lazy {
+        strokeIcon("ExposurePlusMinus") {
+            strokePath {
+                roundedRect(3f, 3f, 18f, 18f, 2.5f)
+                moveTo(19.5f, 4.5f)
+                lineTo(4.5f, 19.5f)
+                // '+' top-left
+                moveTo(6.5f, 8.5f); lineTo(10.5f, 8.5f)
+                moveTo(8.5f, 6.5f); lineTo(8.5f, 10.5f)
+                // '-' bottom-right
+                moveTo(13.5f, 16f); lineTo(17.5f, 16f)
+            }
+        }
+    }
 }
