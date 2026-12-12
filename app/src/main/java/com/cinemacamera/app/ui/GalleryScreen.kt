@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,10 +62,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.WatermarkFormatter
+import com.cinemacamera.app.WatermarkPhotoMetadata
+import com.cinemacamera.app.WatermarkRenderer
+import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.GalleryItem
+import com.cinemacamera.domain.WatermarkSettings
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class GalleryTab(val label: String) {
@@ -80,8 +87,10 @@ fun GalleryScreen(
     val context = LocalContext.current
     val items by viewModel.galleryItems.collectAsState()
     val rollState by viewModel.rollState.collectAsState()
+    val captureSettings by viewModel.engine.settings.collectAsState()
     var activeTab by remember { mutableStateOf(GalleryTab.PHOTOS) }
     var inspectedItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var shareTarget by remember { mutableStateOf<GalleryItem?>(null) }
 
     val photoItems = remember(items) { items.filter { !it.isVideo } }
     val pendingCount = remember(photoItems) { photoItems.count { !it.isDeveloped } }
@@ -93,7 +102,11 @@ fun GalleryScreen(
     ) {
         val isWideLandscape = maxWidth > maxHeight && maxWidth >= 680.dp
 
-        BackHandler(enabled = !isWideLandscape && inspectedItem != null && activeTab == GalleryTab.PHOTOS) {
+        BackHandler(enabled = shareTarget != null) {
+            shareTarget = null
+        }
+
+        BackHandler(enabled = shareTarget == null && !isWideLandscape && inspectedItem != null && activeTab == GalleryTab.PHOTOS) {
             inspectedItem = null
         }
 
@@ -208,7 +221,7 @@ fun GalleryScreen(
                         LightTableInspectorPane(
                             item = preview,
                             blindLocked = !preview.isDeveloped,
-                            onShare = { shareItem(context, preview) },
+                            onShare = { if (preview.isDeveloped) shareTarget = preview },
                             onDelete = {
                                 viewModel.deleteGalleryItem(preview)
                                 inspectedItem = null
@@ -247,12 +260,25 @@ fun GalleryScreen(
             LightTableModal(
                 item = selected,
                 blindLocked = !selected.isDeveloped,
-                onShare = { shareItem(context, selected) },
+                onShare = { if (selected.isDeveloped) shareTarget = selected },
                 onDelete = {
                     viewModel.deleteGalleryItem(selected)
                     inspectedItem = null
                 },
                 onClose = { inspectedItem = null },
+            )
+        }
+
+        val targetToShare = shareTarget
+        if (targetToShare != null) {
+            val stock = remember(targetToShare.stockKey) {
+                viewModel.filmRepo.findStock(targetToShare.stockKey)
+            }
+            DarkroomShareModal(
+                item = targetToShare,
+                stock = stock,
+                defaultWatermark = captureSettings.watermark,
+                onDismiss = { shareTarget = null },
             )
         }
     }
@@ -663,14 +689,224 @@ private fun ZoomablePhotoViewer(
     }
 }
 
-private fun shareItem(context: Context, item: GalleryItem) {
-    val shareUri = resolveShareUri(context, item) ?: return
+@Composable
+private fun DarkroomShareModal(
+    item: GalleryItem,
+    stock: FilmStock?,
+    defaultWatermark: WatermarkSettings,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var includeWatermark by remember(item.id) { mutableStateOf(defaultWatermark.enabled) }
+    var showTelemetry by remember(item.id) { mutableStateOf(defaultWatermark.showTelemetry) }
+    var showFilmStock by remember(item.id) { mutableStateOf(defaultWatermark.showFilmStock) }
+    var showSignature by remember(item.id) {
+        mutableStateOf(defaultWatermark.showCustomSignature && defaultWatermark.customSignature.isNotBlank())
+    }
+    var isExporting by remember(item.id) { mutableStateOf(false) }
+
+    val effectiveWatermark = WatermarkSettings(
+        enabled = includeWatermark,
+        showCustomSignature = showSignature && defaultWatermark.customSignature.isNotBlank(),
+        customSignature = defaultWatermark.customSignature,
+        showTelemetry = showTelemetry,
+        showFilmStock = showFilmStock,
+    )
+
+    val baseBitmap by produceState<Bitmap?>(initialValue = null, item.id, item.uri, item.filePath) {
+        value = withContext(Dispatchers.IO) {
+            decodeSampledBitmap(context, item, 1440)
+        }
+    }
+
+    val metadata by produceState(
+        initialValue = WatermarkPhotoMetadata(
+            stockKey = item.stockKey,
+            stockName = item.stockName,
+            stock = stock,
+        ),
+        item.id,
+        item.uri,
+        item.filePath,
+        stock,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            WatermarkRenderer.readPhotoMetadata(context, item, stock)
+        }
+    }
+
+    val previewBitmap by produceState<Bitmap?>(
+        initialValue = null,
+        baseBitmap,
+        metadata,
+        effectiveWatermark,
+    ) {
+        val src = baseBitmap
+        value = when {
+            src == null -> null
+            !effectiveWatermark.enabled -> src
+            else -> withContext(Dispatchers.Default) {
+                WatermarkRenderer.renderWatermarkedBitmap(context, src, metadata, effectiveWatermark)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF708090B))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                MonoText("SHARE FROM DARKROOM", color = BrassHighlight, size = 11, weight = FontWeight.Bold)
+                val telemetrySummary = WatermarkFormatter.formatTelemetryLine(metadata)
+                MonoText(
+                    text = buildString {
+                        append(item.stockName.uppercase(Locale.US))
+                        if (telemetrySummary.isNotBlank()) {
+                            append(" · ")
+                            append(telemetrySummary)
+                        }
+                    },
+                    color = TextDim,
+                    size = 10,
+                )
+            }
+            IconSquareButton(
+                icon = MFilmIcons.Close,
+                contentDescription = "Close Share Preview",
+                onClick = { if (!isExporting) onDismiss() },
+                size = 48.dp,
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(SpecCellRadius))
+                .background(Viewfinder)
+                .border(1.dp, HairlineRule, RoundedCornerShape(SpecCellRadius))
+                .padding(8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (previewBitmap != null) {
+                Image(
+                    bitmap = previewBitmap!!.asImageBitmap(),
+                    contentDescription = "Share preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                MonoText("LOADING FRAME...", color = TextFaint, size = 11)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(SpecCellRadius))
+                .background(DarkroomSurface)
+                .border(1.dp, HairlineRule, RoundedCornerShape(SpecCellRadius))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SwitchRow(
+                label = "Show Watermark Strip",
+                checked = includeWatermark,
+                onCheckedChange = { includeWatermark = it },
+            )
+
+            if (includeWatermark) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Chip(
+                        text = "TELEMETRY",
+                        selected = showTelemetry,
+                        onClick = { showTelemetry = !showTelemetry },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Chip(
+                        text = "FILM STOCK",
+                        selected = showFilmStock,
+                        onClick = { showFilmStock = !showFilmStock },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (defaultWatermark.customSignature.isNotBlank()) {
+                        Chip(
+                            text = "SIGNATURE",
+                            selected = showSignature,
+                            onClick = { showSignature = !showSignature },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MicroTab(
+                icon = MFilmIcons.Close,
+                label = "CANCEL",
+                selected = false,
+                onClick = { if (!isExporting) onDismiss() },
+                modifier = Modifier.weight(1f),
+            )
+            MicroTab(
+                icon = MFilmIcons.ShareExport,
+                label = if (isExporting) "PREPARING..." else "SHARE PHOTO",
+                selected = true,
+                accent = FilmAmber,
+                onClick = {
+                    if (isExporting) return@MicroTab
+                    isExporting = true
+                    scope.launch {
+                        val shareUri = if (includeWatermark) {
+                            withContext(Dispatchers.IO) {
+                                WatermarkRenderer.exportWatermarkedJpeg(
+                                    context = context,
+                                    item = item,
+                                    stock = stock,
+                                    settings = effectiveWatermark,
+                                )
+                            }
+                        } else {
+                            resolveShareUri(context, item)
+                        }
+                        isExporting = false
+                        if (shareUri != null) {
+                            launchImageShare(context, shareUri, item.displayName)
+                            onDismiss()
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1.4f),
+            )
+        }
+    }
+}
+
+private fun launchImageShare(context: Context, shareUri: Uri, title: String) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/jpeg"
         putExtra(Intent.EXTRA_STREAM, shareUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, item.displayName))
+    context.startActivity(Intent.createChooser(intent, title))
 }
 
 private fun decodeSampledBitmap(context: Context, item: GalleryItem, maxDim: Int): Bitmap? = runCatching {

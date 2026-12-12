@@ -84,6 +84,20 @@ data class ExposureSettings(
         else (1_000_000_000.0 * shutterAngle / 360.0 / fps).toLong()
 }
 
+/**
+ * Photo watermark strip configuration persisted in settings.json and used
+ * as the default template when exporting or sharing frames from the Darkroom.
+ * Logo + app name always show when watermark is enabled; film stock info and
+ * picture telemetry default to ON while custom signature defaults to OFF.
+ */
+data class WatermarkSettings(
+    val enabled: Boolean = false,
+    val showCustomSignature: Boolean = false,
+    val customSignature: String = "",
+    val showTelemetry: Boolean = true,
+    val showFilmStock: Boolean = true,
+)
+
 data class CaptureSettings(
     /** null = engine picks the best RAW sensor. */
     val sensorId: String? = null,
@@ -124,6 +138,7 @@ data class CaptureSettings(
     val wbWarmthOffset: Float = 0f,
     val flashMode: FlashMode = FlashMode.OFF,
     val noiseReductionLevel: NoiseReductionLevel = NoiseReductionLevel.OFF,
+    val watermark: WatermarkSettings = WatermarkSettings(),
 )
 
 data class ScopeConfig(

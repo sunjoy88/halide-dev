@@ -1,5 +1,7 @@
 package com.cinemacamera.app.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -22,16 +26,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.WatermarkPhotoMetadata
+import com.cinemacamera.app.WatermarkRenderer
 import com.cinemacamera.app.diagnostics.IssueKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class StudioTab(val label: String) {
     FILM_ROLL("ROLL"),
@@ -149,6 +160,121 @@ fun StudioSettingsSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val wm = settings.watermark
+                val activeStock = remember(settings.filmStockKey) {
+                    viewModel.filmRepo.findStock(settings.filmStockKey)
+                }
+
+                SectionLabel("Photo Watermark")
+                SwitchRow(
+                    label = "Enable Watermark Strip",
+                    checked = wm.enabled,
+                    onCheckedChange = { on ->
+                        viewModel.updateSettings {
+                            it.copy(watermark = it.watermark.copy(enabled = on))
+                        }
+                    },
+                )
+                if (wm.enabled) {
+                    val sampleMeta = remember(activeStock) {
+                        WatermarkPhotoMetadata(
+                            iso = activeStock?.boxIso ?: 400,
+                            apertureF = 1.8f,
+                            exposureTimeSec = 1.0 / 250.0,
+                            focalLengthMm = 24f,
+                            stockKey = activeStock?.key ?: settings.filmStockKey,
+                            stockName = activeStock?.fullName ?: "Kodak Portra 400",
+                            stock = activeStock,
+                        )
+                    }
+                    val stripPreview by produceState<Bitmap?>(
+                        initialValue = null,
+                        wm,
+                        sampleMeta,
+                    ) {
+                        value = withContext(Dispatchers.Default) {
+                            WatermarkRenderer.renderStripPreviewBitmap(
+                                context = context,
+                                width = 1080,
+                                height = 132,
+                                metadata = sampleMeta,
+                                settings = wm,
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(SpecCellRadius))
+                            .background(CardSurface)
+                            .border(1.dp, HairlineRule, RoundedCornerShape(SpecCellRadius))
+                            .padding(6.dp),
+                    ) {
+                        if (stripPreview != null) {
+                            Image(
+                                bitmap = stripPreview!!.asImageBitmap(),
+                                contentDescription = "Watermark strip preview",
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1080f / 132f)
+                                    .clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                    }
+
+                    SwitchRow(
+                        label = "Custom Signature",
+                        checked = wm.showCustomSignature,
+                        onCheckedChange = { on ->
+                            viewModel.updateSettings {
+                                it.copy(watermark = it.watermark.copy(showCustomSignature = on))
+                            }
+                        },
+                    )
+                    if (wm.showCustomSignature) {
+                        GlassField(
+                            value = wm.customSignature,
+                            onValueChange = { text ->
+                                val cleaned = text.replace("\n", "").take(36)
+                                viewModel.updateSettings {
+                                    it.copy(watermark = it.watermark.copy(customSignature = cleaned))
+                                }
+                            },
+                            placeholder = "e.g. Shot by Alex",
+                        )
+                    }
+
+                    SwitchRow(
+                        label = "Picture Telemetry (ISO · f-stop · Shutter)",
+                        checked = wm.showTelemetry,
+                        onCheckedChange = { on ->
+                            viewModel.updateSettings {
+                                it.copy(watermark = it.watermark.copy(showTelemetry = on))
+                            }
+                        },
+                    )
+
+                    SwitchRow(
+                        label = "Film Stock Info & Canister",
+                        checked = wm.showFilmStock,
+                        onCheckedChange = { on ->
+                            viewModel.updateSettings {
+                                it.copy(watermark = it.watermark.copy(showFilmStock = on))
+                            }
+                        },
+                    )
+
+                    LabelText(
+                        text = "Logo + Halide name always show when watermark is enabled. You can also toggle the watermark on or off while sharing from the Darkroom.",
+                        color = TextFaint,
+                        size = 11,
+                        maxLines = 3,
+                        uppercase = false,
+                    )
+                }
+
                 SectionLabel("Analog Film Roll Darkroom")
                 SwitchRow(
                     label = "Enable Fixed Roll Mode (24 / 36 exp)",

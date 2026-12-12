@@ -1723,7 +1723,7 @@ class Camera2Engine @Inject constructor(
             exif.setAttribute(ExifInterface.TAG_USER_COMMENT, "Halide Stock=$currentFilmName;EV=${_settings.value.filmPushEv}")
             val iso = dynIso ?: _settings.value.exposure.iso
             exif.setAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS, iso.toString())
-            val shutterNs = dynShutterNs ?: _settings.value.exposure.shutterNs
+            val shutterNs = dynShutterNs ?: _settings.value.exposure.effectiveShutterNs(_settings.value.fps)
             if (shutterNs > 0L) {
                 exif.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, (shutterNs / 1_000_000_000.0).toString())
             }

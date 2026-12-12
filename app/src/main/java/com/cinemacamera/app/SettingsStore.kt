@@ -14,6 +14,7 @@ import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.ProcessingToggles
 import com.cinemacamera.domain.SlateInfo
 import com.cinemacamera.domain.VideoCodec
+import com.cinemacamera.domain.WatermarkSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -118,12 +119,20 @@ class SettingsStore @Inject constructor(
         put("wbWarmthOffset", s.wbWarmthOffset.toDouble())
         put("flashMode", s.flashMode.name)
         put("noiseReductionLevel", s.noiseReductionLevel.name)
+        put("watermark", JSONObject().apply {
+            put("enabled", s.watermark.enabled)
+            put("showCustomSignature", s.watermark.showCustomSignature)
+            put("customSignature", s.watermark.customSignature)
+            put("showTelemetry", s.watermark.showTelemetry)
+            put("showFilmStock", s.watermark.showFilmStock)
+        })
     }
 
     private fun read(o: JSONObject): CaptureSettings {
         val defaults = CaptureSettings()
         val exp = o.optJSONObject("exposure")
         val proc = o.optJSONObject("processing")
+        val wm = o.optJSONObject("watermark")
         return CaptureSettings(
             sensorId = if (o.isNull("sensorId")) null else o.optString("sensorId").ifBlank { null },
             rawWidth = o.optInt("rawWidth", defaults.rawWidth),
@@ -191,6 +200,17 @@ class SettingsStore @Inject constructor(
             } else {
                 defaults.noiseReductionLevel
             },
+            watermark = WatermarkSettings(
+                enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,
+                showCustomSignature = wm?.optBoolean("showCustomSignature", defaults.watermark.showCustomSignature)
+                    ?: defaults.watermark.showCustomSignature,
+                customSignature = wm?.optString("customSignature", defaults.watermark.customSignature)
+                    ?: defaults.watermark.customSignature,
+                showTelemetry = wm?.optBoolean("showTelemetry", defaults.watermark.showTelemetry)
+                    ?: defaults.watermark.showTelemetry,
+                showFilmStock = wm?.optBoolean("showFilmStock", defaults.watermark.showFilmStock)
+                    ?: defaults.watermark.showFilmStock,
+            ),
         )
     }
 }

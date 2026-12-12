@@ -4,4 +4,5 @@
     <external-files-path name="clips" path="clips/" />
     <external-files-path name="dng_raw" path="DCIM/Halide-RAW/" />
     <files-path name="pending_rolls" path="pending_rolls/" />
+    <cache-path name="shared_watermarked" path="shared_watermarked/" />
 </paths>
