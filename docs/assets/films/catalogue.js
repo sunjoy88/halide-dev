@@ -2,7 +2,7 @@ const GROUP_LABELS = {
   ALL: 'All',
   COLOUR: 'Colour',
   SLIDE: 'Slide',
-  BW: 'B&W',
+  'B&W': 'B&W',
   CINE: 'Cine',
 };
 
@@ -104,7 +104,7 @@ async function initFilmCatalogue() {
     ALL: stocks.length,
     COLOUR: stocks.filter((s) => s.group === 'COLOUR').length,
     SLIDE: stocks.filter((s) => s.group === 'SLIDE').length,
-    BW: stocks.filter((s) => s.group === 'BW').length,
+    'B&W': stocks.filter((s) => s.group === 'B&W').length,
     CINE: stocks.filter((s) => s.group === 'CINE').length,
   };
 
@@ -188,7 +188,7 @@ async function initFilmCatalogue() {
           <span class="halide-film-card__iso">${escapeHtml(numText)}</span>
         </div>
         <div class="halide-film-card__media">
-          <img src="assets/films/previews/${escapeHtml(stock.key)}.jpg" alt="${escapeHtml(stock.fullName)} film simulation preview" width="512" height="288" loading="lazy" decoding="async">
+          <img src="assets/films/previews/${escapeHtml(stock.key)}.jpg" alt="${escapeHtml(stock.fullName)} film simulation preview" width="512" height="288" loading="lazy" decoding="async" referrerpolicy="no-referrer">
         </div>
         <div class="halide-film-card__body">
           <p class="halide-film-card__desc">${escapeHtml(stock.desc)}</p>

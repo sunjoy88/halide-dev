@@ -1,691 +1,1326 @@
 <!doctype html>
-<html lang="en" data-type="software" data-radius="soft" data-ground="sage" data-buttons="tonal" data-motion>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Halide: RAW camera and 35mm cinema studio for Android</title>
-<meta name="description" content="Shoot 16-bit DNG raw stills and 10-bit HEVC log footage graded with 69 analog film stocks in a native OpenGL ES pipeline on Android.">
+<title>Halide — Android RAW Cinema Camera &amp; 35mm Film Studio</title>
+<meta name="description" content="Shoot 16-bit DNG stills and 10-bit HEVC log footage on Android inside a tactile Pentax K1000-inspired chrome and leatherette camera with 69 Cineon 3D film stocks, live EV compensation, edge-preserving noise reduction, and pinch-to-zoom darkroom review.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Halide: RAW camera and 35mm cinema studio for Android">
-<meta property="og:description" content="16-bit DNG raw stills, 10-bit HEVC log video, 69 bundled Cineon film stocks, live IRE waveform, and 960 Hz motion telemetry.">
+<meta property="og:title" content="Halide — Android RAW Cinema Camera &amp; 35mm Film Studio">
+<meta property="og:description" content="16-bit DNG stills, 10-bit HEVC log video, 69 bundled Cineon 3D film stocks including Kodak Aerochrome III, live EV compensation, edge-preserving noise reduction, and 960 Hz Gyroflow telemetry.">
 <meta property="og:image" content="share.jpg">
 <link rel="canonical" href="https://sunjoy88.github.io/halide/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/halide-icon.png" type="image/png">
-<meta name="theme-color" content="#161c1a">
-<meta name="color-scheme" content="dark light">
-<meta name="site-kind" content="software">
-<meta name="page-type" content="software">
+<meta name="theme-color" content="#0d0f12">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Onest:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/system.css">
-<link rel="stylesheet" href="assets/ui/cards.css">
-<link rel="stylesheet" href="assets/motion/motion.css">
-<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
-<link rel="stylesheet" href="assets/layout/layout.css">
-<link rel="stylesheet" href="assets/icons/icon.css">
-<link rel="stylesheet" href="assets/ui/base.css">
-<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  color-scheme: dark light;
-  --p-bg: #161c1a; --p-surface: #1f2725; --p-ink: #e3e2da; --p-muted: #8e948d;
-  --p-accent: #9fc7b8; --p-accent-ink: #161c1a; --p-action: #9fc7b8; --p-action-ink: #161c1a;
-  --p-inv-bg: #e3e2da; --p-inv-surface: #d3d2cb; --p-inv-ink: #161c1a; --p-inv-muted: #555a55;
-  --p-inv-accent: #161c1a; --p-inv-accent-ink: #e3e2da; --p-inv-action: #161c1a; --p-inv-action-ink: #e3e2da;
-  --font-display: "Barlow Condensed", "Onest", system-ui, sans-serif;
-  --font-text: "Onest", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --display-weight: 600;
-  --display-tracking: 0.04em;
-  --display-tracking-xl: 0.05em;
+  --bg: #0d0f12;
+  --bg-band: #12151a;
+  --surface: #181b21;
+  --surface-raised: #1e222a;
+  --ink: #eceef1;
+  --muted: #98a0ab;
+  --faint: #6f7782;
+  --line: rgba(200, 205, 212, 0.14);
+  --line-strong: rgba(200, 205, 212, 0.28);
+  --chrome: #c8cdd4;
+  --amber: #f5a623;
+  --amber-hover: #ffba42;
+  --amber-ink: #12100c;
+  --red: #d9381e;
+  --font-display: "Barlow Condensed", "Manrope", system-ui, sans-serif;
+  --font-body: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --max-w: 1180px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
-.nav__logo, .close__word, h1, h2 {
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size-adjust: cap-height from-font;
-  text-wrap: balance;
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; color-scheme: dark; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 16px/1.65 var(--font-body);
+  letter-spacing: 0.008em;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
-.nav__logo {
+
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  padding: 10px 16px;
+  background: var(--amber);
+  color: var(--amber-ink);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  z-index: 200;
 }
-.halide-brand-mark {
-  width: 24px; height: 24px; border-radius: 6px; flex: none; display: block; object-fit: cover;
+.skip-link:focus { left: 12px; top: 12px; border-radius: var(--r-sm); }
+
+.wrap {
+  width: min(var(--max-w), calc(100% - 40px));
+  margin-inline: auto;
 }
-html[data-buttons] .btn--secondary {
-  border: 1px solid color-mix(in oklab, var(--ink) 42%, transparent);
-  background: color-mix(in oklab, var(--ink) 14%, var(--surface));
+@media (max-width: 640px) {
+  .wrap { width: calc(100% - 32px); }
+}
+
+/* --- Top Bar (Strict 3-Zone Contract) --- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  height: 64px;
+  background: rgba(13, 15, 18, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar__inner {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.brand img {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.nav a {
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding-block: 6px;
+  border-bottom: 2px solid transparent;
+  transition: color 160ms var(--ease), border-color 160ms var(--ease);
+}
+.nav a:hover,
+.nav a[aria-current="location"] {
+  color: var(--ink);
+  border-bottom-color: var(--amber);
+}
+.topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.menu-toggle {
+  display: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.mobile-nav {
+  display: none;
+  background: var(--bg-band);
+  border-bottom: 1px solid var(--line);
+  padding: 16px 20px 20px;
+}
+.mobile-nav.is-open { display: grid; gap: 6px; }
+.mobile-nav a {
+  display: block;
+  padding: 10px 4px;
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.mobile-nav a:last-child { border-bottom: 0; }
+@media (max-width: 860px) {
+  .nav { display: none; }
+  .menu-toggle { display: inline-flex; }
+}
+
+/* --- Buttons --- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 20px;
+  border-radius: var(--r-sm);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 160ms var(--ease);
+}
+.btn--primary {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.btn--primary:hover { background: var(--amber-hover); }
+.btn--secondary {
+  background: var(--surface);
+  border-color: var(--line-strong);
   color: var(--ink);
 }
-html[data-buttons] .btn--secondary:hover {
-  background: color-mix(in oklab, var(--ink) 20%, var(--surface));
-  border-color: color-mix(in oklab, var(--ink) 56%, transparent);
+.btn--secondary:hover {
+  background: var(--surface-raised);
+  border-color: var(--chrome);
 }
-.halide-hero-stack {
-  display: grid; gap: var(--gutter); align-content: start;
-  background: transparent; overflow: visible; border-radius: 0;
+.btn--sm { min-height: 38px; padding: 8px 16px; font-size: 13px; }
+
+/* --- Sections & Typography --- */
+.section { padding: 88px 0; }
+.section--band {
+  background: var(--bg-band);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
-@media (min-width: 1024px) {
-  .hero--split .hero__grid { align-items: start; align-content: start; }
-  .halide-hero-stack { align-self: start; height: auto !important; }
+@media (max-width: 768px) { .section { padding: 56px 0; } }
+
+.kicker {
+  margin: 0 0 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
 }
-.halide-hero-shot {
-  position: relative; width: 100%; aspect-ratio: 960 / 443; margin: 0;
-  border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line);
-  background: var(--surface);
-}
-.halide-hero-shot img {
-  display: block; width: 100%; height: 100%; object-fit: cover;
-}
-@media (max-width: 1023px) {
-  .hero--split .halide-hero-stack { width: 100%; align-self: stretch; flex: 1 1 0; min-height: 200px; height: auto; }
-  .halide-hero-shot:first-child { height: 100%; min-height: 200px; aspect-ratio: auto; }
-  .halide-hero-shot--secondary { display: none; }
-}
-@media (max-width: 360px) {
-  .nav__bar { gap: 6px; }
-  .nav__logo { font-size: 16px; }
-  .nav:not(.is-open) .nav__actions .btn { padding-inline: 10px; font-size: 13px; }
-}
-.grid--split-top { align-items: start; }
-.nav__link.is-active { color: var(--accent); }
-.tabs { gap: 6px; }
-.tab { padding-inline: 12px; }
-.m-tab-ind { background: var(--action); }
-.tabs.m-has-ind .tab {
-  color: color-mix(in oklab, var(--ink) 80%, transparent);
-  border-color: var(--line);
-}
-.tabs.m-has-ind .tab[aria-selected="true"] {
-  background: transparent; color: var(--action-ink); border-color: transparent;
-}
-.tabs:not(.m-has-ind) .tab[aria-selected="true"] {
-  background: var(--action); color: var(--action-ink); border-color: var(--action);
-}
-@media (max-width: 639px) {
-  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tab { width: 100%; text-align: center; padding-inline: var(--s-2); }
-}
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.halide-tab-panels { margin-top: var(--s-5); min-height: 156px; }
-@media (max-width: 1023px) {
-  .halide-tab-panels { margin-top: var(--s-4); min-height: 156px; }
-}
-.halide-tab-panel { display: grid; gap: var(--s-3); justify-items: start; }
-.halide-tab-panel[hidden] { display: none; }
-.halide-tab-panel p { max-width: 44ch; color: var(--ink); }
-.halide-tab-meta {
-  font-family: var(--font-mono); font-size: var(--t-label); color: var(--accent);
+.kicker strong { color: var(--amber); font-weight: 600; }
+
+h1, h2, h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
   letter-spacing: 0.02em;
+  text-wrap: balance;
 }
-.halide-preview-frame {
-  position: relative; border-radius: var(--r-lg); overflow: hidden;
-  border: 1px solid var(--line); background: #090a0c;
-  height: 560px; display: grid; place-items: center;
+h1 {
+  font-size: clamp(2.55rem, 4.4vw, 3.85rem);
+  line-height: 1.03;
 }
-.halide-preview-screen {
-  width: 100%; height: 100%; margin: 0; display: grid; place-items: center;
+h2 {
+  font-size: clamp(1.9rem, 3vw, 2.65rem);
+  line-height: 1.08;
 }
-.halide-preview-screen[hidden] { display: none; }
-.halide-preview-screen img {
-  display: block; width: 100%; height: 100%; object-fit: cover;
+h3 {
+  font-size: 1.35rem;
+  line-height: 1.2;
 }
-.halide-preview-screen--portrait {
-  padding: 12px;
-  box-sizing: border-box;
+.lead {
+  margin: 14px 0 0;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--muted);
+  max-width: 60ch;
 }
-.halide-preview-screen--portrait img {
-  width: auto; max-width: 100%; height: 100%; object-fit: contain;
-  border-radius: 14px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+.section-head {
+  margin-bottom: 40px;
 }
-@media (min-width: 640px) and (max-width: 1023px) {
-  .halide-preview-frame { height: 420px; margin-top: var(--s-4); }
+
+/* --- Hero --- */
+.hero {
+  padding: 64px 0 80px;
 }
-@media (max-width: 639px) {
-  .halide-preview-frame { height: 190px; margin-top: var(--s-3); }
+.hero__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.12fr);
+  gap: 48px;
+  align-items: center;
 }
-.halide-two-cards .panel { --p-h: 310px; }
-.halide-two-cards .panel:has(> .dg) {
-  --bg: var(--ground-bg);
-  --surface: var(--ground-surface);
-  --card: var(--ground-surface);
-  --ink: var(--ground-ink);
-  --muted: var(--ground-muted);
-  --accent: var(--ground-accent);
-  --accent-ink: #ffffff;
-  --frag: #f7f8f5;
-  --dg-node: #f7f8f5;
-  --dg-w: 1.75px;
-  --dg-line: color-mix(in oklab, var(--ground-ink) 44%, transparent);
-  --line: color-mix(in oklab, var(--ground-ink) 20%, transparent);
+@media (max-width: 980px) {
+  .hero { padding: 40px 0 56px; }
+  .hero__grid { grid-template-columns: 1fr; gap: 36px; }
 }
-.halide-two-cards .dg-node { transition: none !important; }
-@media (min-width: 640px) and (max-width: 1023px) {
-  .halide-two-cards .grid > .span-6 { grid-column: auto / span 6; }
-  .halide-two-cards .panel { --p-h: clamp(320px, 37svh, 440px); }
+.hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 28px;
 }
-@media (max-width: 639px) {
-  .halide-two-cards .section-head { margin-bottom: 10px; }
-  .halide-two-cards .section-head .t-lead { margin-top: 4px; font-size: 16px; line-height: 1.35; }
-  .halide-two-cards .grid { row-gap: 10px; }
-  .halide-two-cards .card > p { font-size: 16px; line-height: 1.38; margin-top: 4px; }
-  #pipeline .card--open > .panel { --p-h: 96px; min-height: 96px; margin-top: 6px; }
-  #pipeline .card--open > .panel:has(> .dg) { --p-h: 248px; min-height: 248px; margin-top: 6px; }
-  #optics .card--open > .panel { --p-h: 174px; min-height: 174px; margin-top: 8px; }
+.hero__facts {
+  margin: 36px 0 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
 }
-.halide-panel-shot { position: relative; overflow: hidden; }
-.halide-panel-shot .frame__img {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+@media (max-width: 520px) {
+  .hero__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }
-.halide-panel-shot--sheet .frame__img { object-position: 50% 24%; }
-.halide-panel-shot--optics .frame__img { object-position: 50% 50%; }
-.halide-side-visual {
-  margin: var(--s-5) 0 0; border-radius: var(--r-lg); overflow: hidden;
-  border: 1px solid var(--line); background: var(--surface); aspect-ratio: 960 / 665;
+.hero__facts dt {
+  font-size: 12px;
+  color: var(--muted);
 }
-.halide-side-visual img {
-  display: block; width: 100%; height: 100%; object-fit: cover;
+.hero__facts dd {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
-@media (min-width: 640px) and (max-width: 1023px) {
-  .halide-side-visual { margin-top: var(--s-4); max-height: 360px; width: 100%; }
-  #specs .halide-side-visual { max-height: 300px; }
-  #faq .halide-side-visual { max-height: 280px; }
+.hero__facts a {
+  text-decoration: none;
+  border-bottom: 1px solid rgba(245, 166, 35, 0.5);
 }
-@media (max-width: 639px) {
-  .halide-side-visual { margin-top: var(--s-3); width: 100%; aspect-ratio: auto !important; height: 150px; }
-  #specs .halide-side-visual { height: 154px; }
-  #faq .halide-side-visual { height: 152px; }
+.hero__facts a:hover { color: var(--amber); border-bottom-color: var(--amber); }
+
+.hero__visual {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 16px;
+  align-items: stretch;
 }
-.halide-release-notes {
-  margin-top: var(--s-7); padding-top: var(--s-6);
+@media (max-width: 600px) {
+  .hero__visual { grid-template-columns: 1fr; }
+}
+.shot-frame {
+  margin: 0;
+  position: relative;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: linear-gradient(155deg, #1b1f27 0%, #101217 100%);
+}
+.shot-frame--portrait { aspect-ratio: 9 / 16; }
+.shot-frame--stack {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 16px;
+}
+.shot-frame--wide { aspect-ratio: 16 / 9; }
+.shot-frame--fourthree { aspect-ratio: 4 / 3; }
+.shot-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.shot-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 28px 14px 10px;
+  background: linear-gradient(to top, rgba(9, 10, 13, 0.86) 0%, rgba(9, 10, 13, 0.45) 60%, transparent 100%);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink);
+  letter-spacing: 0.03em;
+}
+
+/* --- Workflows Interactive Switcher --- */
+.workflows__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 44px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .workflows__grid { grid-template-columns: 1fr; gap: 28px; }
+}
+.workflow-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.workflow-tab {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease);
+}
+.workflow-tab:hover { color: var(--ink); border-color: var(--line-strong); }
+.workflow-tab[aria-selected="true"] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.workflow-panel {
+  margin-top: 24px;
+  padding-top: 24px;
   border-top: 1px solid var(--line);
 }
-.halide-release-notes h3 {
-  margin: 0 0 var(--s-4); font-size: 20px; font-weight: 500;
+.workflow-panel[hidden] { display: none; }
+.workflow-panel__meta {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
+  letter-spacing: 0.03em;
 }
-.halide-release-notes .rows > li > p {
-  margin: var(--s-1) 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 72ch;
+.workflow-panel p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  max-width: 52ch;
 }
-.rows li { gap: var(--s-4); }
-.rows .rows__name small {
-  display: block; font-weight: 400; color: var(--muted); font-size: var(--t-small); margin-top: 2px;
+.workflow-points {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
 }
-@media (min-width: 640px) and (max-width: 1023px) {
-  .halide-rows-compact {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--gutter);
-    margin-top: var(--s-4);
-  }
-  .halide-rows-compact li {
-    padding: var(--s-2) 0 var(--s-3); flex-direction: column; align-items: flex-start; gap: 4px;
-  }
+.workflow-points li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
 }
-@media (max-width: 639px) {
-  .halide-rows-compact { margin-top: var(--s-3); }
-  .halide-rows-compact li { padding-block: 5px; gap: var(--s-2); }
-  .halide-rows-compact .rows__name { font-size: 16px; }
-  .halide-rows-compact .rows__name small { font-size: 12px; line-height: 1.3; margin-top: 1px; }
-  .halide-rows-compact .rows__value { font-size: 13px; white-space: nowrap; }
+.workflow-points span:first-child { color: var(--ink); font-weight: 500; }
+.workflow-points span:last-child {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.halide-code-stack { display: grid; gap: var(--s-4); }
-.halide-code-card {
-  position: relative; border-radius: var(--r-lg); overflow: hidden;
-  border: 1px solid var(--line); background: var(--bg); min-height: 340px;
-  display: flex; align-items: flex-end;
+
+.workflow-stage {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: #090b0e;
+  height: 540px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 16px;
 }
-@media (min-width: 640px) and (max-width: 1023px) and (min-height: 980px) {
-  .halide-code-card { min-height: 410px; }
+@media (max-width: 640px) {
+  .workflow-stage { height: 420px; padding: 10px; }
 }
-@media (max-width: 639px) {
-  .halide-code-stack { margin-top: var(--s-3); gap: var(--s-2); }
-  .halide-code-card { min-height: 142px; }
+.workflow-screen {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
 }
-.halide-code-stage {
-  position: relative; z-index: 1; padding: var(--s-5); width: 100%; display: grid; gap: var(--s-3);
+.workflow-screen[hidden] { display: none; }
+.workflow-screen img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: 100%;
+  object-fit: contain;
+  border-radius: var(--r-md);
 }
-.halide-code-pre {
-  margin: 0; padding: var(--s-4); border-radius: var(--r-md);
-  background: color-mix(in oklab, #0b0e0d 90%, transparent);
-  border: 1px solid var(--line); color: var(--ink);
-  font: 400 13px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere;
+.workflow-screen--fill { padding: 0; }
+.workflow-screen--fill img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-@media (max-width: 639px) {
-  .halide-code-stage { padding: var(--s-4); }
-  .halide-code-pre { padding: var(--s-3); font-size: 12px; line-height: 1.45; }
-}
-.halide-faq-compact .faq__item { padding: var(--s-4) 0; }
-@media (max-width: 639px) {
-  .halide-faq-compact { margin-top: var(--s-3); }
-  .halide-faq-compact .faq__item { padding: 7px 0; gap: 3px; }
-  .halide-faq-compact .faq__item h3 { font-size: 16px; line-height: 1.3; }
-  .halide-faq-compact .faq__item p { font-size: 16px; line-height: 1.38; }
-}
-.close__word { line-height: 1.06; overflow: visible; padding-block: 0.06em; }
-.footer__col a { overflow-wrap: anywhere; }
-@media (max-width: 1023px) {
-  .footer__legal { justify-content: flex-start; }
-}
-@media (max-width: 639px) {
-  footer.closing > .wrap { row-gap: var(--s-4); }
-  .close__word { font-size: clamp(44px, 15vw, 68px); line-height: 0.96; padding-block: 0; }
-  .closing__links { gap: var(--s-3); }
-  .closing__links > .grid { row-gap: var(--s-3); }
-  .closing__links .stack-5 { gap: var(--s-2); }
-}
-.hero-facts a {
-  color: inherit; text-decoration: none;
-  border-bottom: 1px solid color-mix(in oklab, var(--accent) 55%, transparent);
-}
-.hero-facts a:hover { color: var(--accent); border-bottom-color: var(--accent); }
-/* 69 Film Stocks Catalogue */
+
+/* --- 69 Film Stock Catalogue --- */
 .halide-film-toolbar {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: var(--s-3); margin-top: var(--s-5); padding-bottom: var(--s-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 18px;
   border-bottom: 1px solid var(--line);
 }
 .halide-film-filters {
-  display: flex; flex-wrap: wrap; gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .halide-film-filter {
-  appearance: none; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 8px 13px; border-radius: var(--r-md);
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  font: 500 13px/1 var(--font-text); white-space: nowrap;
+  appearance: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.halide-film-filter:hover { color: var(--ink); border-color: var(--line-strong); }
+.halide-film-filter[aria-selected="true"] {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
 }
 .halide-film-filter__n {
-  font-family: var(--font-mono); font-size: 11px; opacity: 0.72;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.78;
   font-variant-numeric: tabular-nums;
 }
-.halide-film-filter:hover {
-  border-color: color-mix(in oklab, var(--accent) 52%, transparent);
-}
-.halide-film-filter[aria-selected="true"] {
-  background: var(--action); color: var(--action-ink); border-color: var(--action);
-}
-.halide-film-filter[aria-selected="true"] .halide-film-filter__n { opacity: 0.85; }
 .halide-film-controls {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
-.halide-film-search, .halide-film-sort {
-  height: 36px; padding: 0 12px; border-radius: var(--r-md);
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  font: 400 13px/1 var(--font-text);
+.halide-film-search,
+.halide-film-sort {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
 }
-.halide-film-search { min-width: 220px; }
-.halide-film-search::placeholder { color: var(--muted); }
-.halide-film-sort { cursor: pointer; padding-right: 26px; }
+.halide-film-search { min-width: 230px; }
+.halide-film-search::placeholder { color: var(--faint); }
+.halide-film-sort { cursor: pointer; }
 .halide-film-status {
-  margin: var(--s-3) 0 var(--s-4);
-  font-family: var(--font-mono); font-size: 12px; color: var(--muted);
-  font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
+  margin: 16px 0 22px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .halide-film-grid {
-  display: grid; gap: var(--s-4);
+  display: grid;
+  gap: 16px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-@media (max-width: 1119px) {
-  .halide-film-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 799px) {
-  .halide-film-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
-}
-@media (max-width: 519px) {
-  .halide-film-grid { grid-template-columns: minmax(0, 1fr); }
-  .halide-film-search { min-width: 0; flex: 1 1 160px; }
+@media (max-width: 1080px) { .halide-film-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .halide-film-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+@media (max-width: 480px) {
+  .halide-film-grid { grid-template-columns: 1fr; }
+  .halide-film-search { min-width: 0; flex: 1 1 180px; }
 }
 .halide-film-card {
-  appearance: none; text-align: left; cursor: pointer;
-  display: flex; flex-direction: column; width: 100%; padding: 0;
-  border-radius: var(--r-md); overflow: hidden;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  appearance: none;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color 160ms var(--ease), transform 160ms var(--ease);
 }
 .halide-film-card:hover {
-  border-color: color-mix(in oklab, var(--accent) 58%, transparent);
+  border-color: var(--amber);
+  transform: translateY(-2px);
 }
 .halide-film-card__head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 9px 11px; border-bottom: 3px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-bottom: 3px solid transparent;
 }
 .halide-film-card__swatch {
-  width: 6px; height: 22px; border-radius: 2px; flex: none;
+  width: 6px;
+  height: 22px;
+  border-radius: 2px;
+  flex: none;
 }
 .halide-film-card__title {
-  display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .halide-film-card__brand {
-  font-family: var(--font-mono); font-size: 10px; line-height: 1.1;
-  letter-spacing: 0.08em; opacity: 0.78; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .halide-film-card__name {
-  font-family: var(--font-display); font-size: 18px; font-weight: 600; line-height: 1.1;
-  text-transform: uppercase; letter-spacing: 0.04em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .halide-film-card__iso {
-  font-family: var(--font-mono); font-size: 12px; font-weight: 500;
-  font-variant-numeric: tabular-nums; flex: none; opacity: 0.9;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex: none;
 }
 .halide-film-card__media {
-  position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
-  background: #0b0d0e;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #0b0d10;
 }
 .halide-film-card__media img {
-  display: block; width: 100%; height: 100%; object-fit: cover;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 240ms var(--ease);
 }
+.halide-film-card:hover .halide-film-card__media img { transform: scale(1.03); }
 .halide-film-card__body {
-  display: grid; gap: 6px; padding: 11px 12px 12px;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
 }
 .halide-film-card__desc {
-  margin: 0; font-size: 13px; line-height: 1.4; color: var(--ink);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .halide-film-card__meta {
-  margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
-  font-family: var(--font-mono); font-size: 11px; line-height: 1.3;
-  color: var(--muted); font-variant-numeric: tabular-nums;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .halide-film-empty {
-  grid-column: 1 / -1; margin: var(--s-4) 0; color: var(--muted); font-size: 15px;
+  grid-column: 1 / -1;
+  margin: 16px 0;
+  color: var(--muted);
 }
 .halide-film-more {
-  margin-top: var(--s-5); display: flex; justify-content: center;
+  margin-top: 28px;
+  display: flex;
+  justify-content: center;
 }
-/* Film Inspector Modal */
+
+/* --- Pipeline & Capabilities --- */
+.pipeline-diagram {
+  margin-bottom: 40px;
+  padding: 24px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  overflow-x: auto;
+}
+.pipeline-diagram svg {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+}
+
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+}
+.bento-card {
+  padding: 24px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bento-card--wide { grid-column: span 7; }
+.bento-card--narrow { grid-column: span 5; }
+@media (max-width: 900px) {
+  .bento-card--wide, .bento-card--narrow { grid-column: span 12; }
+}
+.bento-card__num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+.bento-card p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.modules-grid {
+  margin-top: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 40px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .modules-grid { grid-template-columns: 1fr; gap: 28px; }
+}
+.spec-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.spec-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.spec-list__name {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--ink);
+}
+.spec-list__name small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.spec-list__val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--chrome);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Releases & Build --- */
+.releases__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 44px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .releases__grid { grid-template-columns: 1fr; gap: 32px; }
+}
+.code-box {
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: #0a0c0f;
+  overflow: hidden;
+}
+.code-box__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.code-box pre {
+  margin: 0;
+  padding: 18px 16px;
+  font: 400 13px/1.65 var(--font-mono);
+  color: var(--ink);
+  overflow-x: auto;
+}
+.copy-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--amber); color: var(--amber); }
+
+.changelog {
+  margin: 44px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.changelog li {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.changelog__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.changelog__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.changelog__ver {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+.changelog p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 78ch;
+}
+
+/* --- FAQ --- */
+.faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr);
+  gap: 44px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .faq-grid { grid-template-columns: 1fr; gap: 28px; }
+}
+.faq-list {
+  border-top: 1px solid var(--line);
+}
+.faq-item {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.faq-item h3 {
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.faq-item p {
+  margin: 8px 0 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* --- Footer --- */
+.footer {
+  padding: 64px 0 40px;
+  border-top: 1px solid var(--line);
+  background: #090b0e;
+}
+.footer__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.footer__cols {
+  margin-top: 36px;
+  display: grid;
+  grid-template-columns: 1.5fr repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+@media (max-width: 760px) {
+  .footer__cols { grid-template-columns: 1fr 1fr; }
+}
+.footer__col h3 {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.footer__col ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.footer__col a {
+  text-decoration: none;
+  font-size: 14px;
+  color: var(--ink);
+}
+.footer__col a:hover { color: var(--amber); }
+.footer__legal {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* --- Film Comparison Modal --- */
 .halide-film-dialog {
-  width: min(880px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
-  margin: auto; padding: 0; border-radius: var(--r-lg);
-  border: 1px solid color-mix(in oklab, var(--ink) 22%, transparent);
-  background: var(--bg); color: var(--ink); overflow: auto;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  width: min(880px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink);
+  overflow: auto;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
 }
 .halide-film-dialog::backdrop {
-  background: rgba(8, 10, 10, 0.76); backdrop-filter: blur(6px);
+  background: rgba(6, 7, 9, 0.78);
+  backdrop-filter: blur(6px);
 }
 .halide-film-dialog__head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 18px; border-bottom: 3px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 3px solid transparent;
 }
 .halide-film-dialog__id {
-  display: flex; align-items: center; gap: 10px; min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 .halide-film-dialog__brand {
-  margin: 0; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; opacity: 0.82;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  opacity: 0.85;
 }
 .halide-film-dialog__title {
-  margin: 2px 0 0; font-family: var(--font-display); font-size: 26px; font-weight: 600;
-  line-height: 1.05; text-transform: uppercase; letter-spacing: 0.05em;
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.05;
 }
 .halide-film-dialog__nav {
-  display: flex; align-items: center; gap: 6px; flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 .halide-film-dialog__counter {
-  font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums;
-  margin-inline: 4px; opacity: 0.85;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-inline: 4px;
 }
 .halide-film-dialog__btn {
-  appearance: none; cursor: pointer;
-  width: 34px; height: 34px; border-radius: var(--r-sm);
-  border: 1px solid currentColor; background: transparent; color: inherit;
-  display: grid; place-items: center; font: 600 15px/1 var(--font-mono);
+  appearance: none;
+  cursor: pointer;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  font: 600 15px/1 var(--font-mono);
 }
-.halide-film-dialog__btn:hover { background: rgba(128, 128, 128, 0.18); }
+.halide-film-dialog__btn:hover { background: rgba(128, 128, 128, 0.2); }
 .halide-film-dialog__body {
-  padding: 18px; display: grid; gap: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 16px;
 }
 .halide-compare {
   --split: 56%;
-  position: relative; width: 100%; aspect-ratio: 16 / 9;
-  border-radius: var(--r-md); overflow: hidden;
-  border: 1px solid var(--line); background: #090a0c; user-select: none;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #090a0c;
+  user-select: none;
 }
 .halide-compare__img {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.halide-compare__after {
-  clip-path: inset(0 0 0 var(--split));
-}
+.halide-compare__after { clip-path: inset(0 0 0 var(--split)); }
 .halide-compare__line {
-  position: absolute; top: 0; bottom: 0; left: var(--split);
-  width: 2px; background: #e9ca8c; pointer-events: none;
-  box-shadow: 0 0 12px rgba(0, 0, 0, 0.65);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--split);
+  width: 2px;
+  background: var(--amber);
+  pointer-events: none;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.7);
 }
 .halide-compare__knob {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: 34px; height: 34px; border-radius: 50%;
-  background: #141619; border: 2px solid #e9ca8c; color: #e9ca8c;
-  display: grid; place-items: center; font: 600 12px/1 var(--font-mono);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #141619;
+  border: 2px solid var(--amber);
+  color: var(--amber);
+  display: grid;
+  place-items: center;
+  font: 600 12px/1 var(--font-mono);
 }
 .halide-compare__tag {
-  position: absolute; bottom: 10px; padding: 4px 8px; border-radius: 4px;
-  background: rgba(10, 12, 13, 0.78); border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #efeae0; font: 500 11px/1 var(--font-mono); letter-spacing: 0.06em;
-  text-transform: uppercase; pointer-events: none;
+  position: absolute;
+  bottom: 10px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(10, 12, 14, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--ink);
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.05em;
+  pointer-events: none;
 }
 .halide-compare__tag--left { left: 10px; }
 .halide-compare__tag--right { right: 10px; }
 .halide-compare__range {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  margin: 0; opacity: 0; cursor: ew-resize; z-index: 3;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  z-index: 3;
 }
 .halide-film-dialog__desc {
-  margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink);
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink);
 }
 .halide-film-specs {
-  margin: 0; display: grid; gap: 0;
+  margin: 0;
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   border-top: 1px solid var(--line);
 }
-@media (max-width: 599px) {
-  .halide-film-specs { grid-template-columns: minmax(0, 1fr); }
-}
+@media (max-width: 600px) { .halide-film-specs { grid-template-columns: 1fr; } }
 .halide-film-specs > div {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
-  padding: 9px 0; border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
 }
-@media (min-width: 600px) {
+@media (min-width: 601px) {
   .halide-film-specs > div:nth-child(odd) { padding-right: 18px; }
   .halide-film-specs > div:nth-child(even) { padding-left: 18px; border-left: 1px solid var(--line); }
 }
-.halide-film-specs dt {
-  font-size: 12px; color: var(--muted); white-space: nowrap;
-}
+.halide-film-specs dt { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .halide-film-specs dd {
-  margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--ink);
-  font-variant-numeric: tabular-nums; text-align: right;
-  display: inline-flex; align-items: center; gap: 6px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .halide-hal-dot {
-  width: 9px; height: 9px; border-radius: 50%; flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
   border: 1px solid rgba(255, 255, 255, 0.35);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .tab, .btn, .halide-film-filter, .halide-film-card {
-    transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
-  }
-  .halide-film-card__media img {
-    transition: transform 280ms var(--ease);
-  }
-  .halide-film-card:hover .halide-film-card__media img {
-    transform: scale(1.03);
-  }
-}
-@media (forced-colors: active) {
-  .tab[aria-selected="true"], .halide-film-filter[aria-selected="true"] {
-    outline: 2px solid Highlight;
-    border-color: Highlight;
-  }
-  .btn:focus-visible, .tab:focus-visible, .halide-film-filter:focus-visible, .halide-film-card:focus-visible, a:focus-visible {
-    outline: 2px solid Highlight;
-  }
-}
 </style>
-<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
-<script src="assets/backgrounds/backgrounds.js"></script>
-<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
-<link rel="modulepreload" href="assets/moments/moments.js">
-<link rel="modulepreload" href="assets/moments/lib.js">
-<link rel="modulepreload" href="assets/moments/liquid-hover/moment.js">
 </head>
 <body>
-<!-- type: software
-     deal: hero split, nav nav-centre, close close-word, footer footer-dark, rhythm dark-band, buttons tonal, mark dots, grounds gradient-mesh
-     moments: liquid-hover (hero viewfinder shot) -->
-<header class="nav nav--centre">
-  <div class="wrap nav__bar">
-    <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="#top"><img class="halide-brand-mark" src="assets/halide-icon-64.png" alt="" width="24" height="24">Halide</a>
-    <nav class="nav__links" aria-label="Main">
-      <div class="nav__item">
-        <a class="nav__link" href="#modes">Workflows <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
-        <div class="nav__menu">
-          <div class="wrap grid">
-            <div class="menu-col span-3">
-              <p class="t-label">Workflows</p>
-              <a href="#modes">Halide shooting workflows<span>Still RAW, HEVC video, and optics</span></a>
-              <a href="#films">69 film stock catalogue<span>Filter and compare every bundled LUT</span></a>
-              <a href="#pipeline">Camera2 RAW shader pipeline<span>GLES3 debayer and live IRE scopes</span></a>
-              <a href="#optics">Optical lenses and roll controls<span>Multi-lens rail and gimbal triggers</span></a>
-            </div>
-            <div class="menu-col span-3">
-              <p class="t-label">Docs &amp; Build</p>
-              <a href="#specs">Six Halide Android modules<span>Compose UI, Camera2, and NDK C++</span></a>
-              <a href="#source">Halide releases and builds<span>Prebuilt APK and Gradle test builds</span></a>
-              <a href="#faq">Questions about Halide<span>Android 13+ Camera2 RAW devices</span></a>
-            </div>
-            <a class="menu-card span-3 start-10" href="#films">
-              <div class="panel"><img class="frame__img" src="assets/screens/halide-wfm-scope.jpg" srcset="assets/screens/halide-wfm-scope-480.jpg 480w, assets/screens/halide-wfm-scope.jpg 960w" sizes="302px" alt="Halide v0.1.4 rangefinder top ISO ruler, brass AF lock reticle, EV drag rail, and calibrated IRE waveform overlay" width="960" height="520" loading="lazy"></div>
-              <span class="t-card">69 bundled emulsions</span>
-              <span class="t-small muted">Compare Colour, Slide, B&amp;W, and Cine</span>
-            </a>
-          </div>
-        </div>
-      </div>
-      <div class="nav__item"><a class="nav__link" href="#films">Film stocks</a></div>
-      <div class="nav__item"><a class="nav__link" href="#pipeline">Pipeline</a></div>
-      <div class="nav__item"><a class="nav__link" href="#specs">Modules</a></div>
-      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+<a class="skip-link" href="#top">Skip to content</a>
+
+<header class="topbar">
+  <div class="wrap topbar__inner">
+    <a class="brand" href="#top">
+      <img src="assets/halide-icon-64.png" alt="" width="26" height="26" referrerpolicy="no-referrer">
+      <span>Halide</span>
+    </a>
+
+    <nav class="nav" aria-label="Primary">
+      <a href="#workflows">Workflows</a>
+      <a href="#films">Film Stocks</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#releases">Releases</a>
+      <a href="#faq">FAQ</a>
     </nav>
-    <div class="nav__actions">
-      <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
+
+    <div class="topbar__actions">
+      <a class="btn btn--primary btn--sm" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Toggle navigation menu" data-menu-toggle>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M3 6h14M3 14h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
     </div>
-    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-    </button>
   </div>
+  <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation">
+    <a href="#workflows">Workflows</a>
+    <a href="#films">Film Stocks</a>
+    <a href="#pipeline">Pipeline</a>
+    <a href="#releases">Releases</a>
+    <a href="#faq">FAQ</a>
+  </nav>
 </header>
 
 <main id="top">
-  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
-    <div class="wrap">
-      <div class="hero-text grid hero__grid">
-        <div class="hero__text span-6">
-          <p class="hero-notice">v0.1.4 · Titanium Shutter Splash · Barlow Condensed Rangefinder UI</p>
-          <h1 id="hero-h">RAW cinema camera for Android</h1>
-          <p class="hero__lead">Shoot 16-bit DNG stills and 10-bit HEVC log footage inside a tactile brass rangefinder deck with 69 live film previews, tap AF lock, and EV drag.</p>
-          <div class="btn-row">
-            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
-            <a class="btn btn--secondary" href="#source">View source</a>
-          </div>
-          <dl class="hero-facts">
-            <div><dt>Film stocks</dt><dd><a href="#films" data-m-count>69</a></dd></div>
-            <div><dt>Gyro telemetry</dt><dd>960 Hz .gcsv</dd></div>
-            <div><dt>Roll cassettes</dt><dd>12 / 24 / 36 exp</dd></div>
-          </dl>
+  <!-- HERO -->
+  <section class="hero" aria-labelledby="hero-h">
+    <div class="wrap hero__grid">
+      <div>
+        <p class="kicker"><strong>v0.1.8</strong> &middot; Android 13+ &middot; Camera2 RAW16 &middot; OpenGL ES 3.0</p>
+        <h1 id="hero-h">RAW cinema camera and 35mm film studio for Android</h1>
+        <p class="lead">
+          Shoot 16-bit DNG stills and 10-bit HEVC log video through a Pentax K1000-inspired chrome and pebble-leatherette deck. Powered by 69 bundled 33-cube Cineon film stocks, real-time EV compensation, edge-preserving noise reduction, and continuous autofocus.
+        </p>
+        <div class="hero__cta">
+          <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download v0.1.8 APK</a>
+          <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">View on GitHub</a>
         </div>
-        <div class="hero__media span-6 start-7 halide-hero-stack">
-          <figure class="halide-hero-shot frame frame--photo" data-moment="liquid-hover" data-moment-opts='{"strength": 0.65}'>
-            <img class="frame__img" src="assets/screens/halide-landscape-still.jpg" srcset="assets/screens/halide-landscape-still-480.jpg 480w, assets/screens/halide-landscape-still.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 landscape still rangefinder showing brass ISO ruler, split-circle AF lock reticle, Portra 400 preview, 35mm canister, focal track, and knurled brass shutter" width="960" height="443" fetchpriority="high">
+        <dl class="hero__facts">
+          <div>
+            <dt>Bundled stocks</dt>
+            <dd><a href="#films">69 Cineon LUTs</a></dd>
+          </div>
+          <div>
+            <dt>Sensor capture</dt>
+            <dd>16-bit DNG &amp; 10-bit HEVC</dd>
+          </div>
+          <div>
+            <dt>Motion telemetry</dt>
+            <dd>960 Hz .gcsv</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="hero__visual">
+        <figure class="shot-frame shot-frame--portrait">
+          <img src="assets/screens/v018-portrait-k1000.jpg" alt="Halide v0.1.8 portrait Pentax K1000 Classic Chrome camera interface with microprism focus reticle, live EV bar, telemetry strip, centered prime lens pill, 35mm film canister, brushed-chrome shutter, and stacked gallery frames" loading="eager" fetchpriority="high" referrerpolicy="no-referrer">
+          <figcaption class="shot-caption">v0.1.8 Portrait K1000 Deck &middot; AF-C &middot; Live EV &amp; NR</figcaption>
+        </figure>
+        <div class="shot-frame--stack">
+          <figure class="shot-frame shot-frame--wide">
+            <img src="assets/screens/v018-cinema-landscape.jpg" alt="Halide v0.1.8 landscape 10-bit CineStill 800T cinema viewfinder with 2.39:1 guides, phosphor IRE waveform, stereo VU meters, and right-hand leatherette grip" loading="eager" referrerpolicy="no-referrer">
+            <figcaption class="shot-caption">Landscape Cinema &middot; CineStill 800T &middot; IRE Waveform</figcaption>
           </figure>
-          <figure class="halide-hero-shot halide-hero-shot--secondary frame frame--photo">
-            <img class="frame__img" src="assets/screens/halide-landscape-cine.jpg" srcset="assets/screens/halide-landscape-cine-480.jpg 480w, assets/screens/halide-landscape-cine.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 cinema rangefinder recording CineStill 800T 2.39:1 footage with 48kHz stereo meters, live IRE waveform, A-B focus rack pull, and crimson stop shutter" width="960" height="443" loading="lazy">
+          <figure class="shot-frame shot-frame--fourthree">
+            <img src="assets/screens/v018-darkroom-zoom.jpg" alt="Halide v0.1.8 darkroom photo viewer zoomed to 2.5x magnification with reset indicator and RAW+JPG metadata" loading="lazy" referrerpolicy="no-referrer">
+            <figcaption class="shot-caption">Darkroom Light Table &middot; Pinch-to-Zoom (1&times;&ndash;6&times;)</figcaption>
           </figure>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="section ground-surface" id="modes" aria-labelledby="modes-h">
+  <!-- WORKFLOWS -->
+  <section class="section section--band" id="workflows" aria-labelledby="workflows-h">
     <div class="wrap">
-      <div class="grid grid--split-top">
-        <div class="span-6">
-          <div class="section-head">
-            <h2 id="modes-h">Halide shooting workflows</h2>
-            <p class="t-lead">Four single-handed control surfaces across portrait stills and landscape cinema.</p>
+      <div class="section-head">
+        <p class="kicker">Tactile Hardware Controls</p>
+        <h2 id="workflows-h">Four focused shooting surfaces</h2>
+        <p class="lead">Every control lands in natural thumb reach across portrait stills, inline emulsion loading, landscape cinema monitoring, and high-resolution photo inspection.</p>
+      </div>
+
+      <div class="workflows__grid">
+        <div>
+          <div class="workflow-tabs" role="tablist" aria-label="Halide camera workflows" data-workflow-tabs>
+            <button class="workflow-tab" type="button" role="tab" id="tab-k1000" aria-selected="true" aria-controls="wf-k1000 screen-k1000">Still &amp; K1000 Deck</button>
+            <button class="workflow-tab" type="button" role="tab" id="tab-drawer" aria-selected="false" aria-controls="wf-drawer screen-drawer">Film Drawer &amp; EV/NR</button>
+            <button class="workflow-tab" type="button" role="tab" id="tab-cine" aria-selected="false" aria-controls="wf-cine screen-cine">10-bit Cinema &amp; Scopes</button>
+            <button class="workflow-tab" type="button" role="tab" id="tab-darkroom" aria-selected="false" aria-controls="wf-darkroom screen-darkroom">Zoomable Darkroom</button>
           </div>
-          <div class="tabs" role="tablist" aria-label="Halide camera workflows">
-            <button class="tab" type="button" role="tab" id="tab-still" aria-selected="true" aria-controls="panel-still screen-still">Shoot RAW</button>
-            <button class="tab" type="button" role="tab" id="tab-cine" aria-selected="false" aria-controls="panel-cine screen-cine">Film log</button>
-            <button class="tab" type="button" role="tab" id="tab-optics" aria-selected="false" aria-controls="panel-optics screen-optics">Set optics</button>
-            <button class="tab" type="button" role="tab" id="tab-roll" aria-selected="false" aria-controls="panel-roll screen-roll">Save roll</button>
+
+          <div class="workflow-panel" id="wf-k1000" role="tabpanel" aria-labelledby="tab-k1000">
+            <p class="workflow-panel__meta">PORTRAIT DECK &middot; DEFAULT AF-C &middot; LIVE EV COMP</p>
+            <h3>Pentax K1000 classic chrome ergonomics</h3>
+            <p>Launches straight into Continuous Autofocus (AF-C) with a 50% translucent telemetry strip right above the shutter. Drag vertically anywhere on the viewfinder to shift exposure compensation live in both hardware AE and the film shader without Auto-Key snap-back.</p>
+            <ul class="workflow-points">
+              <li><span>Top icon bezel</span><span>Aspect &middot; Flash &middot; EV/WB/NR &middot; Prefs &middot; Settings</span></li>
+              <li><span>Centered lens &amp; mode pills</span><span>Real 35mm-eq optical stops &middot; PHOTO / VIDEO</span></li>
+              <li><span>Mechanical feedback</span><span>120ms mirror-slap &middot; 0.8s leader threading</span></li>
+              <li><span>Flash &amp; torch control</span><span>AUTO &middot; ON &middot; ALWAYS ON &middot; OFF</span></li>
+            </ul>
           </div>
-          <div class="halide-tab-panels">
-            <div class="halide-tab-panel" id="panel-still" role="tabpanel" aria-labelledby="tab-still" tabindex="0">
-              <span class="halide-tab-meta">STILL · DNG + JPEG · LIVE FILM PREVIEWS</span>
-              <p>Preview all 69 film stocks on sample plates, tap to focus or double-tap to lock AF, and save paired 16-bit DNG negatives.</p>
-              <a class="link" href="#pipeline">See shader pipeline</a>
-            </div>
-            <div class="halide-tab-panel" id="panel-cine" role="tabpanel" aria-labelledby="tab-cine" tabindex="0" hidden>
-              <span class="halide-tab-meta">CINE · 10-BIT HEVC LOG &amp; CINEMADNG · 48KHZ</span>
-              <p>Record Main10 log or CinemaDNG sequences with stereo LPCM meters, SMPTE timecode, and A-B focus/exposure/zoom pulls.</p>
-              <a class="link" href="#specs">Inspect module map</a>
-            </div>
-            <div class="halide-tab-panel" id="panel-optics" role="tabpanel" aria-labelledby="tab-optics" tabindex="0" hidden>
-              <span class="halide-tab-meta">SCOPES · IRE WFM · FALSE COLOR · PEAKING</span>
-              <p>Switch physical lenses along one zoom rail, load custom .cube LUTs, dial halation/grain, and frame with 2.39:1 / 65:24 guides.</p>
-              <a class="link" href="#optics">Inspect optical controls</a>
-            </div>
-            <div class="halide-tab-panel" id="panel-roll" role="tabpanel" aria-labelledby="tab-roll" tabindex="0" hidden>
-              <span class="halide-tab-meta">DARKROOM · 12/24/36 EXP · GCSV · LAN REMOTE</span>
-              <p>Shoot blind analog rolls with quartz date stamps, capture 960 Hz Gyroflow logs, and trigger capture via gimbal or Wi-Fi.</p>
-              <a class="link" href="#faq">Read roll workflow</a>
-            </div>
+
+          <div class="workflow-panel" id="wf-drawer" role="tabpanel" aria-labelledby="tab-drawer" hidden>
+            <p class="workflow-panel__meta">69 STOCKS &middot; KODAK AEROCHROME III &middot; EDGE-PRESERVING NR</p>
+            <h3>Inline 35mm film drawer &amp; instant EV / WB / NR strip</h3>
+            <p>Tap the sculpted 35mm canister to open a 5-across inline film drawer filtered by Saved, Color, Cine, Slide, or B&amp;W. Drop down the top exposure strip to switch AUTO EXP / MANUAL, slide EV (&minus;2.0 to +2.0), balance cold-to-warm Kelvin, or toggle edge-preserving Noise Reduction.</p>
+            <ul class="workflow-points">
+              <li><span>Kodak Aerochrome III 1443</span><span>Custom 33&sup3; E-6 infrared LUT (LOOK68)</span></li>
+              <li><span>Noise Reduction levels</span><span>OFF &middot; LOW &middot; MED &middot; HIGH</span></li>
+              <li><span>White balance bias</span><span>2800K Cold to 8000K Warm scrub rail</span></li>
+              <li><span>Capture output</span><span>Developed JPEG + optional 16-bit .DNG</span></li>
+            </ul>
+          </div>
+
+          <div class="workflow-panel" id="wf-cine" role="tabpanel" aria-labelledby="tab-cine" hidden>
+            <p class="workflow-panel__meta">CINE MODE &middot; MAIN10 HEVC &amp; CINEMADNG &middot; 48KHZ</p>
+            <h3>Landscape cinema viewfinder with live IRE scopes</h3>
+            <p>Rotate to landscape for a full-width anamorphic viewfinder paired with a symmetrical pebble-leatherette right-hand thumb grip. Monitor exposure with a real-time 240&times;128 IRE waveform, False Color, Zebras, Focus Peaking, stereo L/R VU meters, and A-B focus pulls.</p>
+            <ul class="workflow-points">
+              <li><span>Video pipelines</span><span>Baked Film Stock or Pro Log (CineFlat / ACEScct)</span></li>
+              <li><span>Highlight protection</span><span>Hardware clip-ceiling detector + 2-layer recovery</span></li>
+              <li><span>Stabilization &amp; telemetry</span><span>960 Hz Gyroflow .gcsv v1.3 sidecars</span></li>
+              <li><span>Remote &amp; gimbal triggers</span><span>DJI Bluetooth HID &middot; Ktor LAN WebSocket</span></li>
+            </ul>
+          </div>
+
+          <div class="workflow-panel" id="wf-darkroom" role="tabpanel" aria-labelledby="tab-darkroom" hidden>
+            <p class="workflow-panel__meta">DARKROOM LIGHT TABLE &middot; PINCH ZOOM &middot; ANALOG ROLLS</p>
+            <h3>Inspect grain and focus at up to 6&times; magnification</h3>
+            <p>Tap the 3D stacked gallery button to inspect captures on the darkroom light table. Pinch to zoom smoothly from 1&times; to 6&times; with bounded panning, double-tap to jump between 1&times; and 2.5&times;, or tap the magnification readout to snap back to full frame.</p>
+            <ul class="workflow-points">
+              <li><span>Interactive zoom</span><span>Pinch 1&times;&ndash;6&times; &middot; Double-tap 2.5&times; &middot; Tap reset</span></li>
+              <li><span>High-res inspection</span><span>Up to 3072px decode for crisp grain check</span></li>
+              <li><span>Analog Roll Mode</span><span>Optional 12 / 24 / 36 exp blind-develop rolls</span></li>
+              <li><span>Direct export</span><span>Share JPEG or inspect paired 16-bit DNG</span></li>
+            </ul>
           </div>
         </div>
-        <div class="span-6 start-7">
-          <div class="halide-preview-frame">
-            <figure class="halide-preview-screen halide-preview-screen--portrait" id="screen-still">
-              <img src="assets/screens/halide-portrait-still.jpg" srcset="assets/screens/halide-portrait-still-480.jpg 480w, assets/screens/halide-portrait-still.jpg 665w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 portrait rangefinder chassis with top brass ISO ruler, live Quick Film Strip previews, 35mm canister, focal track window, and 32-notch knurled brass shutter" width="665" height="1440" loading="lazy">
-            </figure>
-            <figure class="halide-preview-screen" id="screen-cine" hidden>
-              <img src="assets/screens/halide-cinema-rack.jpg" srcset="assets/screens/halide-cinema-rack-480.jpg 480w, assets/screens/halide-cinema-rack.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 cinema mode showing CineStill 800T log viewfinder, 48kHz stereo meters, phosphor IRE waveform, cubic-ease A-B focus pull rack, and right rangefinder grip" width="960" height="665" loading="lazy">
-            </figure>
-            <figure class="halide-preview-screen halide-preview-screen--portrait" id="screen-optics" hidden>
-              <img src="assets/screens/halide-optics-sheet.jpg" srcset="assets/screens/halide-optics-sheet-480.jpg 480w, assets/screens/halide-optics-sheet.jpg 648w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 smoked Optics, Exposure and Scopes sheet displaying physical B2, B0, B4, and B3 100mm sensors, framing guides, brass ruler sliders, and live scope toggles" width="648" height="1440" loading="lazy">
-            </figure>
-            <figure class="halide-preview-screen halide-preview-screen--portrait" id="screen-roll" hidden>
-              <img src="assets/screens/halide-contact-sheet.jpg" srcset="assets/screens/halide-contact-sheet-480.jpg 480w, assets/screens/halide-contact-sheet.jpg 648w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 Darkroom contact sheet showing Analog Roll 04 progress, DNG badges across developed Portra, Velvia, Tri-X, and CineStill captures, plus latent undeveloped frames" width="648" height="1440" loading="lazy">
-            </figure>
-          </div>
+
+        <div class="workflow-stage">
+          <figure class="workflow-screen" id="screen-k1000">
+            <img src="assets/screens/v018-portrait-k1000.jpg" alt="Halide v0.1.8 portrait K1000 camera deck with centered lens and mode pills, microprism reticle, and AF-C telemetry" loading="lazy" referrerpolicy="no-referrer">
+          </figure>
+          <figure class="workflow-screen" id="screen-drawer" hidden>
+            <img src="assets/screens/v018-film-drawer.jpg" alt="Halide v0.1.8 expanded EV, white balance, and noise reduction strip with Kodak Aerochrome III infrared preview and inline 35mm film drawer" loading="lazy" referrerpolicy="no-referrer">
+          </figure>
+          <figure class="workflow-screen workflow-screen--fill" id="screen-cine" hidden>
+            <img src="assets/screens/v018-cinema-landscape.jpg" alt="Halide v0.1.8 landscape cinema recording mode in CineStill 800T with live IRE waveform and stereo VU meters" loading="lazy" referrerpolicy="no-referrer">
+          </figure>
+          <figure class="workflow-screen workflow-screen--fill" id="screen-darkroom" hidden>
+            <img src="assets/screens/v018-darkroom-zoom.jpg" alt="Halide v0.1.8 darkroom photo viewer zoomed to 2.5x magnification with reset pill" loading="lazy" referrerpolicy="no-referrer">
+          </figure>
         </div>
       </div>
     </div>
   </section>
 
+  <!-- 69 FILM STOCKS CATALOGUE -->
   <section class="section" id="films" aria-labelledby="films-h">
     <div class="wrap" id="halide-film-catalogue">
       <div class="section-head">
+        <p class="kicker">33&times;33&times;33 Cineon 3D LUT Library</p>
         <h2 id="films-h">69 bundled film stocks</h2>
-        <p class="t-lead">Every 33-cube Cineon LUT shipped in Halide, graded on the same daylight reference frame. Filter by emulsion family, search by brand or ISO, or open any stock for a live before-and-after comparison.</p>
+        <p class="lead">Every film stock shipped inside Halide, graded on the same daylight reference frame—including Kodak Aerochrome III 1443 color infrared. Filter by emulsion family, search by brand or ISO, or open any stock for a live before-and-after wipe.</p>
       </div>
+
       <div class="halide-film-toolbar">
         <div class="halide-film-filters" role="tablist" aria-label="Filter film stocks by emulsion group" data-film-filters></div>
         <div class="halide-film-controls">
           <label class="skip-link" for="halide-film-search-input">Search film stocks</label>
-          <input id="halide-film-search-input" class="halide-film-search" type="search" placeholder="Search brand, stock, ISO, process…" autocomplete="off" data-film-search>
+          <input id="halide-film-search-input" class="halide-film-search" type="search" placeholder="Search Kodak, Aerochrome, Ilford, 400…" autocomplete="off" data-film-search>
           <label class="skip-link" for="halide-film-sort-select">Sort film stocks</label>
           <select id="halide-film-sort-select" class="halide-film-sort" data-film-sort>
             <option value="catalog">Catalog order</option>
             <option value="iso-asc">ISO: low to high</option>
             <option value="iso-desc">ISO: high to low</option>
-            <option value="brand">Brand A–Z</option>
+            <option value="brand">Brand A&ndash;Z</option>
             <option value="grain">Grain density</option>
           </select>
         </div>
       </div>
+
       <p class="halide-film-status" aria-live="polite" data-film-count>Loading 69 bundled film stocks…</p>
       <div class="halide-film-grid" data-film-grid></div>
       <div class="halide-film-more" data-film-more-wrap hidden>
@@ -694,246 +1329,300 @@ html[data-buttons] .btn--secondary:hover {
     </div>
   </section>
 
-  <section class="section ground-surface halide-two-cards" id="pipeline" aria-labelledby="pipeline-h">
+  <!-- NATIVE PIPELINE & ARCHITECTURE -->
+  <section class="section section--band" id="pipeline" aria-labelledby="pipeline-h">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="pipeline-h">Camera2 RAW shader pipeline</h2>
-        <p class="t-lead">Native C++ GLES3 debayering and live IRE waveform scopes.</p>
+        <p class="kicker">Native C++ OpenGL ES 3.0 &amp; Camera2 RAW16</p>
+        <h2 id="pipeline-h">Real-time optical shader pipeline</h2>
+        <p class="lead">Raw Bayer frames stream straight from Camera2 into Halide's zero-copy C++ GLES3 renderer—preserving sensor headroom, eliminating blown-highlight purple casts, and applying edge-preserving denoise before film grading.</p>
       </div>
-      <div class="grid">
-        <article class="card card--row card--open span-6">
-          <h3>Debayer Camera2 RAW live</h3>
-          <p>GLES3 shaders unpack Bayer RAW before 33-cube Cineon LUTs, inspired by HNGSeries' M-film Magic Lantern project.</p>
-          <div class="panel">
-            <div class="dg" data-dg-ground="dots" data-diagram='{
-              "layout": "lanes",
-              "curve": "curve",
-              "motion": { "pulse": "none" },
-              "alt": "Camera2 RAW16 routes into GLES3 Core to emit 33-cube LUTs, IRE scopes, and HEVC clips into storage.",
-              "input": { "label": "RAW16", "icon": "ui:camera", "kind": "pill", "kindCompact": "pill" },
-              "core": { "label": "GLES3 Core", "icon": "ui:cpu" },
-              "lanes": [
-                { "label": "LUTs", "icon": "ui:layers", "kind": "pill", "kindCompact": "pill", "done": true },
-                { "label": "IRE", "icon": "ui:activity", "kind": "pill", "kindCompact": "pill" },
-                { "label": "HEVC", "icon": "ui:film", "kind": "pill", "kindCompact": "pill" }
-              ],
-              "output": { "label": "DNG / MP4", "icon": "ui:folder-check", "kind": "pill", "kindCompact": "pill", "done": true }
-            }'></div>
-          </div>
-        </article>
-        <article class="card card--row card--open span-6">
-          <h3>Check film exposure by IRE</h3>
-          <p>Real-time 240×128 waveform, False Color, Zebras, Peaking, and tap-to-focus with double-tap AF lock.</p>
-          <div class="panel halide-panel-shot">
-            <img class="frame__img" src="assets/screens/halide-wfm-scope.jpg" srcset="assets/screens/halide-wfm-scope-480.jpg 480w, assets/screens/halide-wfm-scope.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 top ISO ruler, brass split-circle AF lock reticle, EV rail, 48kHz stereo VU meter, and calibrated phosphor IRE waveform monitor" width="960" height="520" loading="lazy">
-          </div>
-        </article>
-      </div>
-    </div>
-  </section>
 
-  <section class="section halide-two-cards" id="optics" aria-labelledby="optics-h">
-    <div class="wrap">
-      <div class="section-head">
-        <h2 id="optics-h">Optical lenses and roll controls</h2>
-        <p class="t-lead">Multi-lens Camera2 lens switching paired with encrypted darkroom film rolls.</p>
-      </div>
-      <div class="grid">
-        <article class="card card--row card--open span-6">
-          <h3>Switch physical camera optics</h3>
-          <p>Multi-lens ultra-wide to tele rail, manual ISO/shutter angle, custom .cube LUTs, and A-B focus pulls.</p>
-          <div class="panel halide-panel-shot halide-panel-shot--optics">
-            <img class="frame__img" src="assets/screens/halide-optics-crop.jpg" srcset="assets/screens/halide-optics-crop-480.jpg 480w, assets/screens/halide-optics-crop.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 Optics, Exposure and Scopes sheet with physical B2, B0, B4, and B3 100mm lenses, aspect guides, brass tactile rulers, and live scope toggles" width="960" height="645" loading="lazy">
-          </div>
-        </article>
-        <article class="card card--row card--open span-6">
-          <h3>Drive cinema gimbal and LAN</h3>
-          <p>12/24/36-exp analog rolls, 960 Hz Gyroflow .gcsv telemetry, DJI Osmo triggers, and Ktor LAN remote.</p>
-          <div class="panel halide-panel-shot halide-panel-shot--sheet">
-            <img class="frame__img" src="assets/screens/halide-rolls-crop.jpg" srcset="assets/screens/halide-rolls-crop-480.jpg 480w, assets/screens/halide-rolls-crop.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 Darkroom light table showing Analog Roll 04 progress bar, develop controls, DNG badges, and latent frames" width="960" height="710" loading="lazy">
-          </div>
-        </article>
-      </div>
-    </div>
-  </section>
+      <div class="pipeline-diagram" role="img" aria-label="Camera2 RAW16 flows through dynamic clip-ceiling highlight reconstruction, joint luma/chroma bilateral noise reduction, 33-cube Cineon LUT and halation shaders, into 16-bit DNG, film JPEG, and 10-bit HEVC outputs.">
+        <svg viewBox="0 0 1080 156" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M1 1.5L8 5L1 8.5" stroke="#F5A623" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+          </defs>
+          <!-- Stage 1 -->
+          <rect x="4" y="28" width="180" height="100" rx="8" fill="#181B21" stroke="rgba(200,205,212,0.22)"/>
+          <text x="20" y="56" fill="#F5A623" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">01 SENSOR</text>
+          <text x="20" y="80" fill="#ECEEF1" font-family="Manrope, sans-serif" font-size="15" font-weight="700">Camera2 RAW16</text>
+          <text x="20" y="102" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">AsShotNeutral WB</text>
+          <text x="20" y="117" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">Live AE / Manual EV</text>
 
-  <section class="section ground-surface" id="specs" aria-labelledby="specs-h">
-    <div class="wrap">
-      <div class="grid grid--split-top">
-        <div class="span-6">
-          <div class="section-head">
-            <h2 id="specs-h">Six Halide Android modules</h2>
-            <p class="t-lead">Compose UI, Camera2 hardware bindings, NDK shaders, and LAN remotes split cleanly.</p>
-          </div>
-          <figure class="halide-side-visual">
-            <img src="assets/screens/halide-cinema-finder.jpg" srcset="assets/screens/halide-cinema-finder-480.jpg 480w, assets/screens/halide-cinema-finder.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide v0.1.4 cinema viewfinder showing 10-bit HEVC HLG readout, 2.39:1 scope guides, 48kHz stereo meters, phosphor IRE waveform, and crimson REC telemetry bezel" width="960" height="665" loading="lazy">
-          </figure>
-        </div>
-        <div class="span-6 start-7">
-          <ul class="rows halide-rows-compact">
-            <li><span class="rows__name">:app<small>Compose UI, 69 LUT previews &amp; rolls</small></span><span class="rows__value">Compose UI</span></li>
-            <li><span class="rows__name">:core-domain<small>Tap AF/Lock, Timecode &amp; optics</small></span><span class="rows__value">Domain API</span></li>
-            <li><span class="rows__name">:core-camera<small>RAW16 GLSL, DNG &amp; Main10 HEVC</small></span><span class="rows__value">API 33+ NDK</span></li>
-            <li><span class="rows__name">:core-motion<small>960 Hz .gcsv v1.3 gyro logger</small></span><span class="rows__value">IMU .gcsv</span></li>
-            <li><span class="rows__name">:core-gimbal<small>Bluetooth HID DJI triggers</small></span><span class="rows__value">HID Gimbal</span></li>
-            <li><span class="rows__name">:core-remote<small>Ktor LAN finder &amp; WebSocket</small></span><span class="rows__value">Ktor WS UI</span></li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
+          <line x1="184" y1="78" x2="218" y2="78" stroke="#F5A623" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <section class="section" id="source" aria-labelledby="source-h">
-    <div class="wrap">
-      <div class="grid grid--split-top">
-        <div class="span-6">
-          <div class="section-head">
-            <h2 id="source-h">Halide releases and builds</h2>
-            <p class="t-lead">Install the prebuilt Android 13+ APK from Releases or build directly from Gradle.</p>
-          </div>
-          <ul class="rows halide-rows-compact">
-            <li><span class="rows__name">Latest release APK<small>v0.1.4 arm64-v8a build &amp; release notes</small></span><a class="link" href="https://github.com/sunjoy88/halide/releases/latest">Open release</a></li>
-            <li><span class="rows__name">Changelog<small>Full v0.1.4 · v0.1.3 · v0.1.2 · v0.1.1 release history</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">CHANGELOG.md</a></li>
-            <li><span class="rows__name">M-film Magic Lantern<small>Inspired by HNGSeries/mfilm-canon-film-simulation</small></span><a class="link" href="https://github.com/HNGSeries/mfilm-canon-film-simulation">Origin project</a></li>
-            <li><span class="rows__name">LUT modding &amp; guides<small>Author 33-cube .cube film stocks</small></span><a class="link" href="https://github.com/sunjoy88/halide/tree/main/docs">Read docs</a></li>
-            <li><span class="rows__name">Post workflow<small>DNG negatives &amp; Gyroflow sync</small></span><a class="link" href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Read guide</a></li>
-          </ul>
-        </div>
-        <div class="span-6 start-7 halide-code-stack">
-          <div class="halide-code-card" data-fx="gradient-mesh" data-fx-seed="14">
-            <div class="halide-code-stage">
-              <pre class="halide-code-pre"><code>git clone https://github.com/sunjoy88/halide.git
-./gradlew testDebugUnitTest assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
-            </div>
-          </div>
-          <div class="btn-row">
-            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
-            <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">View on GitHub</a>
-          </div>
-        </div>
+          <!-- Stage 2 -->
+          <rect x="224" y="28" width="204" height="100" rx="8" fill="#181B21" stroke="rgba(200,205,212,0.22)"/>
+          <text x="240" y="56" fill="#F5A623" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">02 DEBAYER + RECOVERY</text>
+          <text x="240" y="80" fill="#ECEEF1" font-family="Manrope, sans-serif" font-size="15" font-weight="700">Highlight Guard</text>
+          <text x="240" y="102" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">Hardware Clip Ceiling</text>
+          <text x="240" y="117" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">2-Layer Magenta Fix</text>
+
+          <line x1="428" y1="78" x2="462" y2="78" stroke="#F5A623" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+          <!-- Stage 3 -->
+          <rect x="468" y="28" width="194" height="100" rx="8" fill="#181B21" stroke="rgba(245,166,35,0.48)"/>
+          <text x="484" y="56" fill="#F5A623" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">03 BILATERAL NR</text>
+          <text x="484" y="80" fill="#ECEEF1" font-family="Manrope, sans-serif" font-size="15" font-weight="700">Noise Reduction</text>
+          <text x="484" y="102" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">Joint Luma / Chroma</text>
+          <text x="484" y="117" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">OFF · LOW · MED · HIGH</text>
+
+          <line x1="662" y1="78" x2="696" y2="78" stroke="#F5A623" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+          <!-- Stage 4 -->
+          <rect x="702" y="28" width="184" height="100" rx="8" fill="#181B21" stroke="rgba(200,205,212,0.22)"/>
+          <text x="718" y="56" fill="#F5A623" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">04 FILM ENGINE</text>
+          <text x="718" y="80" fill="#ECEEF1" font-family="Manrope, sans-serif" font-size="15" font-weight="700">33&sup3; Cineon LUT</text>
+          <text x="718" y="102" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">Auto-Key + Live EV</text>
+          <text x="718" y="117" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">Halation &amp; Grain</text>
+
+          <line x1="886" y1="78" x2="920" y2="78" stroke="#F5A623" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+          <!-- Stage 5 -->
+          <rect x="926" y="28" width="150" height="100" rx="8" fill="#181B21" stroke="rgba(200,205,212,0.22)"/>
+          <text x="942" y="56" fill="#F5A623" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600">05 OUTPUT</text>
+          <text x="942" y="80" fill="#ECEEF1" font-family="Manrope, sans-serif" font-size="15" font-weight="700">DNG / MP4</text>
+          <text x="942" y="102" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">16-bit DNG + JPEG</text>
+          <text x="942" y="117" fill="#98A0AB" font-family="JetBrains Mono, monospace" font-size="11">10-bit HEVC + GCSV</text>
+        </svg>
       </div>
-      <div class="halide-release-notes" aria-labelledby="release-notes-h">
-        <h3 id="release-notes-h">Release notes</h3>
-        <ul class="rows">
+
+      <div class="bento-grid">
+        <article class="bento-card bento-card--wide">
+          <span class="bento-card__num">01</span>
+          <h3>Synchronized Hardware AE &amp; Film EV Compensation</h3>
+          <p>Dragging vertically on the viewfinder or scrubbing the top bezel EV slider updates both Camera2 hardware <code>CONTROL_AE_EXPOSURE_COMPENSATION</code> and the GPU film shader's live <code>evOffset</code> simultaneously. Auto-Key normalizes base scene reflectance without fighting user push/pull, and disengages automatically in Manual Exposure mode.</p>
+        </article>
+        <article class="bento-card bento-card--narrow">
+          <span class="bento-card__num">02</span>
+          <h3>Edge-Preserving Noise Reduction</h3>
+          <p>A joint luma/chroma 8-neighbor bilateral filter runs in linear RGB inside the native OpenGL ES composite shader—paired with Camera2 <code>NOISE_REDUCTION_MODE</code>—clearing high-ISO shadow color speckle while keeping fine optical edges sharp across preview, stills, and video.</p>
+        </article>
+        <article class="bento-card bento-card--narrow">
+          <span class="bento-card__num">03</span>
+          <h3>2-Layer Highlight Reconstruction</h3>
+          <p>Automatic per-channel hardware clip-ceiling detection prevents CMOS green-first saturation from turning blown skies or lamps purple. Quadratic unclipped-channel weighting and a post-matrix safety net preserve clean neutral highlight roll-off.</p>
+        </article>
+        <article class="bento-card bento-card--wide">
+          <span class="bento-card__num">04</span>
+          <h3>Modular Six-Library Android Architecture</h3>
+          <p>Clean separation between Jetpack Compose UI, Camera2/NDK native rendering, high-rate IMU gyro logging, Bluetooth HID gimbal control, and a local Ktor LAN remote viewfinder—inspired by HNGSeries' <em>mfilm-canon-film-simulation</em> Magic Lantern project.</p>
+        </article>
+      </div>
+
+      <div class="modules-grid">
+        <figure class="shot-frame shot-frame--wide">
+          <img src="assets/screens/v018-editorial-banner.jpg" alt="35mm film color rendition of an alpine coastline at golden hour demonstrating clean highlight roll-off and shadow depth" loading="lazy" referrerpolicy="no-referrer">
+          <figcaption class="shot-caption">Clean neutral highlights &amp; natural Cineon roll-off</figcaption>
+        </figure>
+        <ul class="spec-list" aria-label="Halide Gradle modules">
           <li>
-            <span class="rows__name">v0.1.4 — Titanium Shutter Identity, Barlow Condensed UI &amp; Iris Splash<small>Current release</small></span>
-            <span class="rows__value">Latest</span>
-            <p>Introduces the machined titanium 7-blade shutter launcher icon and HALIDE lockup, unified Barlow Condensed uppercase rangefinder typography (with tabular metrics), and an expanding mechanical iris splash opening directly into the live viewfinder.</p>
+            <span class="spec-list__name">:app<small>Pentax K1000 Compose UI, 69 LUT drawer, zoomable Light Table</small></span>
+            <span class="spec-list__val">Compose UI</span>
           </li>
           <li>
-            <span class="rows__name">v0.1.3 — Brass &amp; Anodized Obsidian Rangefinder UI<small>Rangefinder overhaul</small></span>
-            <span class="rows__value">Release</span>
-            <p>Redesigned portrait two-tier chassis and landscape right grip with an interactive top Auto/ISO ruler, live Camera2 shutter/f-stop/ISO telemetry bezel, 35mm FILM canister with Quick Strip LUT previews, 32-notch knurled shutter button, real-device focal track window (15–100mm), split-circle AF Lock + vertical Sun EV drag, STILL-clean viewfinder with optional WFM, and smoked outside-tap auto-dismiss sheets.</p>
+            <span class="spec-list__name">:core-domain<small>CaptureSettings, NoiseReductionLevel, FilmStock, Timecode</small></span>
+            <span class="spec-list__val">Domain API</span>
           </li>
           <li>
-            <span class="rows__name">v0.1.2 — Error Reporting &amp; Translucent Drawers<small>Stability &amp; diagnostics</small></span>
-            <span class="rows__value">Release</span>
-            <p>Added sanitized in-app GitHub Issues bug and feedback reporting (<code>FeedbackSheet</code>), uncaught-crash recovery banner (<code>CrashRecorder</code>), Vivo-style vertical viewfinder EV drag, and outside-tap auto-dismissing translucent menus.</p>
+            <span class="spec-list__name">:core-camera<small>Camera2 RAW16, C++ GLES3 shaders, bilateral NR, DNG &amp; HEVC</small></span>
+            <span class="spec-list__val">API 33+ NDK</span>
           </li>
           <li>
-            <span class="rows__name">v0.1.1 — Tap AF Lock, Film Previews &amp; Stream Recovery<small>Optics &amp; reliability</small></span>
-            <span class="rows__value">Release</span>
-            <p>Added tap-to-focus metering, double-tap manual focus lock, live LUT sample previews across 68 film stocks, deterministic Camera2 lifecycle recovery fixing Error 3 on app switching, and HNGSeries M-film attribution.</p>
+            <span class="spec-list__name">:core-motion<small>960 Hz .gcsv v1.3 IMU gyro logger for Gyroflow stabilization</small></span>
+            <span class="spec-list__val">IMU .gcsv</span>
+          </li>
+          <li>
+            <span class="spec-list__name">:core-gimbal<small>Bluetooth HID shutter and record triggers for DJI Osmo gimbals</small></span>
+            <span class="spec-list__val">HID Gimbal</span>
+          </li>
+          <li>
+            <span class="spec-list__name">:core-remote<small>Embedded Ktor LAN viewfinder and WebSocket remote controller</small></span>
+            <span class="spec-list__val">Ktor WS</span>
           </li>
         </ul>
       </div>
     </div>
   </section>
 
-  <section class="section ground-surface" id="faq" aria-labelledby="faq-h">
+  <!-- RELEASES & BUILD -->
+  <section class="section" id="releases" aria-labelledby="releases-h">
     <div class="wrap">
-      <div class="grid grid--split-top">
-        <div class="span-6">
-          <div class="section-head">
-            <h2 id="faq-h">Questions about Halide</h2>
-            <p class="t-lead">Device compatibility, storage folders, custom LUTs, and Gyroflow logs.</p>
-          </div>
-          <figure class="halide-side-visual" style="aspect-ratio: 960 / 736;">
-            <img src="assets/screens/halide-icon-macro.jpg" srcset="assets/screens/halide-icon-macro-480.jpg 480w, assets/screens/halide-icon-macro.jpg 960w" sizes="(max-width: 639px) 360px, 628px" alt="Halide brushed titanium 7-blade shutter iris and tracked Barlow Condensed HALIDE lockup" width="960" height="736" loading="lazy">
-          </figure>
+      <div class="releases__grid">
+        <div>
+          <p class="kicker">Open Source &middot; Android API 33+</p>
+          <h2 id="releases-h">Releases and local builds</h2>
+          <p class="lead">Install the prebuilt <code>arm64-v8a</code> APK directly from GitHub Releases or compile locally with Gradle and Android NDK 27.</p>
+          <ul class="spec-list" style="margin-top: 24px;">
+            <li>
+              <span class="spec-list__name">Latest APK release<small>v0.1.8 prebuilt Android 13+ package</small></span>
+              <a class="spec-list__val" href="https://github.com/sunjoy88/halide/releases/latest">GitHub Releases &rarr;</a>
+            </li>
+            <li>
+              <span class="spec-list__name">Full release history<small>v0.1.8 through v0.1.1 engineering notes</small></span>
+              <a class="spec-list__val" href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">CHANGELOG.md &rarr;</a>
+            </li>
+            <li>
+              <span class="spec-list__name">M-film origin attribution<small>HNGSeries/mfilm-canon-film-simulation</small></span>
+              <a class="spec-list__val" href="https://github.com/HNGSeries/mfilm-canon-film-simulation">Origin repo &rarr;</a>
+            </li>
+            <li>
+              <span class="spec-list__name">Post-production &amp; LUT guides<small>DNG workflows, Gyroflow sync, custom .cube stocks</small></span>
+              <a class="spec-list__val" href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Read guide &rarr;</a>
+            </li>
+          </ul>
         </div>
-        <div class="span-6 start-7">
-          <div class="faq halide-faq-compact">
-            <div class="faq__item">
-              <h3>Which Android phones run Halide?</h3>
-              <p>Android 13+ handsets with Camera2 RAW support work across wide and tele lenses, with tap-to-focus and double-tap AF lock.</p>
+
+        <div>
+          <div class="code-box">
+            <div class="code-box__bar">
+              <span>Build &amp; install from source</span>
+              <button type="button" class="copy-btn" data-copy-build>Copy</button>
             </div>
-            <div class="faq__item">
-              <h3>Where did Halide's film engine originate?</h3>
-              <p>Halide was inspired by the M-film Magic Lantern project by HNGSeries (mfilm-canon-film-simulation).</p>
-            </div>
-            <div class="faq__item">
-              <h3>Where are DNG and film photos saved?</h3>
-              <p>16-bit DNG negatives save to DCIM/Halide-RAW and developed film JPEGs save to Pictures/Halide.</p>
-            </div>
-            <div class="faq__item">
-              <h3>Can filmmakers add custom film LUTs?</h3>
-              <p>Yes. Import any 33-cube .cube LUT via picker or add Cineon LUTs using the catalog JSON schema.</p>
-            </div>
+            <pre><code id="build-snippet">git clone https://github.com/sunjoy88/halide.git
+cd halide
+./gradlew testDebugUnitTest assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
+          </div>
+          <div class="hero__cta" style="margin-top: 18px;">
+            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download v0.1.8 APK</a>
+            <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">Browse repository</a>
           </div>
         </div>
+      </div>
+
+      <ul class="changelog" aria-label="Recent Halide releases">
+        <li>
+          <div class="changelog__head">
+            <span class="changelog__title">Live EV Compensation Fix, Centered Controls, Photo Zoom &amp; Noise Reduction</span>
+            <span class="changelog__ver">v0.1.8 &middot; Latest</span>
+          </div>
+          <p>Fixed real-time film-shader EV synchronization and Auto-Key tracking so exposure compensation works smoothly across viewfinder drag and top-bezel sliders; centered the Prime Lens and PHOTO/VIDEO pills; added pinch-to-zoom (1&times;&ndash;6&times;) and double-tap zoom in the photo viewer; and introduced 4-level edge-preserving bilateral Noise Reduction (OFF / LOW / MED / HIGH).</p>
+        </li>
+        <li>
+          <div class="changelog__head">
+            <span class="changelog__title">Pentax K1000 Classic Chrome UI &amp; Default Continuous AF (AF-C)</span>
+            <span class="changelog__ver">v0.1.7</span>
+          </div>
+          <p>Introduced the brushed gunmetal-chrome top icon bezel (Aspect, Flash/Torch, EV/WB), default Continuous Autofocus (AF-C) in the translucent bottom telemetry strip, microprism dot-grid reticle, 120ms mirror-slap blackout, pebble-grain black leatherette deck with 2dp satin chrome trim, inline 5-across 35mm film drawer, and 3D stacked last-3-frames gallery button.</p>
+        </li>
+        <li>
+          <div class="changelog__head">
+            <span class="changelog__title">Deep Overexposed Highlight Purple-Tint Fix</span>
+            <span class="changelog__ver">v0.1.6</span>
+          </div>
+          <p>Added an automatic per-channel hardware RAW clip-ceiling detector, 2-layer highlight reconstruction with post-matrix magenta suppression, authoritative <code>SENSOR_NEUTRAL_COLOR_POINT</code> white balance priority, and CFA-safe spatial denoising.</p>
+        </li>
+        <li>
+          <div class="changelog__head">
+            <span class="changelog__title">Kodak Aerochrome III 1443 Infrared LUT &amp; Highlight Reconstruction</span>
+            <span class="changelog__ver">v0.1.5</span>
+          </div>
+          <p>Added the 69th bundled film stock—Kodak Aerochrome III 1443 E-6 color infrared (<code>LOOK68.LUT</code>)—alongside per-frame dynamic sensor black/white level tracking in the native GLES3 debayer shaders.</p>
+        </li>
+        <li>
+          <div class="changelog__head">
+            <span class="changelog__title">Titanium Shutter Identity, Barlow Condensed UI &amp; Expanding Iris Splash</span>
+            <span class="changelog__ver">v0.1.4</span>
+          </div>
+          <p>Added the brushed-titanium 7-blade shutter launcher icon, unified Barlow Condensed optical typography, and the mechanical expanding iris launch transition.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section section--band" id="faq" aria-labelledby="faq-h">
+    <div class="wrap faq-grid">
+      <div>
+        <p class="kicker">Compatibility &amp; Storage</p>
+        <h2 id="faq-h">Frequently asked questions</h2>
+        <p class="lead">Device requirements, output folders, noise reduction behavior, and custom film LUT support.</p>
+      </div>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>Which Android devices support Halide?</h3>
+          <p>Any Android 13 (API 33) or newer handset exposing Camera2 <code>RAW_SENSOR</code> capability works across wide, ultra-wide, and telephoto physical lenses with continuous AF, tap-to-focus, double-tap AF lock, and live EV compensation.</p>
+        </article>
+        <article class="faq-item">
+          <h3>How does Noise Reduction work without softening film grain?</h3>
+          <p>Halide's edge-preserving joint luma/chroma bilateral denoiser runs in linear sensor RGB <em>before</em> the Cineon film curve and organic silver-halide grain pass—removing digital high-ISO color blotches while preserving crisp detail and authentic film texture.</p>
+        </article>
+        <article class="faq-item">
+          <h3>Where are DNG negatives, film JPEGs, and videos saved?</h3>
+          <p>Developed film JPEGs save to <code>Pictures/Halide</code>, paired 16-bit DNG negatives save to <code>DCIM/Halide-RAW</code>, and 10-bit HEVC clips with 960 Hz <code>.gcsv</code> Gyroflow sidecars save to <code>Movies/Halide</code>.</p>
+        </article>
+        <article class="faq-item">
+          <h3>Can I import my own .cube LUTs?</h3>
+          <p>Yes. Open Camera Settings to import any standard 33&times;33&times;33 <code>.cube</code> LUT for live Pro Log preview grading, or author custom Cineon stocks using the bundled <code>catalog.json</code> schema.</p>
+        </article>
+        <article class="faq-item">
+          <h3>What inspired Halide's 35mm film simulation engine?</h3>
+          <p>Halide's Cineon 3D LUT color science, scanner auto-key metering, and non-self-blooming halation model were inspired by HNGSeries' open-source <em>mfilm-canon-film-simulation</em> Magic Lantern project.</p>
+        </article>
       </div>
     </div>
   </section>
 </main>
 
-<footer class="footer closing footer--dark ground-inverse" id="closing" aria-labelledby="close-h">
+<footer class="footer">
   <div class="wrap">
-    <div class="closing__cta close--word">
-      <div class="section-head--split">
-        <div>
-          <h2 id="close-h">Download Halide v0.1.4</h2>
-          <p class="t-lead">Six Gradle modules for Camera2 RAW16, GLES3 film simulation, and prebuilt APKs.</p>
-        </div>
-        <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    <div class="footer__cta">
+      <div>
+        <h2>Download Halide v0.1.8</h2>
+        <p class="lead">Six modular Gradle libraries for Camera2 RAW16, native OpenGL ES 3.0 film simulation, and 10-bit HEVC cinema.</p>
       </div>
-      <p class="close__word" aria-hidden="true">Halide</p>
+      <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
     </div>
-    <div class="closing__links">
-      <div class="grid">
-        <div class="span-4 stack-5">
-          <img class="halide-brand-mark" src="assets/halide-icon-64.png" alt="Halide icon" width="24" height="24" loading="lazy">
-          <p class="footer__lede">Open Android RAW and 35mm cinema studio.</p>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Workflows</h3>
-          <ul>
-            <li><a href="#modes">Still RAW</a></li>
-            <li><a href="#films">69 film stocks</a></li>
-            <li><a href="#modes">Cinema log</a></li>
-          </ul>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Pipeline</h3>
-          <ul>
-            <li><a href="#pipeline">GLES3 debayer</a></li>
-            <li><a href="#optics">Zoom optics</a></li>
-          </ul>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Modules</h3>
-          <ul>
-            <li><a href="#specs">Gradle tree</a></li>
-            <li><a href="#faq">Compatibility</a></li>
-          </ul>
-        </div>
-        <div class="span-2 footer__col">
-          <h3>Guides</h3>
-          <ul>
-            <li><a href="https://github.com/sunjoy88/halide/releases/latest">Latest release</a></li>
-            <li><a href="https://github.com/HNGSeries/mfilm-canon-film-simulation">M-film by HNGSeries</a></li>
-          </ul>
-        </div>
+
+    <div class="footer__cols">
+      <div>
+        <a class="brand" href="#top">
+          <img src="assets/halide-icon-64.png" alt="" width="24" height="24" referrerpolicy="no-referrer">
+          <span>Halide</span>
+        </a>
+        <p class="lead" style="font-size: 14px; margin-top: 10px;">Open Android RAW camera and 35mm cinema studio.</p>
       </div>
-      <div class="footer__legal">
-        <span>&copy; 2026 Halide Camera Project · Inspired by HNGSeries mfilm-canon-film-simulation</span>
-        <span>Android API 33+ · Camera2 RAW16 · OpenGL ES 3.0</span>
+      <div class="footer__col">
+        <h3>Sections</h3>
+        <ul>
+          <li><a href="#workflows">Workflows</a></li>
+          <li><a href="#films">69 Film Stocks</a></li>
+          <li><a href="#pipeline">Shader Pipeline</a></li>
+          <li><a href="#releases">Releases</a></li>
+        </ul>
       </div>
+      <div class="footer__col">
+        <h3>Documentation</h3>
+        <ul>
+          <li><a href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">Changelog</a></li>
+          <li><a href="https://github.com/sunjoy88/halide/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+          <li><a href="https://github.com/sunjoy88/halide/blob/main/docs/POST_PRODUCTION.md">Post Production</a></li>
+          <li><a href="https://github.com/sunjoy88/halide/blob/main/docs/MODDING.md">LUT Modding</a></li>
+        </ul>
+      </div>
+      <div class="footer__col">
+        <h3>Project</h3>
+        <ul>
+          <li><a href="https://github.com/sunjoy88/halide">GitHub Repository</a></li>
+          <li><a href="https://github.com/sunjoy88/halide/releases/latest">Latest Release</a></li>
+          <li><a href="https://github.com/sunjoy88/halide/issues">Report an Issue</a></li>
+          <li><a href="https://github.com/HNGSeries/mfilm-canon-film-simulation">M-film by HNGSeries</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer__legal">
+      <span>&copy; 2026 Halide Camera Project &middot; Inspired by HNGSeries mfilm-canon-film-simulation</span>
+      <span>Android API 33+ &middot; Camera2 RAW16 &middot; OpenGL ES 3.0</span>
     </div>
   </div>
 </footer>
 
+<!-- Interactive Film Stock Before/After Modal -->
 <dialog id="halide-film-dialog" class="halide-film-dialog" aria-labelledby="halide-film-dialog-title">
   <div class="halide-film-dialog__head" data-modal-head>
     <div class="halide-film-dialog__id">
@@ -952,8 +1641,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
   </div>
   <div class="halide-film-dialog__body">
     <div class="halide-compare" data-compare-stage>
-      <img class="halide-compare__img" src="assets/films/reference.jpg" alt="Original ungraded daylight reference frame" width="512" height="288">
-      <img class="halide-compare__img halide-compare__after" src="assets/films/previews/portra400.jpg" alt="Film stock preview" width="512" height="288" data-modal-after-img>
+      <img class="halide-compare__img" src="assets/films/reference.jpg" alt="Original ungraded daylight reference frame" width="512" height="288" referrerpolicy="no-referrer">
+      <img class="halide-compare__img halide-compare__after" src="assets/films/previews/portra400.jpg" alt="Film stock preview" width="512" height="288" data-modal-after-img referrerpolicy="no-referrer">
       <div class="halide-compare__line" aria-hidden="true">
         <span class="halide-compare__knob">&harr;</span>
       </div>
@@ -968,27 +1657,92 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
 
 <script>
 (() => {
-  const links = [...document.querySelectorAll('.nav__links .nav__link')];
-  const targets = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
-  if (!targets.length || !('IntersectionObserver' in window)) return;
-  const io = new IntersectionObserver(entries => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      links.forEach(a => {
-        const hit = a.getAttribute('href') === '#' + e.target.id;
-        a.classList.toggle('is-active', hit);
-        if (hit) a.setAttribute('aria-current', 'location');
-        else a.removeAttribute('aria-current');
+  // 1. Mobile navigation drawer
+  const toggleBtn = document.querySelector('[data-menu-toggle]');
+  const mobileNav = document.getElementById('mobile-nav');
+  if (toggleBtn && mobileNav) {
+    toggleBtn.addEventListener('click', () => {
+      const open = mobileNav.classList.toggle('is-open');
+      toggleBtn.setAttribute('aria-expanded', String(open));
+    });
+    mobileNav.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => {
+        mobileNav.classList.remove('is-open');
+        toggleBtn.setAttribute('aria-expanded', 'false');
       });
-    }
-  }, { rootMargin: '-35% 0px -55% 0px' });
-  targets.forEach(t => io.observe(t));
+    });
+  }
+
+  // 2. Interactive workflow tabs (click + Left/Right keyboard arrows)
+  const tabList = document.querySelector('[data-workflow-tabs]');
+  if (tabList) {
+    const tabs = [...tabList.querySelectorAll('[role="tab"]')];
+    const activateTab = (target) => {
+      tabs.forEach((tab) => {
+        const selected = tab === target;
+        tab.setAttribute('aria-selected', String(selected));
+        const ids = (tab.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean);
+        ids.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.hidden = !selected;
+        });
+      });
+    };
+    tabList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[role="tab"]');
+      if (btn) activateTab(btn);
+    });
+    tabList.addEventListener('keydown', (e) => {
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx === -1) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = tabs[(idx + 1) % tabs.length];
+        next.focus();
+        activateTab(next);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
+        prev.focus();
+        activateTab(prev);
+      }
+    });
+  }
+
+  // 3. Copy build snippet button
+  const copyBtn = document.querySelector('[data-copy-build]');
+  const snippet = document.getElementById('build-snippet');
+  if (copyBtn && snippet) {
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(snippet.textContent || '');
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
+      } catch {
+        copyBtn.textContent = 'Select manually';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
+      }
+    });
+  }
+
+  // 4. Active nav section highlight
+  const navLinks = [...document.querySelectorAll('.nav a')];
+  const sections = navLinks.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if (sections.length && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        navLinks.forEach((a) => {
+          const active = a.getAttribute('href') === '#' + entry.target.id;
+          if (active) a.setAttribute('aria-current', 'location');
+          else a.removeAttribute('aria-current');
+        });
+      }
+    }, { rootMargin: '-30% 0px -60% 0px' });
+    sections.forEach((s) => io.observe(s));
+  }
 })();
 </script>
-<script type="module" src="assets/system.js"></script>
-<script type="module" src="assets/motion/motion.js"></script>
-<script type="module" src="assets/layout/layout.js"></script>
-<script type="module" src="assets/diagrams/mount.js"></script>
 <script type="module" src="assets/films/catalogue.js"></script>
 </body>
 </html>
