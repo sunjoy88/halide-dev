@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CinemaCamera — Laptop Director</title>
+<style>
+  /* Same typefaces as the phone app, served from the camera's own assets:
+     Manrope for chrome/labels, JetBrains Mono strictly for telemetry. */
+  @font-face {
+    font-family: 'Manrope';
+    src: url('/fonts/manrope.ttf') format('truetype');
+    font-weight: 400 700; font-display: swap;
+  }
+  @font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/jetbrains-mono.ttf') format('truetype');
+    font-weight: 400 700; font-display: swap;
+  }
+  :root {
+    /* Viewfinder HUD language */
+    --bg: #0B0C0B;
+    --glass: rgba(255,255,255,0.05);
+    --glass-strong: rgba(255,255,255,0.08);
+    --border: rgba(255,255,255,0.10);
+    --border-strong: rgba(255,255,255,0.34);
+    --text: #F2F3F1;
+    --text-dim: #8A8D8A;
+    --text-faint: #5C5F5C;
+    --green: #3DDC97;   /* live / active ONLY */
+    --amber: #E8B339;   /* warning */
+    --red: #E5484D;     /* critical */
+    --sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background:
+      radial-gradient(1200px 600px at 20% -10%, rgba(61,220,151,0.04), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: var(--sans);
+    letter-spacing: 0.01em;
+    min-height: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 20px 16px; max-width: 760px; margin: 0 auto; }
+  h1 {
+    font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--text); font-weight: 700; margin: 0 0 22px;
+  }
+  .card {
+    background: var(--glass);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 14px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .card h2 {
+    font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--text-dim); margin: 0 0 14px; font-weight: 600;
+  }
+  label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 5px; }
+  input[type=text], input[type=number], input[type=password], select {
+    width: 100%;
+    background: var(--glass);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: var(--mono);
+    transition: border-color 0.15s ease;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--border-strong); }
+  input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--green); vertical-align: middle; }
+  .row { display: flex; gap: 10px; margin-bottom: 10px; }
+  .row > div { flex: 1; }
+  .field { margin-bottom: 12px; }
+  .field.inline { display: flex; align-items: center; justify-content: space-between; }
+  .field.inline label { margin: 0; }
+  button {
+    background: var(--glass);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 10px 16px;
+    font-size: 12px;
+    font-family: var(--sans);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  button:hover { border-color: var(--border-strong); }
+  /* "primary" = emphasis, shown with white/glass, NOT a colour (green stays live-only). */
+  button.primary { background: var(--glass-strong); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
+  button.danger { border-color: rgba(229,72,77,0.6); color: var(--red); background: transparent; }
+  button:active { transform: translateY(1px); }
+  .mono { font-family: var(--mono); }
+  .statusgrid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    font-family: var(--mono);
+  }
+  .statgrid-item .v { font-size: 17px; color: var(--text); font-family: var(--mono); }
+  .statgrid-item .k {
+    font-size: 10px; color: var(--text-dim); text-transform: uppercase;
+    letter-spacing: 0.10em; font-family: var(--sans); margin-top: 2px;
+  }
+  #recBtn {
+    width: 100%;
+    padding: 18px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    border-radius: 14px;
+    border: 2px solid var(--red);
+    background: transparent;
+    color: var(--red);
+    font-family: var(--sans);
+  }
+  #recBtn.recording { background: var(--red); color: #fff; border-color: var(--red); }
+  .listrow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 0; border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .listrow:last-child { border-bottom: none; }
+  .listrow .name { font-family: var(--mono); }
+  .listrow .actions button { padding: 6px 12px; font-size: 11px; margin-left: 6px; }
+  a { color: var(--green); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .hidden { display: none !important; }
+  .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; }
+  .toggles .field.inline { margin-bottom: 4px; }
+  #pairView { max-width: 380px; margin: 12vh auto; text-align: center; }
+  #pairView h1 { font-size: 15px; margin-bottom: 26px; line-height: 1.6; letter-spacing: 0.14em; }
+  #pairError { color: var(--red); font-size: 12px; margin-top: 10px; min-height: 16px; }
+</style>
+</head>
+<body>
+
+<div id="pairView">
+  <h1>CinemaCamera<br>Laptop Director</h1>
+  <div class="card">
+    <div class="field">
+      <label for="pinInput">6-DIGIT PIN (shown on the camera)</label>
+      <input type="password" inputmode="numeric" maxlength="6" id="pinInput" placeholder="000000">
+    </div>
+    <button class="primary" style="width:100%" onclick="doPair()">Pair</button>
+    <div id="pairError"></div>
+  </div>
+</div>
+
+<div id="controlView" class="hidden">
+  <h1>CinemaCamera — Director</h1>
+
+  <div class="card">
+    <h2>Status</h2>
+    <div class="statusgrid">
+      <div class="statgrid-item"><div class="v" id="s_phase">-</div><div class="k">Phase</div></div>
+      <div class="statgrid-item"><div class="v" id="s_fps">-</div><div class="k">FPS</div></div>
+      <div class="statgrid-item"><div class="v" id="s_dropped">-</div><div class="k">Dropped</div></div>
+      <div class="statgrid-item"><div class="v" id="s_encoded">-</div><div class="k">Encoded</div></div>
+      <div class="statgrid-item"><div class="v" id="s_battery">-</div><div class="k">Battery</div></div>
+      <div class="statgrid-item"><div class="v" id="s_thermal">-</div><div class="k">Thermal</div></div>
+      <div class="statgrid-item"><div class="v" id="s_storage">-</div><div class="k">Free GB</div></div>
+      <div class="statgrid-item"><div class="v" id="s_tc">-</div><div class="k">Timecode</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <button id="recBtn" onclick="toggleRecord()">● REC</button>
+  </div>
+
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="row">
+      <div class="field"><label>FPS</label><input type="number" id="st_fps"></div>
+      <div class="field"><label>Bitrate (Mbps)</label><input type="number" id="st_bitrate"></div>
+    </div>
+    <div class="field inline"><label>Auto Exposure</label><input type="checkbox" id="st_autoExposure" onchange="onAutoExposureChange()"></div>
+    <div class="row">
+      <div class="field"><label>ISO</label><input type="number" id="st_iso"></div>
+      <div class="field"><label>Shutter Angle</label><input type="number" id="st_shutterAngle"></div>
+    </div>
+    <div class="field">
+      <label>Log Profile</label>
+      <select id="st_logProfile">
+        <option value="CINE_FLAT">CINE_FLAT</option>
+        <option value="CINE_STD">CINE_STD</option>
+        <option value="REC709">REC709</option>
+        <option value="ACES_CCT">ACES_CCT</option>
+      </select>
+    </div>
+    <div class="field inline"><label>Encode Full Res</label><input type="checkbox" id="st_encodeFullRes"></div>
+    <div class="field inline"><label>ACES IDT</label><input type="checkbox" id="st_acesIdt"></div>
+    <h2 style="margin-top:16px">Processing</h2>
+    <div class="toggles">
+      <div class="field inline"><label>Noise Reduction</label><input type="checkbox" id="st_noiseReduction"></div>
+      <div class="field inline"><label>Edge Enhancement</label><input type="checkbox" id="st_edgeEnhancement"></div>
+      <div class="field inline"><label>Lens Shading</label><input type="checkbox" id="st_lensShading"></div>
+      <div class="field inline"><label>Hot Pixel</label><input type="checkbox" id="st_hotPixel"></div>
+      <div class="field inline"><label>Identity Tonemap</label><input type="checkbox" id="st_forceIdentityTonemap"></div>
+      <div class="field inline"><label>Video Stabilization</label><input type="checkbox" id="st_videoStabilization"></div>
+    </div>
+    <div style="margin-top:14px"><button class="primary" onclick="applySettings()">Apply</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Slate</h2>
+    <div class="row">
+      <div class="field"><label>Roll</label><input type="text" id="sl_roll"></div>
+      <div class="field"><label>Scene</label><input type="text" id="sl_scene"></div>
+      <div class="field"><label>Take</label><input type="number" id="sl_take"></div>
+    </div>
+    <button class="primary" onclick="saveSlate()">Save</button>
+  </div>
+
+  <div class="card">
+    <h2>Presets</h2>
+    <div id="presetList"></div>
+    <div class="row" style="margin-top:10px">
+      <div class="field"><input type="text" id="presetName" placeholder="New preset name"></div>
+    </div>
+    <button class="primary" onclick="savePresetCurrent()">Save Current As...</button>
+  </div>
+
+  <div class="card">
+    <h2>Sequences</h2>
+    <div class="field inline"><label>Transport</label><span class="mono" id="seq_transport">-</span></div>
+    <div class="field inline"><label>Position</label><span class="mono" id="seq_pos">-</span></div>
+    <div class="field inline"><label>Armed</label><input type="checkbox" id="seq_armed" onchange="onArmChange()"></div>
+    <div id="sequenceList"></div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="playSequence()">Play</button>
+      <button onclick="stopSequence()">Stop</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Clips</h2>
+    <div id="clipList"></div>
+  </div>
+</div>
+
+<script>
+var TOKEN_KEY = 'ccam_token';
+
+function getToken() { return localStorage.getItem(TOKEN_KEY); }
+function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
+function clearToken() { localStorage.removeItem(TOKEN_KEY); }
+
+function showPairView() {
+  document.getElementById('pairView').classList.remove('hidden');
+  document.getElementById('controlView').classList.add('hidden');
+}
+function showControlView() {
+  document.getElementById('pairView').classList.add('hidden');
+  document.getElementById('controlView').classList.remove('hidden');
+}
+
+function apiFetch(path, opts) {
+  opts = opts || {};
+  opts.headers = opts.headers || {};
+  var token = getToken();
+  if (token) opts.headers['Authorization'] = 'Bearer ' + token;
+  return fetch(path, opts).then(function(res) {
+    if (res.status === 401) {
+      clearToken();
+      showPairView();
+      throw new Error('unauthorized');
+    }
+    return res;
+  });
+}
+
+function doPair() {
+  var pin = document.getElementById('pinInput').value.trim();
+  document.getElementById('pairError').textContent = '';
+  fetch('/api/pair', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin: pin })
+  }).then(function(res) {
+    if (!res.ok) throw new Error('bad pin');
+    return res.json();
+  }).then(function(data) {
+    setToken(data.token);
+    showControlView();
+    startPolling();
+    loadAllPanels();
+  }).catch(function() {
+    document.getElementById('pairError').textContent = 'Invalid PIN. Try again.';
+  });
+}
+
+// --- Status polling ------------------------------------------------------
+
+var pollTimer = null;
+function startPolling() {
+  if (pollTimer) return;
+  pollStatus();
+  pollTimer = setInterval(pollStatus, 1000);
+}
+
+function pollStatus() {
+  apiFetch('/api/status').then(function(r) { return r.json(); }).then(function(s) {
+    document.getElementById('s_phase').textContent = s.phase || '-';
+    document.getElementById('s_fps').textContent = (s.fps !== undefined ? s.fps.toFixed(1) : '-');
+    document.getElementById('s_dropped').textContent = s.framesDropped !== undefined ? s.framesDropped : '-';
+    document.getElementById('s_encoded').textContent = s.framesEncoded !== undefined ? s.framesEncoded : '-';
+    document.getElementById('s_battery').textContent = s.battery !== undefined ? s.battery + '%' : '-';
+    document.getElementById('s_thermal').textContent = s.thermal || '-';
+    document.getElementById('s_storage').textContent = s.freeGb !== undefined ? s.freeGb.toFixed(1) : '-';
+    document.getElementById('s_tc').textContent = s.timecode || '-';
+
+    var recBtn = document.getElementById('recBtn');
+    if (s.recording) {
+      recBtn.classList.add('recording');
+      recBtn.textContent = '■ STOP';
+    } else {
+      recBtn.classList.remove('recording');
+      recBtn.textContent = '● REC';
+    }
+    window._lastRecording = !!s.recording;
+
+    document.getElementById('seq_transport').textContent = s.transport || '-';
+    document.getElementById('seq_pos').textContent = s.sequencePositionMs !== undefined ? (s.sequencePositionMs + ' ms') : '-';
+    document.getElementById('seq_armed').checked = !!s.armed;
+  }).catch(function() {});
+}
+
+function toggleRecord() {
+  apiFetch('/api/record', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on: !window._lastRecording })
+  }).then(function() { pollStatus(); }).catch(function() {});
+}
+
+// --- Settings --------------------------------------------------------------
+
+var currentSettings = {};
+
+function loadSettings() {
+  apiFetch('/api/settings').then(function(r) { return r.json(); }).then(function(s) {
+    currentSettings = s;
+    document.getElementById('st_fps').value = s.fps;
+    document.getElementById('st_bitrate').value = s.bitrateMbps;
+    document.getElementById('st_autoExposure').checked = !!s.autoExposure;
+    document.getElementById('st_iso').value = s.iso;
+    document.getElementById('st_iso').disabled = !!s.autoExposure;
+    document.getElementById('st_shutterAngle').value = s.shutterAngle;
+    document.getElementById('st_logProfile').value = s.logProfile;
+    document.getElementById('st_encodeFullRes').checked = !!s.encodeFullRes;
+    document.getElementById('st_acesIdt').checked = !!s.acesIdt;
+    document.getElementById('st_noiseReduction').checked = !!s.noiseReduction;
+    document.getElementById('st_edgeEnhancement').checked = !!s.edgeEnhancement;
+    document.getElementById('st_lensShading').checked = !!s.lensShading;
+    document.getElementById('st_hotPixel').checked = !!s.hotPixel;
+    document.getElementById('st_forceIdentityTonemap').checked = !!s.forceIdentityTonemap;
+    document.getElementById('st_videoStabilization').checked = !!s.videoStabilization;
+  }).catch(function() {});
+}
+
+function onAutoExposureChange() {
+  document.getElementById('st_iso').disabled = document.getElementById('st_autoExposure').checked;
+}
+
+function applySettings() {
+  var patch = {
+    fps: parseInt(document.getElementById('st_fps').value, 10),
+    bitrateMbps: parseInt(document.getElementById('st_bitrate').value, 10),
+    autoExposure: document.getElementById('st_autoExposure').checked,
+    iso: parseInt(document.getElementById('st_iso').value, 10),
+    shutterAngle: parseFloat(document.getElementById('st_shutterAngle').value),
+    logProfile: document.getElementById('st_logProfile').value,
+    encodeFullRes: document.getElementById('st_encodeFullRes').checked,
+    acesIdt: document.getElementById('st_acesIdt').checked,
+    noiseReduction: document.getElementById('st_noiseReduction').checked,
+    edgeEnhancement: document.getElementById('st_edgeEnhancement').checked,
+    lensShading: document.getElementById('st_lensShading').checked,
+    hotPixel: document.getElementById('st_hotPixel').checked,
+    forceIdentityTonemap: document.getElementById('st_forceIdentityTonemap').checked,
+    videoStabilization: document.getElementById('st_videoStabilization').checked
+  };
+  apiFetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch)
+  }).then(function(r) { return r.json(); }).then(function(s) { currentSettings = s; }).catch(function() {});
+}
+
+// --- Slate -------------------------------------------------------------
+
+function loadSlate() {
+  apiFetch('/api/slate').then(function(r) { return r.json(); }).then(function(s) {
+    document.getElementById('sl_roll').value = s.roll;
+    document.getElementById('sl_scene').value = s.scene;
+    document.getElementById('sl_take').value = s.take;
+  }).catch(function() {});
+}
+
+function saveSlate() {
+  var patch = {
+    roll: document.getElementById('sl_roll').value,
+    scene: document.getElementById('sl_scene').value,
+    take: parseInt(document.getElementById('sl_take').value, 10)
+  };
+  apiFetch('/api/slate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch)
+  }).catch(function() {});
+}
+
+// --- Presets -------------------------------------------------------------
+
+function loadPresets() {
+  apiFetch('/api/presets').then(function(r) { return r.json(); }).then(function(data) {
+    var list = document.getElementById('presetList');
+    list.innerHTML = '';
+    (data.presets || []).forEach(function(p) {
+      var row = document.createElement('div');
+      row.className = 'listrow';
+      row.innerHTML = '<span class="name">' + escapeHtml(p.name) + '</span>' +
+        '<span class="actions">' +
+        '<button onclick="applyPreset(\'' + escapeAttr(p.name) + '\')">Apply</button>' +
+        '<button class="danger" onclick="deletePreset(\'' + escapeAttr(p.name) + '\')">Delete</button>' +
+        '</span>';
+      list.appendChild(row);
+    });
+  }).catch(function() {});
+}
+
+function applyPreset(name) {
+  apiFetch('/api/presets/apply', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name })
+  }).then(function() { loadSettings(); loadPresets(); }).catch(function() {});
+}
+
+function deletePreset(name) {
+  apiFetch('/api/presets/delete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name })
+  }).then(function() { loadPresets(); }).catch(function() {});
+}
+
+function savePresetCurrent() {
+  var name = document.getElementById('presetName').value.trim();
+  if (!name) return;
+  apiFetch('/api/presets/save', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name })
+  }).then(function() {
+    document.getElementById('presetName').value = '';
+    loadPresets();
+  }).catch(function() {});
+}
+
+// --- Sequences -----------------------------------------------------------
+
+function loadSequences() {
+  apiFetch('/api/sequences').then(function(r) { return r.json(); }).then(function(data) {
+    var list = document.getElementById('sequenceList');
+    list.innerHTML = '';
+    (data.sequences || []).forEach(function(s) {
+      var row = document.createElement('div');
+      row.className = 'listrow';
+      row.innerHTML = '<span class="name">' + escapeHtml(s.name) + '</span>' +
+        '<span class="actions"><button onclick="loadSequence(\'' + escapeAttr(s.name) + '\')">Load</button></span>';
+      list.appendChild(row);
+    });
+  }).catch(function() {});
+}
+
+function loadSequence(name) {
+  apiFetch('/api/sequences/load', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name })
+  }).catch(function() {});
+}
+
+function playSequence() {
+  apiFetch('/api/sequences/play', { method: 'POST' }).catch(function() {});
+}
+function stopSequence() {
+  apiFetch('/api/sequences/stop', { method: 'POST' }).catch(function() {});
+}
+function onArmChange() {
+  var armed = document.getElementById('seq_armed').checked;
+  apiFetch('/api/sequences/arm', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ armed: armed })
+  }).catch(function() {});
+}
+
+// --- Clips -----------------------------------------------------------------
+
+function loadClips() {
+  apiFetch('/api/clips').then(function(r) { return r.json(); }).then(function(data) {
+    var list = document.getElementById('clipList');
+    list.innerHTML = '';
+    (data.clips || []).forEach(function(c) {
+      var mb = (c.sizeBytes / (1024 * 1024)).toFixed(1);
+      var token = getToken();
+      var href = '/api/clips/download?name=' + encodeURIComponent(c.name) + '&t=' + encodeURIComponent(token);
+      var row = document.createElement('div');
+      row.className = 'listrow';
+      row.innerHTML = '<span class="name">' + escapeHtml(c.name) + ' <span style="color:var(--text-dim)">(' + mb + ' MB)</span></span>' +
+        '<span class="actions"><a href="' + href + '">Download</a></span>';
+      list.appendChild(row);
+    });
+  }).catch(function() {});
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function(c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function escapeAttr(s) { return String(s).replace(/'/g, "\\'"); }
+
+function loadAllPanels() {
+  loadSettings();
+  loadSlate();
+  loadPresets();
+  loadSequences();
+  loadClips();
+}
+
+// --- Boot --------------------------------------------------------------
+
+(function boot() {
+  var token = getToken();
+  if (!token) { showPairView(); return; }
+  apiFetch('/api/status').then(function(r) { return r.json(); }).then(function() {
+    showControlView();
+    startPolling();
+    loadAllPanels();
+  }).catch(function() {
+    showPairView();
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a camera, LUT, encoder, or UI error in Halide
+title: "[Bug]: "
+labels: ["bug", "from-app"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the error, black viewfinder, recording failure, or UI issue.
+      placeholder: What occurred and what you expected...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open STILL / CINE mode...
+        2. Switch app or tap...
+    validations:
+      required: false
+  - type: textarea
+    id: device_diagnostics
+    attributes:
+      label: Device & Camera2 diagnostics
+      description: Redacted telemetry attached by Halide (no location, files, or serials).
+      render: markdown
+    validations:
+      required: false

@@ -1,0 +1,30 @@
+name: Feedback & Feature Request
+description: Request film stocks, lens support, or share Halide UX feedback
+title: "[Feedback]: "
+labels: ["feedback", "from-app"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Film Stock Request
+        - Lens / Hardware Support
+        - UX / Controls
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Feedback or idea
+      placeholder: Share what worked well or what could improve...
+    validations:
+      required: true
+  - type: textarea
+    id: device_diagnostics
+    attributes:
+      label: Device & Camera2 diagnostics (optional)
+      render: markdown
+    validations:
+      required: false

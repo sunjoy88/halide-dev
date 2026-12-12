@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Matches context.getExternalFilesDir(null)/clips, where recorded takes land. -->
+    <external-files-path name="clips" path="clips/" />
+    <external-files-path name="dng_raw" path="DCIM/Halide-RAW/" />
+    <files-path name="pending_rolls" path="pending_rolls/" />
+</paths>

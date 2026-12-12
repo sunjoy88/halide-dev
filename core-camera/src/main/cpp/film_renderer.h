@@ -1,0 +1,100 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+#include <GLES3/gl3.h>
+
+struct LookParams;
+
+/**
+ * Multi-pass GLES3 M-Film color & optical pipeline:
+ *  - Pass 1: Edge-aware bilinear Bayer debayer + lens shading + WB + D65 sRGB matrix -> linear FBO.
+ *  - Key Pass: 16x12 16-bit packed luma reduction -> smoothed scanner auto-key 0.11 gain.
+ *  - Halation Pass: Quarter-res excess-above-threshold extract + separable Gaussian blur.
+ *  - Composite Pass: Non-self-blooming halation + vignette + Cineon log encode + 33^3 LUT +
+ *    midtone-weighted correlated film grain + optional viewfinder scopes.
+ *  - Still Capture Pass: Offscreen FBO composite (with optional aspect crop) + RGBA8 readback.
+ */
+class FilmRenderer {
+public:
+    bool init();
+    void destroy();
+
+    bool configure(int rawW, int rawH, float blackLevel, float whiteLevel, int cfaPattern);
+
+    /** Reset per-frame prepared flag when a new RAW16 buffer arrives. */
+    void resetFramePrepared() { preparedThisFrame_ = false; }
+    bool isFramePrepared() const { return preparedThisFrame_; }
+
+    /** Render Pass 1, Auto-Key meter, and Halation blur passes for the current frame. */
+    void prepareFrame(GLuint rawTex, GLuint shadingTex, const LookParams& look);
+
+    /** Draw composite output into currently bound FBO/window viewport. */
+    void drawComposite(GLuint lutTex, int lutSize,
+                       const LookParams& look,
+                       bool flipY,
+                       bool allowScopes,
+                       bool allowLut,
+                       float xMin, float xMax, float yMin, float yMax,
+                       int outPixelW, int outPixelH,
+                       float frameSeed,
+                       int rotDeg = 0);
+
+    /** Render a cropped/full-res processed RGBA8 frame into [outRgba] for still JPEG capture. */
+    bool captureStill(GLuint lutTex, int lutSize,
+                      const LookParams& look,
+                      float cropAspect,
+                      std::vector<uint8_t>& outRgba,
+                      int& outW, int& outH);
+
+    bool isReady() const { return ready_; }
+    float currentFilmScale() const { return filmScale_; }
+    float frameSeed() const { return float(frameCounter_ % 1024); }
+    int linearW() const { return linearW_; }
+    int linearH() const { return linearH_; }
+
+private:
+    bool createFbo(int w, int h, bool wantFloat, GLuint& outFbo, GLuint& outTex, bool& outIsFloat);
+    void releaseFbos();
+    GLuint compileProgram(const char* vs, const char* fs);
+
+    bool ready_ = false;
+    bool preparedThisFrame_ = false;
+
+    int rawW_ = 0, rawH_ = 0;
+    int linearW_ = 0, linearH_ = 0;
+    int halW_ = 0, halH_ = 0;
+    float black_ = 64.f, white_ = 1023.f;
+    int cfa_ = 0;
+
+    GLuint vao_ = 0;
+
+    // Programs
+    GLuint debayerProg_ = 0;
+    GLuint keyProg_ = 0;
+    GLuint halExtractProg_ = 0;
+    GLuint blurProg_ = 0;
+    GLuint compositeProg_ = 0;
+
+    // FBOs & Textures
+    GLuint linearFbo_ = 0, linearTex_ = 0;
+    bool linearIsFloat_ = true;
+    float linearScale_ = 1.0f;
+
+    static constexpr int kKeyW = 16;
+    static constexpr int kKeyH = 12;
+    GLuint keyFbo_ = 0, keyTex_ = 0;
+
+    GLuint halFboA_ = 0, halTexA_ = 0;
+    GLuint halFboB_ = 0, halTexB_ = 0;
+    bool halIsFloat_ = true;
+
+    GLuint stillFbo_ = 0, stillTex_ = 0;
+    int stillW_ = 0, stillH_ = 0;
+
+    // Smoothed auto-key scanner state
+    float smoothedKeyEv_ = 0.0f;
+    bool hasKeyHistory_ = false;
+    float filmScale_ = 1.0f;
+    uint32_t frameCounter_ = 0;
+};

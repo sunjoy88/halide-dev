@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest>
+    <!-- Needed on some devices for NsdManager to receive mDNS multicast traffic
+         reliably (OpenMotionFX Conductor discovery over _openmotionfx._tcp). -->
+    <uses-permission
+        android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"
+        xmlns:android="http://schemas.android.com/apk/res/android" />
+</manifest>

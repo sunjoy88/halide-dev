@@ -1,0 +1,40 @@
+.gradle/
+.kotlin/
+build/
+*/build/
+.cxx/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.DS_Store
+
+# Design, scratch, and local gate profiles
+.taste-skill/
+.impeccable/
+scratch/
+design/
+
+# Signing material — never commit to a public repo
+*.jks
+*.keystore
+*.p12
+keystore.properties
+signing.properties
+
+# Service configs / secrets
+google-services.json
+.env
+.env.*
+secrets.properties
+
+# Build artifacts
+*.apk
+*.aab
+
+# Recorded media / test footage (should live outside the repo)
+*.mp4
+*.dng
+*.raw
+*.gcsv
