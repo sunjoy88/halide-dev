@@ -10,6 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -44,17 +47,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.cinemacamera.app.MainViewModel
 import com.cinemacamera.domain.GalleryItem
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -403,7 +412,7 @@ private fun LightTableInspectorPane(
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
     val bmp by produceState<Bitmap?>(initialValue = null, item.id, item.uri, item.filePath, blindLocked) {
         value = if (blindLocked) null else withContext(Dispatchers.IO) {
-            decodeSampledBitmap(context, item, 1600)
+            decodeSampledBitmap(context, item, 2400)
         }
     }
 
@@ -425,10 +434,10 @@ private fun LightTableInspectorPane(
                 if (blindLocked) {
                     LabelText("Undeveloped frame — tap DEVELOP on Roll Banner", color = FilmAmber, size = 12)
                 } else if (bmp != null) {
-                    Image(
-                        bitmap = bmp!!.asImageBitmap(),
+                    ZoomablePhotoViewer(
+                        itemKey = item.id,
+                        bitmap = bmp!!,
                         contentDescription = item.stockName,
-                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -471,7 +480,7 @@ private fun LightTableModal(
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
     val bmp by produceState<Bitmap?>(initialValue = null, item.id, item.uri, item.filePath, blindLocked) {
         value = if (blindLocked) null else withContext(Dispatchers.IO) {
-            decodeSampledBitmap(context, item, 2048)
+            decodeSampledBitmap(context, item, 3072)
         }
     }
 
@@ -509,10 +518,10 @@ private fun LightTableModal(
             if (blindLocked) {
                 LabelText("Roll pending development", color = FilmAmber, size = 14)
             } else if (bmp != null) {
-                Image(
-                    bitmap = bmp!!.asImageBitmap(),
+                ZoomablePhotoViewer(
+                    itemKey = item.id,
+                    bitmap = bmp!!,
                     contentDescription = item.stockName,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -537,6 +546,119 @@ private fun LightTableModal(
                 onClick = { if (confirmDelete) onDelete() else confirmDelete = true },
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+/**
+ * Interactive Light Table photo viewer supporting pinch-to-zoom (1×..6×), bounded panning,
+ * double-tap toggle zoom (1× <-> 2.5×), and a tap-to-reset magnification indicator.
+ */
+@Composable
+private fun ZoomablePhotoViewer(
+    itemKey: String,
+    bitmap: Bitmap,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    var scale by remember(itemKey) { mutableFloatStateOf(1f) }
+    var offsetX by remember(itemKey) { mutableFloatStateOf(0f) }
+    var offsetY by remember(itemKey) { mutableFloatStateOf(0f) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun clampOffsets(targetScale: Float, rawX: Float, rawY: Float): Pair<Float, Float> {
+        if (targetScale <= 1.001f || containerSize.width <= 0 || containerSize.height <= 0) {
+            return 0f to 0f
+        }
+        val maxX = (containerSize.width * (targetScale - 1f)) * 0.5f
+        val maxY = (containerSize.height * (targetScale - 1f)) * 0.5f
+        return rawX.coerceIn(-maxX, maxX) to rawY.coerceIn(-maxY, maxY)
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { containerSize = it }
+            .pointerInput(itemKey, containerSize) {
+                detectTapGestures(
+                    onDoubleTap = { tapPos ->
+                        if (scale > 1.15f) {
+                            scale = 1f
+                            offsetX = 0f
+                            offsetY = 0f
+                        } else {
+                            val targetScale = 2.5f
+                            val cx = containerSize.width * 0.5f
+                            val cy = containerSize.height * 0.5f
+                            val rawX = (cx - tapPos.x) * (targetScale - 1f)
+                            val rawY = (cy - tapPos.y) * (targetScale - 1f)
+                            val (clampedX, clampedY) = clampOffsets(targetScale, rawX, rawY)
+                            scale = targetScale
+                            offsetX = clampedX
+                            offsetY = clampedY
+                        }
+                    },
+                )
+            }
+            .pointerInput(itemKey, containerSize) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val nextScale = (scale * zoom).coerceIn(1f, 6f)
+                    if (nextScale <= 1.001f) {
+                        scale = 1f
+                        offsetX = 0f
+                        offsetY = 0f
+                    } else {
+                        val scaleFactor = nextScale / scale
+                        val cx = containerSize.width * 0.5f
+                        val cy = containerSize.height * 0.5f
+                        val rawX = (offsetX + pan.x) * scaleFactor + (cx - centroid.x) * (scaleFactor - 1f)
+                        val rawY = (offsetY + pan.y) * scaleFactor + (cy - centroid.y) * (scaleFactor - 1f)
+                        val (clampedX, clampedY) = clampOffsets(nextScale, rawX, rawY)
+                        scale = nextScale
+                        offsetX = clampedX
+                        offsetY = clampedY
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                },
+        )
+
+        if (scale > 1.02f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xD9111215))
+                    .border(1.dp, FilmAmber.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                    .clickable(role = Role.Button) {
+                        scale = 1f
+                        offsetX = 0f
+                        offsetY = 0f
+                    }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MonoText(
+                    text = String.format(Locale.US, "%.1f× · RESET", scale),
+                    color = FilmAmber,
+                    size = 10,
+                    weight = FontWeight.Bold,
+                )
+            }
         }
     }
 }

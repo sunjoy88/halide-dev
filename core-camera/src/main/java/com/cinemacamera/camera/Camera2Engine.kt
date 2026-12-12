@@ -641,9 +641,25 @@ class Camera2Engine @Inject constructor(
         }
 
         val p = cfg.processing
-        setStage(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
-            CaptureRequest.NOISE_REDUCTION_MODE, p.noiseReduction,
-            CameraMetadata.NOISE_REDUCTION_MODE_FAST, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
+        val nrLevel = effectiveNoiseReductionLevel(cfg)
+        val nrMode = when (nrLevel) {
+            com.cinemacamera.domain.NoiseReductionLevel.OFF -> CameraMetadata.NOISE_REDUCTION_MODE_OFF
+            com.cinemacamera.domain.NoiseReductionLevel.LOW,
+            com.cinemacamera.domain.NoiseReductionLevel.MEDIUM -> CameraMetadata.NOISE_REDUCTION_MODE_FAST
+            com.cinemacamera.domain.NoiseReductionLevel.HIGH ->
+                if (supports(
+                        CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
+                        CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+                    )
+                ) {
+                    CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
+                } else {
+                    CameraMetadata.NOISE_REDUCTION_MODE_FAST
+                }
+        }
+        if (supports(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, nrMode)) {
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, nrMode)
+        }
         setStage(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
             CaptureRequest.EDGE_MODE, p.edgeEnhancement,
             CameraMetadata.EDGE_MODE_FAST, CameraMetadata.EDGE_MODE_OFF)
@@ -869,9 +885,10 @@ class Camera2Engine @Inject constructor(
             if (old.colorPipelineMode != applied.colorPipelineMode ||
                 old.acesIdt != applied.acesIdt ||
                 old.bakeFilmInVideo != applied.bakeFilmInVideo ||
-                old.filmPushEv != applied.filmPushEv
+                old.filmPushEv != applied.filmPushEv ||
+                old.exposure.auto != applied.exposure.auto
             ) {
-                pushFilmLookIfPresent()
+                pushFilmLookIfPresent(pushLut = old.colorPipelineMode != applied.colorPipelineMode)
             }
             if (old.wbWarmthOffset != applied.wbWarmthOffset) {
                 NativePipeline.setWbGain(applyWbWarmth(lastWbGain))
@@ -915,11 +932,20 @@ class Camera2Engine @Inject constructor(
         NativePipeline.setColorMatrix(matrix)
     }
 
+    private fun effectiveNoiseReductionLevel(cfg: CaptureSettings): com.cinemacamera.domain.NoiseReductionLevel =
+        if (cfg.noiseReductionLevel != com.cinemacamera.domain.NoiseReductionLevel.OFF) {
+            cfg.noiseReductionLevel
+        } else if (cfg.processing.noiseReduction) {
+            com.cinemacamera.domain.NoiseReductionLevel.MEDIUM
+        } else {
+            com.cinemacamera.domain.NoiseReductionLevel.OFF
+        }
+
     private fun pushProcessing() {
-        val p = _settings.value.processing
-        // Boolean toggles map to fixed shader amounts (sliders can expose these later).
+        val cfg = _settings.value
+        val p = cfg.processing
         val sharpen = if (p.edgeEnhancement) 0.6f else 0f
-        val denoise = if (p.noiseReduction) 0.5f else 0f
+        val denoise = effectiveNoiseReductionLevel(cfg).strength
         NativePipeline.setProcessing(if (p.hotPixel) 1 else 0, sharpen, denoise, p.lensShading)
         if (!p.lensShading) NativePipeline.clearShadingMap()
     }
@@ -1376,10 +1402,9 @@ class Camera2Engine @Inject constructor(
             manualAfOverrideMode = true
             afLockedRequested = lockFocus
             dynFocus = null
-            if (_settings.value.focusDiopters >= 0f || _settings.value.filmPushEv != 0f) {
+            if (_settings.value.focusDiopters >= 0f) {
                 _settings.value = _settings.value.copy(
                     focusDiopters = -1f,
-                    filmPushEv = 0f,
                 )
             }
             pushFilmLookIfPresent(pushLut = false)
@@ -1504,10 +1529,9 @@ class Camera2Engine @Inject constructor(
             manualAfOverrideMode = false
             activeAfRegion = null
             dynFocus = null
-            if (_settings.value.focusDiopters >= 0f || _settings.value.filmPushEv != 0f) {
+            if (_settings.value.focusDiopters >= 0f) {
                 _settings.value = _settings.value.copy(
                     focusDiopters = -1f,
-                    filmPushEv = 0f,
                 )
             }
             pushFilmLookIfPresent(pushLut = false)
@@ -1560,13 +1584,23 @@ class Camera2Engine @Inject constructor(
 
     private fun pushFilmLookIfPresent(pushLut: Boolean = true) {
         val params = lastFilmParams
-        val useFilm = (_settings.value.colorPipelineMode == ColorPipelineMode.FILM_STOCK) && (params?.enabled == true)
+        val curSettings = _settings.value
+        val useFilm = (curSettings.colorPipelineMode == ColorPipelineMode.FILM_STOCK) && (params?.enabled == true)
         if (params != null) {
+            val liveEvOffset = ExposureCompensationMapper.effectiveFilmEvOffset(
+                paramsEvOffset = params.evOffset,
+                paramsAppliedPushEv = params.pushEv,
+                livePushEv = curSettings.filmPushEv,
+            )
+            val liveAutoKeyOn = ExposureCompensationMapper.effectiveAutoKeyEnabled(
+                lookAutoKeyEnabled = params.autoKeyEnabled,
+                autoExposure = curSettings.exposure.auto,
+            )
             NativePipeline.setFilmLook(
                 filmEnabled = useFilm,
-                evOffset = params.evOffset,
+                evOffset = liveEvOffset,
                 autoKeyTarget = params.autoKeyTarget,
-                autoKeyOn = params.autoKeyEnabled,
+                autoKeyOn = liveAutoKeyOn,
                 vignette = params.vignetteStrength,
                 halStrength = params.halationStrength,
                 halThr = params.halationThreshold,
@@ -1580,7 +1614,7 @@ class Camera2Engine @Inject constructor(
                 monoMixG = params.monoMixG,
                 monoMixB = params.monoMixB,
                 lutStrength = params.lutStrength,
-                bakeFilmInVideo = _settings.value.bakeFilmInVideo,
+                bakeFilmInVideo = curSettings.bakeFilmInVideo,
             )
             if (pushLut) {
                 lastFilmLutBytes?.let { bytes ->

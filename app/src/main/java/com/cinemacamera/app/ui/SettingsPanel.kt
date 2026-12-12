@@ -93,7 +93,14 @@ fun LensDeck(viewModel: MainViewModel) {
 
         SectionLabel("Processing — Process Zero default")
         val p = settings.processing
-        SwitchRow("Denoise", p.noiseReduction) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(noiseReduction = v)) } }
+        SwitchRow("Denoise", settings.noiseReductionLevel != com.cinemacamera.domain.NoiseReductionLevel.OFF) { v ->
+            viewModel.updateSettings {
+                it.copy(
+                    noiseReductionLevel = if (v) com.cinemacamera.domain.NoiseReductionLevel.MEDIUM else com.cinemacamera.domain.NoiseReductionLevel.OFF,
+                    processing = it.processing.copy(noiseReduction = v),
+                )
+            }
+        }
         SwitchRow("Sharpen", p.edgeEnhancement) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(edgeEnhancement = v)) } }
         SwitchRow("Lens shading", p.lensShading) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(lensShading = v)) } }
         SwitchRow("Hot pixel", p.hotPixel) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(hotPixel = v)) } }

@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -260,20 +261,22 @@ fun RecessedGaugeWell(
             .background(
                 Brush.verticalGradient(listOf(K1000RecessedTop, K1000RecessedBottom)),
             )
-            .border(1.dp, borderColor, shape),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xCC000000), Color.Transparent),
+            .drawWithContent {
+                drawContent()
+                val shadowH = 4.dp.toPx()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0x99000000), Color.Transparent),
+                        startY = 0f,
+                        endY = shadowH,
                     ),
-                ),
-        )
-        content()
-    }
+                    size = Size(size.width, shadowH),
+                )
+            }
+            .border(1.dp, borderColor, shape),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
 }
 
 /**
@@ -1067,6 +1070,18 @@ fun K1000ViewfinderTelemetryStrip(
                 maxLines = 1,
                 softWrap = false,
             )
+            if (settings.noiseReductionLevel != com.cinemacamera.domain.NoiseReductionLevel.OFF) {
+                Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+                Text(
+                    text = "NR ${settings.noiseReductionLevel.label}",
+                    color = K1000WarmAmber,
+                    fontSize = 10.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
             // Continuous Autofocus status pill (`● AF-C` / `AF-L` / `MF`) right above the shutter
             Row(

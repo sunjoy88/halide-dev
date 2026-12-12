@@ -191,14 +191,34 @@ vec3 falseColorMap(float e) {
 void main() {
     ivec2 cell = ivec2(vUv * uRawSize) & ivec2(~1);
     vec3 rgb = decodeCell(cell);
-    if (uDenoise > 0.0 || uSharpen > 0.0) {
+    if (uDenoise > 0.0) {
+        float k = clamp(uDenoise, 0.0, 1.0);
+        float cL = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+        float sig = mix(0.015, 0.070, k) * (0.30 + sqrt(max(cL, 0.002)) * 1.4);
+        float inv2S2 = 0.5 / max(sig * sig, 1e-6);
+        vec3 acc = rgb;
+        float wSum = 1.0;
+        const ivec2 offs[8] = ivec2[8](
+            ivec2( 2,  0), ivec2(-2,  0), ivec2( 0,  2), ivec2( 0, -2),
+            ivec2( 2,  2), ivec2(-2,  2), ivec2( 2, -2), ivec2(-2, -2)
+        );
+        const float sw[8] = float[8](0.85, 0.85, 0.85, 0.85, 0.55, 0.55, 0.55, 0.55);
+        for (int i = 0; i < 8; ++i) {
+            vec3 n = decodeCell(cell + offs[i]);
+            vec3 d = n - rgb;
+            float w = sw[i] * exp(-dot(d, d) * inv2S2);
+            acc += n * w;
+            wSum += w;
+        }
+        rgb = mix(rgb, acc / wSum, mix(0.45, 0.92, k));
+    }
+    if (uSharpen > 0.0) {
         vec3 na = decodeCell(cell + ivec2(2, 0));
         vec3 nb = decodeCell(cell - ivec2(2, 0));
         vec3 nc = decodeCell(cell + ivec2(0, 2));
         vec3 nd = decodeCell(cell - ivec2(0, 2));
         vec3 blur = (na + nb + nc + nd) * 0.25;
-        if (uDenoise > 0.0) rgb = mix(rgb, blur, clamp(uDenoise, 0.0, 1.0));
-        if (uSharpen > 0.0) rgb = clamp(rgb + uSharpen * (rgb - blur), 0.0, 1.0);
+        rgb = clamp(rgb + uSharpen * (rgb - blur), 0.0, 1.0);
     }
     vec3 rawRgb = clamp(rgb, 0.0, 1.0);
     vec3 shading = (uShading == 1) ? max(texture(uShadingMap, vUv).rgb, vec3(0.001)) : vec3(1.0);

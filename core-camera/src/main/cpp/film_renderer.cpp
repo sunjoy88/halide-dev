@@ -130,7 +130,7 @@ vec3 suppressHighlightMagenta(vec3 srgb, vec3 rawRgb, vec3 effGain, vec3 clipNor
     return mix(srgb, vec3(neutralHi), magFix);
 }
 
-// Same-channel 2-pixel-offset hot pixel suppression and CFA-safe spatial denoise.
+// Same-channel 2-pixel-offset hot pixel suppression and CFA-safe edge-preserving pre-denoise.
 // Keeps R/G/B strictly separated so Green pixels never bleed into Red/Blue channels.
 float cleanSample(ivec2 p, float c) {
     if (uHotPixel == 0 && uDenoise <= 0.001) return c;
@@ -143,8 +143,15 @@ float cleanSample(ivec2 p, float c) {
         c = min(c, max(mx * 1.85, 0.02));
     }
     if (uDenoise > 0.001) {
-        float avgSame = 0.25 * (s0 + s1 + s2 + s3);
-        c = mix(c, avgSame, clamp(uDenoise * 0.45, 0.0, 0.45));
+        float sigma = mix(0.012, 0.045, clamp(uDenoise, 0.0, 1.0)) * (0.35 + c * 2.5);
+        float inv2Sig2 = 0.5 / max(sigma * sigma, 1e-6);
+        float wSum = 1.0;
+        float acc = c;
+        float d0 = s0 - c; float w0 = exp(-d0 * d0 * inv2Sig2); acc += s0 * w0; wSum += w0;
+        float d1 = s1 - c; float w1 = exp(-d1 * d1 * inv2Sig2); acc += s1 * w1; wSum += w1;
+        float d2 = s2 - c; float w2 = exp(-d2 * d2 * inv2Sig2); acc += s2 * w2; wSum += w2;
+        float d3 = s3 - c; float w3 = exp(-d3 * d3 * inv2Sig2); acc += s3 * w3; wSum += w3;
+        c = mix(c, acc / wSum, clamp(uDenoise * 0.55, 0.0, 0.55));
     }
     return c;
 }
@@ -295,6 +302,7 @@ uniform float uLinearScale;
 uniform vec2 uLinearTexel;
 uniform vec2 uOutRes;
 uniform float uSharpen;
+uniform float uDenoise;
 
 uniform int uFilmEnabled;
 uniform float uFilmScale;
@@ -394,8 +402,59 @@ float organicGrainSample(vec2 px, float gSize, float seed) {
     return n1 * 0.65 + n2 * 0.35;
 }
 
+// Edge-preserving bilateral denoise in linear RGB with stronger chroma smoothing
+// (suppresses high-ISO shadow color speckle while keeping fine edges sharp).
+vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength) {
+    float k = clamp(strength, 0.0, 1.0);
+    float cLuma = dot(centerRgb, vec3(0.2126, 0.7152, 0.0722));
+    // Scale range threshold with signal level so shadows get smoother without crushing highlights.
+    float sigLuma = mix(0.014, 0.068, k) * (0.28 + sqrt(max(cLuma, 0.002)) * 1.45);
+    float sigChroma = sigLuma * 2.1;
+    float inv2L2 = 0.5 / max(sigLuma * sigLuma, 1e-6);
+    float inv2C2 = 0.5 / max(sigChroma * sigChroma, 1e-6);
+    float stepMul = mix(1.0, 1.65, k);
+
+    const vec2 offs[8] = vec2[8](
+        vec2(-1.0,  0.0), vec2( 1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
+        vec2(-1.0, -1.0), vec2( 1.0, -1.0), vec2(-1.0,  1.0), vec2( 1.0,  1.0)
+    );
+    const float sw[8] = float[8](
+        0.85, 0.85, 0.85, 0.85,
+        0.55, 0.55, 0.55, 0.55
+    );
+
+    float lumaAcc = cLuma;
+    float lumaW = 1.0;
+    vec3 chromaAcc = centerRgb - vec3(cLuma);
+    float chromaW = 1.0;
+
+    for (int i = 0; i < 8; ++i) {
+        vec2 nuv = clamp(uv + offs[i] * uLinearTexel * stepMul, vec2(0.0), vec2(1.0));
+        vec3 nRgb = texture(uLinearTex, nuv).rgb * uLinearScale;
+        float nLuma = dot(nRgb, vec3(0.2126, 0.7152, 0.0722));
+        float dL = nLuma - cLuma;
+        vec3 nChroma = nRgb - vec3(nLuma);
+        vec3 dC = nChroma - (centerRgb - vec3(cLuma));
+        float wL = sw[i] * exp(-dL * dL * inv2L2);
+        float wC = sw[i] * exp(-(dL * dL * inv2L2 * 0.35 + dot(dC, dC) * inv2C2));
+        lumaAcc += nLuma * wL;
+        lumaW += wL;
+        chromaAcc += nChroma * wC;
+        chromaW += wC;
+    }
+
+    float cleanLuma = lumaAcc / lumaW;
+    vec3 cleanChroma = chromaAcc / chromaW;
+    vec3 denoised = max(vec3(cleanLuma) + cleanChroma, vec3(0.0));
+    return mix(centerRgb, denoised, mix(0.45, 0.94, k));
+}
+
 void main() {
     vec3 rgb = texture(uLinearTex, vUv).rgb * uLinearScale;
+
+    if (uDenoise > 0.001) {
+        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise);
+    }
 
     if (uSharpen > 0.001) {
         vec3 n = texture(uLinearTex, vUv + vec2(0.0, -uLinearTexel.y)).rgb * uLinearScale;
@@ -724,12 +783,12 @@ void FilmRenderer::prepareFrame(GLuint rawTex, GLuint shadingTex, const LookPara
                 sum += double(norm) * 8.0;
             }
             float meanLuma = std::max(1e-4f, float(sum / count));
-            float rawKeyEv = std::clamp(std::log2(look.filmAutoKeyTarget / meanLuma), -2.0f, 3.5f);
+            float rawKeyEv = std::clamp(std::log2(look.filmAutoKeyTarget / meanLuma), -4.0f, 4.5f);
             if (!hasKeyHistory_) {
                 smoothedKeyEv_ = rawKeyEv;
                 hasKeyHistory_ = true;
             } else {
-                smoothedKeyEv_ += (rawKeyEv - smoothedKeyEv_) * 0.20f;
+                smoothedKeyEv_ += (rawKeyEv - smoothedKeyEv_) * 0.28f;
             }
             filmScale_ = std::pow(2.0f, smoothedKeyEv_ + look.filmEvOffset);
         } else {
@@ -834,6 +893,7 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform2f(glGetUniformLocation(compositeProg_, "uLinearTexel"), 1.0f / linearW_, 1.0f / linearH_);
     glUniform2f(glGetUniformLocation(compositeProg_, "uOutRes"), float(outPixelW), float(outPixelH));
     glUniform1f(glGetUniformLocation(compositeProg_, "uSharpen"), look.sharpen);
+    glUniform1f(glGetUniformLocation(compositeProg_, "uDenoise"), look.denoise);
 
     glUniform1i(glGetUniformLocation(compositeProg_, "uFilmEnabled"), look.filmEnabled ? 1 : 0);
     glUniform1f(glGetUniformLocation(compositeProg_, "uFilmScale"), filmScale_);

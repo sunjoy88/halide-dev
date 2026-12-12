@@ -114,6 +114,14 @@ enum class HalationLevel(val scale: Float, val label: String) {
     STRONG(1.5f, "Strong"),
 }
 
+/** Multi-level edge-preserving noise reduction strength for RAW preview, stills, and video. */
+enum class NoiseReductionLevel(val strength: Float, val label: String) {
+    OFF(0f, "OFF"),
+    LOW(0.35f, "LOW"),
+    MEDIUM(0.68f, "MED"),
+    HIGH(1.0f, "HIGH"),
+}
+
 /**
  * Runtime optical parameters pushed to the native GPU shader pipeline.
  */
@@ -126,6 +134,8 @@ data class FilmLookParams(
     val lutAssetPath: String = "luts/LOOK00.LUT",
     val expectedLookHash: Long = 0L,
     val evOffset: Float = 0.3f,
+    /** Portion of [evOffset] contributed by user exposure compensation (`filmPushEv`). */
+    val pushEv: Float = 0f,
     val autoKeyTarget: Float = 0.11f,
     val autoKeyEnabled: Boolean = true,
     val vignetteStrength: Float = 0.06f,

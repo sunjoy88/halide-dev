@@ -40,4 +40,27 @@ object ExposureCompensationMapper {
         val deltaEv = (-dragDeltaY / span) * (maxEv - minEv)
         return (currentEv + deltaEv).coerceIn(minEv, maxEv)
     }
+
+    /**
+     * Recomputes the live film shader EV offset when user exposure compensation changes
+     * without waiting for a full [FilmLookParams] rebuild, preserving the active stock's
+     * calibrated base EV (`params.evOffset - params.pushEv`).
+     */
+    fun effectiveFilmEvOffset(
+        paramsEvOffset: Float,
+        paramsAppliedPushEv: Float,
+        livePushEv: Float,
+    ): Float {
+        val baseStockEv = paramsEvOffset - paramsAppliedPushEv
+        return baseStockEv + livePushEv.coerceIn(MIN_EV, MAX_EV)
+    }
+
+    /**
+     * Auto-Key scanner metering should only run while Camera2 auto-exposure is active;
+     * in Manual Exposure mode it must disengage so ISO/shutter & EV push are never fought.
+     */
+    fun effectiveAutoKeyEnabled(
+        lookAutoKeyEnabled: Boolean,
+        autoExposure: Boolean,
+    ): Boolean = lookAutoKeyEnabled && autoExposure
 }

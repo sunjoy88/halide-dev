@@ -9,6 +9,7 @@ import com.cinemacamera.domain.FlashMode
 import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.LogProfile
+import com.cinemacamera.domain.NoiseReductionLevel
 import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.ProcessingToggles
 import com.cinemacamera.domain.SlateInfo
@@ -116,6 +117,7 @@ class SettingsStore @Inject constructor(
         put("dateImprintEnabled", s.dateImprintEnabled)
         put("wbWarmthOffset", s.wbWarmthOffset.toDouble())
         put("flashMode", s.flashMode.name)
+        put("noiseReductionLevel", s.noiseReductionLevel.name)
     }
 
     private fun read(o: JSONObject): CaptureSettings {
@@ -181,6 +183,14 @@ class SettingsStore @Inject constructor(
             wbWarmthOffset = o.optDouble("wbWarmthOffset", defaults.wbWarmthOffset.toDouble()).toFloat(),
             flashMode = runCatching { FlashMode.valueOf(o.optString("flashMode")) }
                 .getOrDefault(defaults.flashMode),
+            noiseReductionLevel = if (o.has("noiseReductionLevel")) {
+                runCatching { NoiseReductionLevel.valueOf(o.optString("noiseReductionLevel")) }
+                    .getOrDefault(defaults.noiseReductionLevel)
+            } else if (proc?.optBoolean("noiseReduction", false) == true) {
+                NoiseReductionLevel.MEDIUM
+            } else {
+                defaults.noiseReductionLevel
+            },
         )
     }
 }

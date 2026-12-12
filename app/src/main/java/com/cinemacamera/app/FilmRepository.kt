@@ -168,6 +168,7 @@ class FilmRepository @Inject constructor(
             lutAssetPath = stock.lutFile,
             expectedLookHash = stock.lookHash,
             evOffset = stock.ev + settings.filmPushEv,
+            pushEv = settings.filmPushEv,
             autoKeyTarget = 0.11f,
             autoKeyEnabled = true,
             vignetteStrength = 0.06f,

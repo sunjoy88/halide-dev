@@ -123,6 +123,7 @@ data class CaptureSettings(
     val dateImprintEnabled: Boolean = false,
     val wbWarmthOffset: Float = 0f,
     val flashMode: FlashMode = FlashMode.OFF,
+    val noiseReductionLevel: NoiseReductionLevel = NoiseReductionLevel.OFF,
 )
 
 data class ScopeConfig(

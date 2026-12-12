@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.8 — Live EV Compensation Fix, Centered Controls, Photo Zoom & Noise Reduction
+
+- **Working Real-Time Exposure Compensation (`EV`)**: Fixed live film-shader `evOffset` synchronization during viewfinder vertical drags and top-bezel EV slider adjustments, widened Auto-Key tracking range so hardware AE and film push/pull never cancel each other out, disengaged Auto-Key in Manual Exposure mode, and stopped tap-to-focus/unlock from resetting the active EV bias.
+- **Centered Bottom Deck Toggles**: Fixed `RecessedGaugeWell` width expansion so the Prime Lens focal selector pill, the `PHOTO / VIDEO` mode toggle, and the top-bezel `AUTO EXP / MANUAL` pill wrap tightly and stay centered.
+- **Pinch-to-Zoom & Double-Tap Photo Viewer**: Added smooth pinch-to-zoom (`1×..6×`), bounded panning, double-tap zoom (`1× ↔ 2.5×`), higher-resolution inspection decode, and a tap-to-reset magnification chip to both the portrait Light Table modal and landscape inspector pane.
+- **Multi-Level Edge-Preserving Noise Reduction (`OFF / LOW / MED / HIGH`)**: Added a joint luma/chroma bilateral noise-reduction filter in the native OpenGL ES pipeline (paired with Camera2 `NOISE_REDUCTION_MODE`), accessible from both the expandable top EV/WB strip and the Preferences sheet with a live telemetry indicator.
+
 ## v0.1.7 — Pentax K1000 Classic Chrome UI & Default Continuous AF (AF-C)
 
 - **Continuous Autofocus (`AF-C`) Enabled by Default**: Launches with continuous autofocus active (`CONTROL_AF_MODE_CONTINUOUS_PICTURE` in `PHOTO` mode, `CONTROL_AF_MODE_CONTINUOUS_VIDEO` in `VIDEO` mode) and resets persisted focus locks on restart.

@@ -107,6 +107,7 @@ import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.FlashMode
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
+import com.cinemacamera.domain.NoiseReductionLevel
 import com.cinemacamera.domain.RollState
 import com.cinemacamera.domain.SensorInfo
 import java.io.File
@@ -617,7 +618,10 @@ private fun K1000TopIconBezel(
         FlashMode.OFF -> MFilmIcons.FlashOff
     }
     val aspectNonDefault = AspectGuide.fromRatio(settings.guideAspect) != AspectGuide.FULL
-    val evOrWbActive = !settings.exposure.auto || abs(settings.filmPushEv) > 0.04f || abs(settings.wbWarmthOffset) > 0.04f
+    val evOrWbActive = !settings.exposure.auto ||
+        abs(settings.filmPushEv) > 0.04f ||
+        abs(settings.wbWarmthOffset) > 0.04f ||
+        settings.noiseReductionLevel != NoiseReductionLevel.OFF
 
     Box(modifier = Modifier.fillMaxWidth()) {
         BrushedChassisBackground(modifier = Modifier.matchParentSize())
@@ -937,6 +941,45 @@ private fun K1000ExpandableTopStrips(
                             style = TextStyle(fontFeatureSettings = "tnum"),
                             modifier = Modifier.width(40.dp),
                         )
+                    }
+
+                    // Row 3: Edge-Preserving Noise Reduction quick selector (OFF / LOW / MED / HIGH)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "NR",
+                            color = K1000MutedInk,
+                            fontSize = 10.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                NoiseReductionLevel.entries.forEach { level ->
+                                    TopStripOptionPill(
+                                        label = level.label,
+                                        selected = settings.noiseReductionLevel == level,
+                                        onClick = {
+                                            viewModel.updateSettings {
+                                                it.copy(
+                                                    noiseReductionLevel = level,
+                                                    processing = it.processing.copy(
+                                                        noiseReduction = level != NoiseReductionLevel.OFF,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

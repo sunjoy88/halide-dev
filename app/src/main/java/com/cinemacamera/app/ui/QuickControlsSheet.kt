@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.MainViewModel
 import com.cinemacamera.app.OpticalZoomMapper
 import com.cinemacamera.domain.AspectGuide
+import com.cinemacamera.domain.NoiseReductionLevel
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -160,6 +161,28 @@ fun QuickControlsSheet(
                 },
                 valueRange = -3.0f..3.0f,
             )
+
+            SectionLabel("Noise Reduction (Edge-Preserving)")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NoiseReductionLevel.entries.forEach { level ->
+                    Chip(
+                        text = level.label,
+                        selected = settings.noiseReductionLevel == level,
+                        onClick = {
+                            viewModel.updateSettings {
+                                it.copy(
+                                    noiseReductionLevel = level,
+                                    processing = it.processing.copy(noiseReduction = level != NoiseReductionLevel.OFF),
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
 
             SwitchRow(
                 label = "Auto Exposure (AE)",
