@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.Looper
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.http.ContentDisposition
@@ -70,7 +71,8 @@ class RemoteServer @Inject constructor(
             return
         }
         this.controller = controller
-        engine = embeddedServer(CIO, host = "0.0.0.0", port = PORT) {
+        val started = runCatching {
+            embeddedServer(CIO, host = "0.0.0.0", port = PORT) {
             install(WebSockets)
             routing {
                 get("/") { serveIndex(call) }
@@ -196,15 +198,29 @@ class RemoteServer @Inject constructor(
                 }
             }
         }.start(wait = false)
+        }.onFailure { e ->
+            Log.w(TAG, "Remote server failed to bind port $PORT, continuing without remote control", e)
+        }.getOrNull() ?: return
+        engine = started
         Log.i(TAG, "Remote server started on port $PORT, pin=${auth.pin}")
         registerNsd()
     }
 
     fun stop() {
         unregisterNsd()
-        engine?.stop(500, 1000)
+        val eng = engine
         engine = null
         controller = null
+        if (eng == null) return
+        val stopAction = Runnable {
+            runCatching { eng.stop(100, 250) }
+                .onFailure { Log.w(TAG, "Remote server stop threw", it) }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Thread(stopAction, "RemoteServerStop").apply { isDaemon = true }.start()
+        } else {
+            stopAction.run()
+        }
     }
 
     /**

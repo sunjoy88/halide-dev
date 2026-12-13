@@ -68,10 +68,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +84,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Singleton
 class Camera2Engine @Inject constructor(
@@ -106,21 +111,59 @@ class Camera2Engine @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val restartLock = Mutex()
+    private val threadLock = Any()
+    private val streamGen = AtomicLong(0)
 
-    private val camThread = HandlerThread("cam-engine").apply { start() }
-    private val camHandler = Handler(camThread.looper)
-    private val camExecutor = Executor { camHandler.post(it) }
+    private var camThread: HandlerThread? = null
+    private var camHandler: Handler? = null
     // Dedicated thread for the RAW frame firehose; nothing else runs on it.
-    private val frameThread = HandlerThread("raw-frames", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
-    private val frameHandler = Handler(frameThread.looper)
+    private var frameThread: HandlerThread? = null
+    private var frameHandler: Handler? = null
+
+    private fun ensureThreadsAlive(): Pair<Handler, Handler> = synchronized(threadLock) {
+        var ct = camThread
+        var ch = camHandler
+        if (ct == null || !ct.isAlive || ch == null) {
+            ct = HandlerThread("cam-engine").apply { start() }
+            ch = Handler(ct.looper)
+            camThread = ct
+            camHandler = ch
+        }
+        var ft = frameThread
+        var fh = frameHandler
+        if (ft == null || !ft.isAlive || fh == null) {
+            ft = HandlerThread("raw-frames", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
+            fh = Handler(ft.looper)
+            frameThread = ft
+            frameHandler = fh
+        }
+        ch to fh
+    }
+
+    private val camExecutor = Executor { runnable ->
+        val handler = ensureThreadsAlive().first
+        if (!handler.post(runnable)) {
+            Log.w(TAG, "camHandler rejected runnable; recreating camera thread")
+            synchronized(threadLock) {
+                camThread = null
+                camHandler = null
+            }
+            ensureThreadsAlive().first.post(runnable)
+        }
+    }
+
+    private fun postToCamThread(block: () -> Unit) {
+        camExecutor.execute(block)
+    }
 
     private var allChars = mapOf<String, CameraCharacteristics>()
     private var characteristics: CameraCharacteristics? = null
     private var probeReport: ProbeReport? = null
-    private var device: CameraDevice? = null
-    private var session: CameraCaptureSession? = null
-    private var rawReader: ImageReader? = null
-    private var dummyReader: ImageReader? = null
+    @Volatile private var device: CameraDevice? = null
+    @Volatile private var deviceClosedDeferred: CompletableDeferred<Unit>? = null
+    @Volatile private var session: CameraCaptureSession? = null
+    @Volatile private var rawReader: ImageReader? = null
+    @Volatile private var dummyReader: ImageReader? = null
     private var rawSize: Size = Size(0, 0)
     private var activeSensor: SensorInfo? = null
     private var scopeConfig = ScopeConfig()
@@ -337,42 +380,53 @@ class Camera2Engine @Inject constructor(
     private val _sequenceArmed = MutableStateFlow(false)
     override val sequenceArmed: StateFlow<Boolean> = _sequenceArmed
 
-    override suspend fun initialize(): ProbeReport = withContext(Dispatchers.Default) {
-        _state.value = EngineState(EnginePhase.INITIALIZING)
-        val sel = CameraProber(manager).probe()
-        probeReport = sel.report
-        characteristics = sel.characteristics
-        allChars = sel.rawCandidates
+    override suspend fun initialize(): ProbeReport = withContext(Dispatchers.IO) {
+        restartLock.withLock {
+            ensureThreadsAlive()
+            // Invalidate any stale close() queued by a previous ViewModel.onCleared()
+            // and cleanly stop any leftover stream if the Activity was recreated in-process.
+            streamGen.incrementAndGet()
+            if (device != null || session != null) {
+                intentionallyClosing = true
+                stopStreamInternal()
+            }
+            intentionallyClosing = false
+            _state.value = EngineState(EnginePhase.INITIALIZING)
+            val sel = CameraProber(manager).probe()
+            probeReport = sel.report
+            characteristics = sel.characteristics
+            allChars = sel.rawCandidates
 
-        _sensors.value = sel.rawCandidates.map { (id, ch) ->
-            buildSensorInfo(id, ch, id in sel.hidden)
-        }
+            _sensors.value = sel.rawCandidates.map { (id, ch) ->
+                buildSensorInfo(id, ch, id in sel.hidden)
+            }
 
-        val defaultSensor = _sensors.value.firstOrNull()
-        if (defaultSensor == null) {
-            _state.value = EngineState(
-                EnginePhase.ERROR,
-                message = "No RAW_SENSOR access on any visible camera — see probe notes",
+            val defaultSensor = _sensors.value.firstOrNull()
+            if (defaultSensor == null) {
+                _state.value = EngineState(
+                    EnginePhase.ERROR,
+                    message = "No RAW_SENSOR access on any visible camera — see probe notes",
+                )
+                return@withLock sel.report
+            }
+            activeSensor = defaultSensor
+            val size = defaultRawSize(defaultSensor)
+            rawSize = Size(size.width, size.height)
+            _settings.value = CaptureSettings(
+                sensorId = defaultSensor.id,
+                rawWidth = size.width,
+                rawHeight = size.height,
+                fps = defaultSensor.fpsOptions.filter { it <= 30 }.maxOrNull()
+                    ?: defaultSensor.fpsOptions.minOrNull() ?: 30,
             )
-            return@withContext sel.report
+            nativeReady = initNative(defaultSensor, size)
+            pushLook()
+            // Define the WB uniform before the first CaptureResult arrives.
+            // LookParams.wbGain already defaults to {1,1,1}; push explicitly here
+            // to be the single obvious init point.
+            NativePipeline.setWbGain(DEFAULT_WB_GAIN)
+            sel.report
         }
-        activeSensor = defaultSensor
-        val size = defaultRawSize(defaultSensor)
-        rawSize = Size(size.width, size.height)
-        _settings.value = CaptureSettings(
-            sensorId = defaultSensor.id,
-            rawWidth = size.width,
-            rawHeight = size.height,
-            fps = defaultSensor.fpsOptions.filter { it <= 30 }.maxOrNull()
-                ?: defaultSensor.fpsOptions.minOrNull() ?: 30,
-        )
-        nativeReady = initNative(defaultSensor, size)
-        pushLook()
-        // Define the WB uniform before the first CaptureResult arrives.
-        // LookParams.wbGain already defaults to {1,1,1}; push explicitly here
-        // to be the single obvious init point.
-        NativePipeline.setWbGain(DEFAULT_WB_GAIN)
-        sel.report
     }
 
     private fun buildSensorInfo(id: String, ch: CameraCharacteristics, hidden: Boolean): SensorInfo {
@@ -438,26 +492,56 @@ class Camera2Engine @Inject constructor(
         return ok
     }
 
-    @SuppressLint("MissingPermission")
-    override suspend fun startStream(previewSurface: Surface?) = restartLock.withLock {
-        probeReport ?: error("initialize() first")
-        intentionallyClosing = false
-        previewSurface?.let { NativePipeline.setPreviewSurface(it) }
-        if (device != null && session != null &&
-            (_state.value.phase == EnginePhase.STREAMING || _state.value.phase == EnginePhase.RECORDING)
-        ) {
-            pushPreviewRotation()
-            return
-        }
-        stopStreamInternal()
-        pushLook()
-        pushFilmLookIfPresent(pushLut = false)
-        NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
-        openAndConfigure()
+    override fun cancelPendingStart() {
+        intentionallyClosing = true
+        streamGen.incrementAndGet()
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun openAndConfigure() {
+    override suspend fun startStream(previewSurface: Surface?) = withContext(Dispatchers.IO) {
+        restartLock.withLock {
+            if (probeReport == null) {
+                Log.w(TAG, "startStream called before initialize(); ignoring")
+                return@withLock
+            }
+            ensureThreadsAlive()
+            val gen = streamGen.incrementAndGet()
+            intentionallyClosing = false
+            previewSurface?.takeIf { it.isValid }?.let { NativePipeline.setPreviewSurface(it) }
+            if (device != null && session != null && nativeReady &&
+                (_state.value.phase == EnginePhase.STREAMING || _state.value.phase == EnginePhase.RECORDING)
+            ) {
+                pushPreviewRotation()
+                return@withLock
+            }
+            _state.value = EngineState(EnginePhase.INITIALIZING)
+            stopStreamInternal()
+            if (intentionallyClosing || gen != streamGen.get()) {
+                _state.value = EngineState(EnginePhase.IDLE)
+                return@withLock
+            }
+            var reinitializedNative = false
+            if (!nativeReady) {
+                val sensor = activeSensor ?: _sensors.value.firstOrNull()
+                if (sensor != null) {
+                    val sz = if (rawSize.width > 0 && rawSize.height > 0) {
+                        RawSize(rawSize.width, rawSize.height)
+                    } else {
+                        defaultRawSize(sensor).also { rawSize = Size(it.width, it.height) }
+                    }
+                    nativeReady = initNative(sensor, sz)
+                    reinitializedNative = nativeReady
+                }
+            }
+            pushLook()
+            pushFilmLookIfPresent(pushLut = reinitializedNative)
+            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+            openAndConfigure(gen)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun openAndConfigure(gen: Long) {
         val report = probeReport ?: return
         val wanted = _settings.value.sensorId ?: report.selectedCameraId
         // Hidden physical ids may refuse to open for third-party apps on BBK
@@ -468,18 +552,39 @@ class Camera2Engine @Inject constructor(
             report.logicalIds.firstOrNull()?.let { add(it) }
         }.distinct()
 
-        var lastErr: Exception? = null
+        var lastErr: Throwable? = null
         val retryDelays = CameraLifecyclePolicy.OPEN_RETRY_DELAYS_MS
         for (attempt in 0..retryDelays.size) {
-            if (intentionallyClosing) return
+            if (intentionallyClosing || gen != streamGen.get()) {
+                _state.value = EngineState(EnginePhase.IDLE)
+                return
+            }
             for (id in fallbacks) {
-                if (intentionallyClosing) return
+                if (intentionallyClosing || gen != streamGen.get()) {
+                    _state.value = EngineState(EnginePhase.IDLE)
+                    return
+                }
                 try {
-                    val dev = openCamera(id)
+                    val (dev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
+                        openCamera(id)
+                    }
+                    if (intentionallyClosing || gen != streamGen.get()) {
+                        runCatching { dev.close() }
+                        _state.value = EngineState(EnginePhase.IDLE)
+                        return
+                    }
                     device = dev
+                    deviceClosedDeferred = closedSignal
                     characteristics = allChars[id] ?: manager.getCameraCharacteristics(id)
                     pushPreviewRotation()
-                    configureSession(dev)
+                    withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                        configureSession(dev)
+                    }
+                    if (intentionallyClosing || gen != streamGen.get()) {
+                        stopStreamInternal()
+                        _state.value = EngineState(EnginePhase.IDLE)
+                        return
+                    }
                     _state.value = EngineState(
                         if (recording) EnginePhase.RECORDING else EnginePhase.STREAMING,
                         cameraId = id,
@@ -489,14 +594,32 @@ class Camera2Engine @Inject constructor(
                     )
                     startStatsJob()
                     return
+                } catch (e: CancellationException) {
+                    if (e !is TimeoutCancellationException) {
+                        runCatching { session?.close() }; session = null
+                        closeDevice()
+                        runCatching { rawReader?.close() }; rawReader = null
+                        runCatching { dummyReader?.close() }; dummyReader = null
+                        throw e
+                    }
+                    lastErr = e
+                    Log.w(TAG, "open/configure $id attempt=$attempt timed out", e)
+                    runCatching { session?.close() }; session = null
+                    closeDevice()
+                    runCatching { rawReader?.close() }; rawReader = null
+                    runCatching { dummyReader?.close() }; dummyReader = null
                 } catch (e: Exception) {
                     lastErr = e
                     Log.w(TAG, "open/configure $id attempt=$attempt failed", e)
                     runCatching { session?.close() }; session = null
-                    runCatching { device?.close() }; device = null
+                    closeDevice()
                     runCatching { rawReader?.close() }; rawReader = null
                     runCatching { dummyReader?.close() }; dummyReader = null
                 }
+            }
+            if (intentionallyClosing || gen != streamGen.get()) {
+                _state.value = EngineState(EnginePhase.IDLE)
+                return
             }
             if (attempt < retryDelays.size &&
                 lastErr != null &&
@@ -507,53 +630,101 @@ class Camera2Engine @Inject constructor(
                 break
             }
         }
+        if (intentionallyClosing || gen != streamGen.get()) {
+            _state.value = EngineState(EnginePhase.IDLE)
+            return
+        }
         _state.value = EngineState(EnginePhase.ERROR, message = "Camera open failed: ${lastErr?.message ?: lastErr}")
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun openCamera(id: String): CameraDevice =
+    private suspend fun openCamera(id: String): Pair<CameraDevice, CompletableDeferred<Unit>> =
         suspendCancellableCoroutine { cont ->
-            manager.openCamera(id, camExecutor, object : CameraDevice.StateCallback() {
-                override fun onOpened(camera: CameraDevice) {
-                    if (cont.isActive) cont.resume(camera)
-                }
-                override fun onDisconnected(camera: CameraDevice) {
-                    camera.close()
-                    if (cont.isActive) {
-                        cont.resumeWithException(IllegalStateException("disconnected"))
-                    } else if (!intentionallyClosing) {
-                        onStreamLost("Camera disconnected — tap RETRY")
+            val closedSignal = CompletableDeferred<Unit>()
+            try {
+                manager.openCamera(id, camExecutor, object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) {
+                        if (cont.isActive) {
+                            cont.resume(camera to closedSignal)
+                        } else {
+                            // Coroutine timed out or was cancelled while HAL was opening; close immediately so camera isn't leaked.
+                            runCatching { camera.close() }
+                        }
                     }
-                }
-                override fun onError(camera: CameraDevice, error: Int) {
-                    camera.close()
-                    if (cont.isActive) {
-                        cont.resumeWithException(IllegalStateException("open error $error"))
-                    } else if (!intentionallyClosing) {
-                        onStreamLost(CameraLifecyclePolicy.formatCameraError(error))
+
+                    override fun onClosed(camera: CameraDevice) {
+                        closedSignal.complete(Unit)
+                        if (cont.isActive) {
+                            cont.resumeWithException(IllegalStateException("camera closed while opening"))
+                        }
                     }
-                }
-            })
+
+                    override fun onDisconnected(camera: CameraDevice) {
+                        runCatching { camera.close() }
+                        closedSignal.complete(Unit)
+                        if (cont.isActive) {
+                            cont.resumeWithException(IllegalStateException("disconnected"))
+                        } else if (!intentionallyClosing && device === camera) {
+                            onStreamLost("Camera disconnected — tap RETRY")
+                        }
+                    }
+
+                    override fun onError(camera: CameraDevice, error: Int) {
+                        runCatching { camera.close() }
+                        closedSignal.complete(Unit)
+                        if (cont.isActive) {
+                            cont.resumeWithException(IllegalStateException("open error $error"))
+                        } else if (!intentionallyClosing && device === camera) {
+                            onStreamLost(CameraLifecyclePolicy.formatCameraError(error))
+                        }
+                    }
+                })
+            } catch (e: Throwable) {
+                closedSignal.complete(Unit)
+                if (cont.isActive) cont.resumeWithException(e)
+            }
         }
 
     private fun onStreamLost(why: String) {
+        if (intentionallyClosing) return
         statsJob?.cancel(); statsJob = null
         afTimeoutJob?.cancel(); afTimeoutJob = null
         afAutoReturnJob?.cancel(); afAutoReturnJob = null
+        cancelRamps()
+        stopSequence()
         session = null
         device = null
+        deviceClosedDeferred = null
         runCatching { rawReader?.close() }; rawReader = null
         runCatching { dummyReader?.close() }; dummyReader = null
+        if (dngActive || recording) {
+            val wasDng = dngActive
+            val wasRec = recording
+            recording = false
+            dngActive = false
+            stopAudioLevelsPolling()
+            recordingTarget = null
+            scope.launch(Dispatchers.IO) {
+                if (wasDng) runCatching { NativePipeline.stopDngSequence() }
+                else if (wasRec) runCatching { NativePipeline.stopEncoder() }
+            }
+        }
         _state.value = EngineState(EnginePhase.ERROR, message = why)
     }
 
     private suspend fun configureSession(dev: CameraDevice) {
-        rawReader?.close()
+        val (_, fh) = ensureThreadsAlive()
+        runCatching { rawReader?.close() }
         val reader = ImageReader.newInstance(
             rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, /*maxImages=*/6,
         )
         reader.setOnImageAvailableListener({ r ->
-            val img = r.acquireNextImage() ?: return@setOnImageAvailableListener
+            val img = try {
+                r.acquireNextImage()
+            } catch (_: IllegalStateException) {
+                // Reader closed concurrently during teardown/background switch.
+                null
+            } ?: return@setOnImageAvailableListener
             try {
                 val ts = img.timestamp
                 lastTsNs = ts
@@ -561,56 +732,85 @@ class Camera2Engine @Inject constructor(
                 if (recording && firstRecordedTsNs == 0L) firstRecordedTsNs = ts
                 val plane = img.planes[0]
                 NativePipeline.pushFrame(plane.buffer, plane.rowStride, ts)
+            } catch (_: IllegalStateException) {
+                // Image buffer invalidated during concurrent reader shutdown.
             } finally {
-                img.close()
+                runCatching { img.close() }
             }
-        }, frameHandler)
+        }, fh)
         rawReader = reader
 
         // The viewfinder renders from the RAW stream via GL, so no HAL preview
         // stream carries pixels. A small PRIVATE stream is still CONFIGURED
         // (never targeted by any request): without it the vivo HAL drops the
         // sensor into a ~20fps readout mode for RAW-only sessions.
-        dummyReader?.close()
+        runCatching { dummyReader?.close() }
         val dummy = ImageReader.newInstance(1920, 1080, ImageFormat.PRIVATE, 2)
         dummyReader = dummy
         session = suspendCancellableCoroutine { cont ->
-            val cfg = SessionConfiguration(
-                SessionConfiguration.SESSION_REGULAR,
-                listOf(OutputConfiguration(reader.surface), OutputConfiguration(dummy.surface)),
-                camExecutor,
-                object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(s: CameraCaptureSession) {
-                        if (cont.isActive) cont.resume(s)
-                    }
-                    override fun onConfigureFailed(s: CameraCaptureSession) {
-                        if (cont.isActive) cont.resumeWithException(IllegalStateException("session configure failed"))
-                    }
-                },
-            )
-            dev.createCaptureSession(cfg)
+            try {
+                val cfg = SessionConfiguration(
+                    SessionConfiguration.SESSION_REGULAR,
+                    listOf(OutputConfiguration(reader.surface), OutputConfiguration(dummy.surface)),
+                    camExecutor,
+                    object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(s: CameraCaptureSession) {
+                            if (cont.isActive) {
+                                cont.resume(s)
+                            } else {
+                                runCatching { s.close() }
+                            }
+                        }
+
+                        override fun onConfigureFailed(s: CameraCaptureSession) {
+                            if (cont.isActive) {
+                                cont.resumeWithException(IllegalStateException("session configure failed"))
+                            }
+                        }
+
+                        override fun onClosed(s: CameraCaptureSession) {
+                            if (cont.isActive) {
+                                cont.resumeWithException(IllegalStateException("session closed while configuring"))
+                            }
+                        }
+                    },
+                )
+                dev.createCaptureSession(cfg)
+            } catch (e: Throwable) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
         }
-        updateRepeating()
+        updateRepeatingNow()
     }
 
-    /** Rebuild + resubmit the repeating request from settings and ramp overrides. */
+    /** Rebuild + resubmit the repeating request from settings and ramp overrides off the main thread. */
     private fun updateRepeating() {
+        postToCamThread { updateRepeatingNow() }
+    }
+
+    private fun updateRepeatingNow() {
         val dev = device ?: return
         val s = session ?: return
+        if (rawReader == null || characteristics == null) return
+        val (ch, _) = ensureThreadsAlive()
         try {
-            s.setRepeatingRequest(buildRequest(dev, CaptureRequest.CONTROL_AF_TRIGGER_IDLE), captureCallback, camHandler)
+            s.setRepeatingRequest(buildRequest(dev, CaptureRequest.CONTROL_AF_TRIGGER_IDLE), captureCallback, ch)
         } catch (e: Exception) {
             Log.w(TAG, "setRepeatingRequest failed", e)
         }
     }
 
     private fun submitAfTrigger(trigger: Int) {
-        val dev = device ?: return
-        val s = session ?: return
-        try {
-            s.capture(buildRequest(dev, trigger), captureCallback, camHandler)
-        } catch (e: Exception) {
-            Log.w(TAG, "AF trigger capture failed", e)
+        postToCamThread {
+            val dev = device ?: return@postToCamThread
+            val s = session ?: return@postToCamThread
+            if (rawReader == null || characteristics == null) return@postToCamThread
+            val (ch, _) = ensureThreadsAlive()
+            try {
+                s.capture(buildRequest(dev, trigger), captureCallback, ch)
+            } catch (e: Exception) {
+                Log.w(TAG, "AF trigger capture failed", e)
+            }
         }
     }
 
@@ -823,77 +1023,90 @@ class Camera2Engine @Inject constructor(
         return b.build()
     }
 
-    override suspend fun applySettings(new: CaptureSettings) = restartLock.withLock {
-        val old = _settings.value
-        val sensor = _sensors.value.firstOrNull { it.id == new.sensorId } ?: activeSensor
-        var applied = new
-        if (sensor != null && (new.rawWidth == 0 || new.rawHeight == 0 ||
-                sensor.rawSizes.none { it.width == new.rawWidth && it.height == new.rawHeight })
-        ) {
-            val d = defaultRawSize(sensor)
-            applied = applied.copy(rawWidth = d.width, rawHeight = d.height)
-        }
-        if (applied.rawWidth.toLong() * applied.rawHeight * 2 > MAX_FRAME_BYTES) {
-            _state.value = _state.value.copy(
-                message = "${applied.rawWidth}x${applied.rawHeight} exceeds the RAW ring budget")
-            return
-        }
+    override suspend fun applySettings(new: CaptureSettings) = withContext(Dispatchers.IO) {
+        restartLock.withLock {
+            val old = _settings.value
+            val sensor = _sensors.value.firstOrNull { it.id == new.sensorId } ?: activeSensor
+            var applied = new
+            if (sensor != null && (new.rawWidth == 0 || new.rawHeight == 0 ||
+                    sensor.rawSizes.none { it.width == new.rawWidth && it.height == new.rawHeight })
+            ) {
+                val d = defaultRawSize(sensor)
+                applied = applied.copy(rawWidth = d.width, rawHeight = d.height)
+            }
+            if (applied.rawWidth.toLong() * applied.rawHeight * 2 > MAX_FRAME_BYTES) {
+                _state.value = _state.value.copy(
+                    message = "${applied.rawWidth}x${applied.rawHeight} exceeds the RAW ring budget")
+                return@withLock
+            }
 
-        val needsRestart = applied.sensorId != old.sensorId ||
-            applied.rawWidth != old.rawWidth || applied.rawHeight != old.rawHeight
-        if (needsRestart && recording) {
-            _state.value = _state.value.copy(message = "Stop recording before switching sensor/resolution")
-            return
-        }
-        if (needsRestart || applied.focusDiopters != old.focusDiopters) {
-            synchronized(afStateLock) {
-                afGeneration.incrementAndGet()
-                afTimeoutJob?.cancel(); afTimeoutJob = null
-                afAutoReturnJob?.cancel(); afAutoReturnJob = null
-                afLockedRequested = applied.focusDiopters >= 0f
-                manualAfOverrideMode = false
-                if (needsRestart) activeAfRegion = null
-                _focusState.value = if (applied.focusDiopters >= 0f && !needsRestart) {
-                    _focusState.value.copy(
-                        status = AfPointStatus.LOCKED,
-                        locked = true,
-                        focusDiopters = applied.focusDiopters,
-                        updatedAtMs = System.currentTimeMillis(),
-                    )
-                } else {
-                    FocusPointState(status = AfPointStatus.CONTINUOUS)
+            val needsRestart = applied.sensorId != old.sensorId ||
+                applied.rawWidth != old.rawWidth || applied.rawHeight != old.rawHeight
+            if (needsRestart && recording) {
+                _state.value = _state.value.copy(message = "Stop recording before switching sensor/resolution")
+                return@withLock
+            }
+            if (needsRestart || applied.focusDiopters != old.focusDiopters) {
+                synchronized(afStateLock) {
+                    afGeneration.incrementAndGet()
+                    afTimeoutJob?.cancel(); afTimeoutJob = null
+                    afAutoReturnJob?.cancel(); afAutoReturnJob = null
+                    afLockedRequested = applied.focusDiopters >= 0f
+                    manualAfOverrideMode = false
+                    if (needsRestart) activeAfRegion = null
+                    _focusState.value = if (applied.focusDiopters >= 0f && !needsRestart) {
+                        _focusState.value.copy(
+                            status = AfPointStatus.LOCKED,
+                            locked = true,
+                            focusDiopters = applied.focusDiopters,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    } else {
+                        FocusPointState(status = AfPointStatus.CONTINUOUS)
+                    }
                 }
             }
-        }
-        _settings.value = applied
-        pushLook()
-
-        if (needsRestart && _state.value.phase == EnginePhase.STREAMING) {
-            stopStreamInternal()
-            activeSensor = sensor
-            characteristics = sensor?.let { allChars[it.id] } ?: characteristics
-            rawSize = Size(applied.rawWidth, applied.rawHeight)
-            nativeReady = sensor != null && initNative(sensor, RawSize(applied.rawWidth, applied.rawHeight))
-            // Native init resets render-thread state; resend the look/IDT.
+            _settings.value = applied
             pushLook()
-            pushFilmLookIfPresent()
-            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
-            pushPreviewRotation()
-            openAndConfigure()
-        } else {
-            if (sensor != null) activeSensor = sensor
-            if (old.colorPipelineMode != applied.colorPipelineMode ||
-                old.acesIdt != applied.acesIdt ||
-                old.bakeFilmInVideo != applied.bakeFilmInVideo ||
-                old.filmPushEv != applied.filmPushEv ||
-                old.exposure.auto != applied.exposure.auto
-            ) {
-                pushFilmLookIfPresent(pushLut = old.colorPipelineMode != applied.colorPipelineMode)
+
+            if (needsRestart && _state.value.phase == EnginePhase.STREAMING) {
+                val gen = streamGen.incrementAndGet()
+                intentionallyClosing = false
+                _state.value = EngineState(EnginePhase.INITIALIZING)
+                stopStreamInternal()
+                activeSensor = sensor
+                characteristics = sensor?.let { allChars[it.id] } ?: characteristics
+                rawSize = Size(applied.rawWidth, applied.rawHeight)
+                nativeReady = sensor != null && initNative(sensor, RawSize(applied.rawWidth, applied.rawHeight))
+                // Native init resets render-thread state; resend the look/IDT.
+                pushLook()
+                pushFilmLookIfPresent()
+                NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+                pushPreviewRotation()
+                openAndConfigure(gen)
+            } else {
+                if (sensor != null) activeSensor = sensor
+                if (needsRestart && sensor != null) {
+                    // Sensor/resolution changed while IDLE/INITIALIZING: update target dimensions so
+                    // the next startStream() opens and configures native with the restored sensor.
+                    characteristics = allChars[sensor.id] ?: characteristics
+                    rawSize = Size(applied.rawWidth, applied.rawHeight)
+                    nativeReady = initNative(sensor, RawSize(applied.rawWidth, applied.rawHeight))
+                }
+                if (old.colorPipelineMode != applied.colorPipelineMode ||
+                    old.acesIdt != applied.acesIdt ||
+                    old.bakeFilmInVideo != applied.bakeFilmInVideo ||
+                    old.filmPushEv != applied.filmPushEv ||
+                    old.exposure.auto != applied.exposure.auto ||
+                    needsRestart
+                ) {
+                    pushFilmLookIfPresent(pushLut = old.colorPipelineMode != applied.colorPipelineMode || needsRestart)
+                }
+                if (old.wbWarmthOffset != applied.wbWarmthOffset) {
+                    NativePipeline.setWbGain(applyWbWarmth(lastWbGain))
+                }
+                updateRepeating()
             }
-            if (old.wbWarmthOffset != applied.wbWarmthOffset) {
-                NativePipeline.setWbGain(applyWbWarmth(lastWbGain))
-            }
-            updateRepeating()
         }
     }
 
@@ -1182,8 +1395,13 @@ class Camera2Engine @Inject constructor(
     }
 
     override suspend fun startRecording(target: RecordingTarget) {
-        check(_state.value.phase == EnginePhase.STREAMING) { "not streaming" }
-        check(nativeReady) { "native pipeline not ready" }
+        if (_state.value.phase != EnginePhase.STREAMING || !nativeReady || rawSize.width <= 0 || rawSize.height <= 0) {
+            Log.w(
+                TAG,
+                "startRecording ignored: phase=${_state.value.phase} nativeReady=$nativeReady raw=${rawSize.width}x${rawSize.height}",
+            )
+            return
+        }
         val cfg = _settings.value
         var ow: Int
         var oh: Int
@@ -1275,8 +1493,13 @@ class Camera2Engine @Inject constructor(
      * skips the video encoder entirely.
      */
     override fun startDngRecording(dir: File, stem: String): Boolean {
-        check(_state.value.phase == EnginePhase.STREAMING) { "not streaming" }
-        check(nativeReady) { "native pipeline not ready" }
+        if (_state.value.phase != EnginePhase.STREAMING || !nativeReady || rawSize.width <= 0 || rawSize.height <= 0) {
+            Log.w(
+                TAG,
+                "startDngRecording ignored: phase=${_state.value.phase} nativeReady=$nativeReady raw=${rawSize.width}x${rawSize.height}",
+            )
+            return false
+        }
         val sensor = activeSensor ?: return false
         val (colorMatrix1, illuminant1) = computeDngColorMatrix1()
         val gain = lastWbGain
@@ -1329,26 +1552,46 @@ class Camera2Engine @Inject constructor(
         stopSequence()
         afTimeoutJob?.cancel(); afTimeoutJob = null
         afAutoReturnJob?.cancel(); afAutoReturnJob = null
-        runCatching { session?.stopRepeating() }
-        runCatching { session?.close() }; session = null
+        val s = session
+        session = null
+        if (s != null) {
+            runCatching { s.stopRepeating() }
+            runCatching { s.abortCaptures() }
+            runCatching { s.close() }
+        }
         closeDevice()
-        runCatching { rawReader?.close() }; rawReader = null
-        runCatching { dummyReader?.close() }; dummyReader = null
+        val rr = rawReader; rawReader = null
+        runCatching { rr?.close() }
+        val dr = dummyReader; dummyReader = null
+        runCatching { dr?.close() }
         statsJob?.cancel(); statsJob = null
     }
 
     private suspend fun closeDevice() {
         val dev = device ?: return
+        val closed = deviceClosedDeferred
         device = null
-        // close() is async; give the HAL a beat so reopening doesn't race.
-        dev.close()
-        delay(150)
+        deviceClosedDeferred = null
+        // close() is async and can block Binder on BBK/vivo HALs; always runs on Dispatchers.IO.
+        runCatching { dev.close() }
+        if (closed != null) {
+            withTimeoutOrNull(CameraLifecyclePolicy.CLOSE_DEVICE_WAIT_MS) { closed.await() }
+        }
+        // Brief settle beat so the HAL releases the physical sensor before any immediate reopen.
+        delay(80)
     }
 
-    override suspend fun stopStream() = restartLock.withLock {
+    override suspend fun stopStream() {
+        // Abort any in-flight open/retry loop immediately without waiting for restartLock.
         intentionallyClosing = true
-        stopStreamInternal()
-        _state.value = EngineState(EnginePhase.IDLE)
+        streamGen.incrementAndGet()
+        withContext(Dispatchers.IO) {
+            restartLock.withLock {
+                intentionallyClosing = true
+                stopStreamInternal()
+                _state.value = EngineState(EnginePhase.IDLE)
+            }
+        }
     }
 
     override fun tapToFocus(
@@ -1751,12 +1994,32 @@ class Camera2Engine @Inject constructor(
     }
 
     override fun close() {
-        scope.launch {
+        intentionallyClosing = true
+        val closeGen = streamGen.incrementAndGet()
+        scope.launch(Dispatchers.IO) {
+            if (closeGen != streamGen.get()) return@launch
             if (dngActive) stopDngRecording() else if (recording) stopRecording()
-            stopStream()
-            if (nativeReady) NativePipeline.release()
-            camThread.quitSafely()
-            frameThread.quitSafely()
+            restartLock.withLock {
+                if (closeGen != streamGen.get()) return@withLock
+                intentionallyClosing = true
+                stopStreamInternal()
+                if (nativeReady) {
+                    nativeReady = false
+                    NativePipeline.release()
+                }
+                _state.value = EngineState(EnginePhase.IDLE)
+                // Quit threads safely and clear references so this @Singleton can
+                // cleanly revive fresh HandlerThreads if MainActivity is recreated
+                // in the same OS process.
+                synchronized(threadLock) {
+                    camThread?.quitSafely()
+                    frameThread?.quitSafely()
+                    camThread = null
+                    camHandler = null
+                    frameThread = null
+                    frameHandler = null
+                }
+            }
         }
     }
 

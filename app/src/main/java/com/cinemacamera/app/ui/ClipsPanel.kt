@@ -2,6 +2,8 @@ package com.cinemacamera.app.ui
 
 import android.content.Intent
 import android.media.MediaMetadataRetriever
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -20,10 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +34,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.cinemacamera.app.CinemaDngExporter
+import com.cinemacamera.app.DngExportProgress
 import com.cinemacamera.app.MainViewModel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -57,9 +62,56 @@ private data class DngClipItem(
 @Composable
 fun ClipsDeck(viewModel: MainViewModel) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var clips by remember { mutableStateOf<List<ClipItem>>(emptyList()) }
     var dngClips by remember { mutableStateOf<List<DngClipItem>>(emptyList()) }
     var refreshToken by remember { mutableIntStateOf(0) }
+    var pendingDngExportDir by remember { mutableStateOf<File?>(null) }
+    val dngExportProgress = remember { mutableStateMapOf<String, DngExportProgress>() }
+    val dngExportDone = remember { mutableStateMapOf<String, Boolean>() }
+
+    fun launchDngCopy(dir: File, treeUri: android.net.Uri) {
+        val key = dir.path
+        if (dngExportProgress.containsKey(key)) return
+        dngExportDone.remove(key)
+        dngExportProgress[key] = DngExportProgress(0, 0)
+        scope.launch {
+            val ok = viewModel.exportDngClip(dir, treeUri) { progress ->
+                dngExportProgress[key] = progress
+            }
+            dngExportProgress.remove(key)
+            if (ok) {
+                dngExportDone[key] = true
+            }
+        }
+    }
+
+    val dngTreePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        val pending = pendingDngExportDir
+        pendingDngExportDir = null
+        if (uri == null) {
+            if (pending != null) {
+                viewModel.uiMessage.value = "Select Movies folder to export to Movies/Halide/${pending.name}"
+            }
+            return@rememberLauncherForActivityResult
+        }
+        if (viewModel.saveDngExportTreeUri(uri) && pending != null) {
+            launchDngCopy(pending, uri)
+        }
+    }
+
+    fun requestDngExport(dir: File) {
+        val existingUri = viewModel.validDngExportTreeUri()
+        if (existingUri != null) {
+            launchDngCopy(dir, existingUri)
+        } else {
+            pendingDngExportDir = dir
+            viewModel.uiMessage.value = "Choose Movies folder — sequence saves to Movies/Halide/${dir.name}"
+            dngTreePicker.launch(CinemaDngExporter.initialMoviesUri())
+        }
+    }
 
     LaunchedEffect(refreshToken) {
         withContext(Dispatchers.IO) {
@@ -102,8 +154,12 @@ fun ClipsDeck(viewModel: MainViewModel) {
     dngClips.forEach { clip ->
         DngClipRow(
             clip = clip,
+            exportProgress = dngExportProgress[clip.dir.path],
+            exported = dngExportDone[clip.dir.path] == true,
+            onExport = { requestDngExport(clip.dir) },
             onDelete = {
                 viewModel.deleteDngClip(clip.dir)
+                dngExportDone.remove(clip.dir.path)
                 refreshToken++
             },
         )
@@ -200,10 +256,17 @@ private fun ClipRow(
     }
 }
 
-/** CinemaDNG take row: no EXPORT (folder download isn't supported), DELETE removes the whole folder. */
+/** CinemaDNG take row: EXPORT copies the full sequence to Movies/Halide/<take-name>, DELETE removes the whole folder. */
 @Composable
-private fun DngClipRow(clip: DngClipItem, onDelete: () -> Unit) {
+private fun DngClipRow(
+    clip: DngClipItem,
+    exportProgress: DngExportProgress?,
+    exported: Boolean,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var confirming by remember(clip.dir.path) { mutableStateOf(false) }
+    val isExporting = exportProgress != null
 
     Row(
         modifier = Modifier
@@ -220,11 +283,24 @@ private fun DngClipRow(clip: DngClipItem, onDelete: () -> Unit) {
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        PillButton(text = "EXPORT", color = TextFaint, enabled = false, onClick = {})
+        val exportLabel = when {
+            exportProgress != null && exportProgress.totalFiles > 0 ->
+                "${exportProgress.copiedFiles}/${exportProgress.totalFiles}"
+            exportProgress != null -> "EXPORTING"
+            exported -> "DONE"
+            else -> "EXPORT"
+        }
+        PillButton(
+            text = exportLabel,
+            color = if (isExporting) TextDim else TextPrimary,
+            enabled = !isExporting && !exported,
+            onClick = onExport,
+        )
         Spacer(modifier = Modifier.width(8.dp))
         PillButton(
             text = if (confirming) "CONFIRM?" else "DELETE",
             color = SpecRedText,
+            enabled = !isExporting,
             onClick = { if (confirming) onDelete() else confirming = true },
         )
     }

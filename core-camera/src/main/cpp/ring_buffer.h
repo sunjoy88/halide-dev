@@ -30,7 +30,10 @@ public:
 private:
     int width_ = 0, height_ = 0, slots_ = 0;
     size_t frameBytes_ = 0;
-    std::vector<std::unique_ptr<uint8_t[]>> buf_;
+    uint64_t gen_ = 0;
+    uint64_t poppedGen_ = 0;
+    std::vector<std::shared_ptr<uint8_t>> buf_;
+    std::shared_ptr<uint8_t> poppedBuf_;
     std::vector<int64_t> ts_;
     int head_ = 0, tail_ = 0, count_ = 0;
     std::mutex m_;

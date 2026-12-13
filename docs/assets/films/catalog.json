@@ -1,7 +1,7 @@
 {
   "version": 1,
   "gridSize": 33,
-  "count": 69,
+  "count": 70,
   "stocks": [
     {
       "index": 0,
@@ -2829,6 +2829,48 @@
         "accent": "#FF4D6D",
         "text": "#FFF8F0",
         "num": "#F4AD29",
+        "numText": "400"
+      }
+    },
+    {
+      "index": 69,
+      "key": "lomochrome92",
+      "brand": "LOMOGRAPHY",
+      "name": "Color '92",
+      "fullName": "LomoChrome Color '92",
+      "process": "C-41",
+      "kind": "neg",
+      "group": "COLOUR",
+      "desc": "90s nostalgic C-41: cool daylight, olive shadows, rich grain",
+      "boxIso": 400,
+      "balanceKelvin": 5500,
+      "slide": false,
+      "ev": 0.1,
+      "halation": 0.24,
+      "halThr": 0.92,
+      "halTint": [
+        1.0,
+        0.34,
+        0.1
+      ],
+      "grain": 0.026,
+      "grainSize": 1.18,
+      "mono": false,
+      "monoMix": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "source": "look",
+      "state": "calibrated",
+      "lookHash": 2108978755,
+      "lutFile": "luts/LOOK69.LUT",
+      "badge": {
+        "bg": "#8B6F42",
+        "band": "#1A1917",
+        "accent": "#D4BC74",
+        "text": "#F7F4EC",
+        "num": "#D4BC74",
         "numText": "400"
       }
     }

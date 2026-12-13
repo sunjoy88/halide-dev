@@ -94,7 +94,7 @@ async function initFilmCatalogue() {
     stocks = Array.isArray(data.stocks) ? data.stocks : [];
   } catch (err) {
     if (gridEl) {
-      gridEl.innerHTML = `<p class="halide-film-empty">Unable to load the 69-stock film catalog right now. Please view this page over HTTP/HTTPS.</p>`;
+      gridEl.innerHTML = `<p class="halide-film-empty">Unable to load the 70-stock film catalog right now. Please view this page over HTTP/HTTPS.</p>`;
     }
     return;
   }

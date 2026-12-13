@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cinemacamera.camera.CameraLifecyclePolicy
 import com.cinemacamera.camera.NativePipeline
 import com.cinemacamera.domain.CameraEngine
 import com.cinemacamera.domain.CaptureSettings
@@ -206,9 +207,12 @@ class MainViewModel @Inject constructor(
 
     private var permissionsGranted = false
     private var engineInitialized = false
-    private var streamStarted = false
     @Volatile private var isAppForeground = true
+    @Volatile private var latestPreviewSurface: Surface? = null
+    @Volatile private var forceRestartRequested = false
     private var autoRecoveryAttempted = false
+    private var reconcileRequested = false
+    private var initJob: Job? = null
     private var lifecycleJob: Job? = null
     private var waveformJob: Job? = null
     private var zoomSwitchJob: Job? = null
@@ -242,9 +246,11 @@ class MainViewModel @Inject constructor(
 
     private var activeTake: ActiveTake? = null
 
+    private var recordingTransitionInFlight = false
+
     init {
         viewModelScope.launch {
-            gimbal.recordTrigger.collect { toggleRecording() }
+            gimbal.recordTrigger.collect { onHardwareShutterTrigger() }
         }
         presets.value = presetsRepo.list()
         lutNames.value = lutRepo.list()
@@ -279,7 +285,7 @@ class MainViewModel @Inject constructor(
         }
         viewModelScope.launch {
             while (true) {
-                deviceHealth.value = readDeviceHealth()
+                deviceHealth.value = withContext(Dispatchers.IO) { readDeviceHealth() }
                 delay(5_000)
             }
         }
@@ -319,7 +325,7 @@ class MainViewModel @Inject constructor(
     fun onPermissionsGranted(micGranted: Boolean = true) {
         if (permissionsGranted) return
         permissionsGranted = true
-        viewModelScope.launch {
+        initJob = viewModelScope.launch {
             probeReport.value = engine.initialize()
             engineInitialized = true
             // Restore persisted CaptureSettings (if any) over engine.initialize()'s
@@ -337,44 +343,40 @@ class MainViewModel @Inject constructor(
                 applyAndPersist(engine.settings.value.copy(audioEnabled = false))
                 uiMessage.value = "Microphone permission denied — recording video only"
             }
-            gimbal.start()
-            remoteServer.start(this@MainViewModel)
-            if (!streamStarted && isAppForeground) {
-                streamStarted = true
-                engine.startStream(null)
+            // Start auxiliary links off the Main thread and never let a port/BT
+            // failure abort camera stream startup.
+            withContext(Dispatchers.IO) {
+                runCatching { gimbal.start() }
+                    .onFailure { Log.w("MainViewModel", "Gimbal start failed", it) }
+                runCatching { remoteServer.start(this@MainViewModel) }
+                    .onFailure { Log.w("MainViewModel", "Remote server start failed", it) }
             }
+            scheduleLifecycleReconcile()
         }
     }
 
     fun onAppBackgrounded() {
         isAppForeground = false
+        forceRestartRequested = false
         zoomSwitchJob?.cancel()
-        if (!permissionsGranted || !engineInitialized) return
-        val prev = lifecycleJob
-        lifecycleJob = viewModelScope.launch {
-            prev?.join()
-            if (isRecording.value) {
-                stopActiveRecordingInternal()
-            }
-            engine.stopStream()
-        }
+        engine.cancelPendingStart()
+        if (!permissionsGranted) return
+        scheduleLifecycleReconcile()
     }
 
     fun onAppForegrounded() {
         isAppForeground = true
-        if (!permissionsGranted || !engineInitialized) return
-        val phase = engine.state.value.phase
-        val needsStart = phase == EnginePhase.IDLE || (phase == EnginePhase.ERROR && !autoRecoveryAttempted)
-        if (!needsStart) return
-        if (phase == EnginePhase.ERROR) autoRecoveryAttempted = true
-        launchStreamRestart()
+        if (!permissionsGranted) return
+        scheduleLifecycleReconcile()
     }
 
     fun retryCameraStream() {
-        if (!permissionsGranted || !engineInitialized) return
+        if (!permissionsGranted) return
         autoRecoveryAttempted = false
         uiMessage.value = null
-        launchStreamRestart()
+        isAppForeground = true
+        forceRestartRequested = true
+        scheduleLifecycleReconcile()
     }
 
     fun openFeedbackSheet(
@@ -466,19 +468,57 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    private fun launchStreamRestart() {
-        val prev = lifecycleJob
+    /**
+     * Serialized desired-state reconciler for foreground/background transitions.
+     * Ensures rapid app switches, backgrounding mid-init, or surface recreation
+     * never drop a resume event or leave the engine stranded in INITIALIZING/IDLE.
+     */
+    private fun scheduleLifecycleReconcile() {
+        reconcileRequested = true
+        if (lifecycleJob?.isActive == true) return
         lifecycleJob = viewModelScope.launch {
-            prev?.join()
-            if (!isAppForeground) return@launch
-            streamStarted = true
-            engine.startStream(null)
-            pushActiveFilmLook(reloadLut = true)
-            engine.setScopeConfig(scopeConfig.value)
-            val topo = zoomTopology.value
-            val currentId = engine.settings.value.sensorId
-            val resolved = OpticalZoomMapper.resolveZoom(topo, uiZoomRatio.value, lockedSensorId = currentId)
-            engine.setZoomRatio(resolved.sensorDigitalZoom)
+            initJob?.join()
+            if (!engineInitialized) return@launch
+            while (reconcileRequested) {
+                reconcileRequested = false
+                if (!isAppForeground) {
+                    if (isRecording.value) {
+                        stopActiveRecordingInternal()
+                    }
+                    if (engine.state.value.phase != EnginePhase.IDLE) {
+                        engine.stopStream()
+                    }
+                    continue
+                }
+
+                val forced = forceRestartRequested
+                forceRestartRequested = false
+                val phase = engine.state.value.phase
+                val needsStart = forced || CameraLifecyclePolicy.shouldStartOnForeground(
+                    phase = phase,
+                    autoRecoveryAttempted = autoRecoveryAttempted,
+                    hasPendingStop = false,
+                )
+                if (!needsStart) continue
+                if (phase == EnginePhase.ERROR && !forced) {
+                    autoRecoveryAttempted = true
+                }
+                val surface = latestPreviewSurface?.takeIf { it.isValid }
+                engine.startStream(surface)
+                if (!isAppForeground) {
+                    reconcileRequested = true
+                    continue
+                }
+                if (engine.state.value.phase == EnginePhase.STREAMING) {
+                    latestPreviewSurface?.takeIf { it.isValid }?.let { engine.setPreviewSurface(it) }
+                    pushActiveFilmLook(reloadLut = true)
+                    engine.setScopeConfig(scopeConfig.value)
+                    val topo = zoomTopology.value
+                    val currentId = engine.settings.value.sensorId
+                    val resolved = OpticalZoomMapper.resolveZoom(topo, uiZoomRatio.value, lockedSensorId = currentId)
+                    engine.setZoomRatio(resolved.sensorDigitalZoom)
+                }
+            }
         }
     }
 
@@ -529,9 +569,16 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun onPreviewSurfaceAvailable(surface: Surface) = engine.setPreviewSurface(surface)
+    fun onPreviewSurfaceAvailable(surface: Surface) {
+        if (!surface.isValid) return
+        latestPreviewSurface = surface
+        engine.setPreviewSurface(surface)
+    }
 
-    fun onPreviewSurfaceDestroyed() = engine.setPreviewSurface(null)
+    fun onPreviewSurfaceDestroyed() {
+        latestPreviewSurface = null
+        engine.setPreviewSurface(null)
+    }
 
     // --- Settings --------------------------------------------------------
 
@@ -680,6 +727,10 @@ class MainViewModel @Inject constructor(
 
     fun captureStillPhoto() {
         if (isCapturingPhoto.value) return
+        if (engine.state.value.phase != EnginePhase.STREAMING) {
+            uiMessage.value = "Camera is initializing — wait for viewfinder"
+            return
+        }
         val roll = rollState.value
         if (roll.enabled && roll.isFull) {
             uiMessage.value = "Roll #${roll.rollNumber} is full (${roll.capacity}/${roll.capacity}) — develop or load new roll"
@@ -953,106 +1004,151 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun toggleRecording() {
+    private fun onHardwareShutterTrigger() {
         if (isRecording.value) {
-            viewModelScope.launch { stopActiveRecordingInternal() }
+            toggleRecording()
+            return
+        }
+        if (engine.state.value.phase != EnginePhase.STREAMING) return
+        if (engine.settings.value.captureMode == CaptureMode.VIDEO) {
+            toggleRecording()
         } else {
+            captureStillPhoto()
+        }
+    }
+
+    fun toggleRecording() {
+        if (recordingTransitionInFlight) return
+        if (isRecording.value) {
+            recordingTransitionInFlight = true
             viewModelScope.launch {
-                val clipsDir = clipsDir()
-                clipsDir.mkdirs()
-                val slate = slateInfo.value
-                val settingsNow = engine.settings.value
-                val stateNow = engine.state.value
-                val startTc = timecodeSource.currentTimecode(settingsNow.fps)
-                recordingStartTimecode.value = startTc
-                val sensorNow = engine.sensors.value.find { it.id == settingsNow.sensorId }
-                    ?: engine.sensors.value.firstOrNull()
-
-                if (settingsNow.outputMode == OutputMode.CINEMA_DNG) {
-                    var stem = slate.fileStem()
-                    if (File(clipsDir, stem).exists()) {
-                        // Defensive: don't clobber an existing take with the same slate.
-                        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                        stem = "${stem}_$timestamp"
-                    }
-                    val dngDir = File(clipsDir, stem)
-                    dngDir.mkdirs()
-                    val gcsvFile = File(dngDir, "$stem.gcsv")
-                    val jsonFile = File(dngDir, "$stem.json")
-
-                    activeTake = ActiveTake(
-                        slate = slate,
-                        outputMode = OutputMode.CINEMA_DNG,
-                        videoFile = dngDir,
-                        gcsvFile = gcsvFile,
-                        jsonFile = jsonFile,
-                        createdAt = Instant.now().toString(),
-                        timecodeStart = startTc.toString(),
-                        fps = settingsNow.fps,
-                        width = stateNow.rawWidth,
-                        height = stateNow.rawHeight,
-                        logProfile = settingsNow.logProfile.name,
-                        focalLengthMm = sensorNow?.focalLengthMm ?: 0f,
-                        sensorWidthMm = sensorNow?.sensorWidthMm ?: 0f,
-                        sensorHeightMm = sensorNow?.sensorHeightMm ?: 0f,
-                        focusDiopters = settingsNow.focusDiopters,
-                        exposure = settingsNow.exposure,
-                    )
-
-                    motion.startSession(gcsvFile)
-                    motion.setTimecodeStart(startTc.toString())
-                    val ok = engine.startDngRecording(dngDir, stem)
-                    if (!ok) {
-                        uiMessage.value = "DNG recording start failed"
-                        activeTake = null
+                try {
+                    stopActiveRecordingInternal()
+                } finally {
+                    recordingTransitionInFlight = false
+                }
+            }
+        } else {
+            val preflight = engine.state.value
+            if (preflight.phase != EnginePhase.STREAMING || preflight.rawWidth <= 0 || preflight.rawHeight <= 0) {
+                uiMessage.value = "Camera is initializing — try again in a moment"
+                return
+            }
+            recordingTransitionInFlight = true
+            viewModelScope.launch {
+                try {
+                    val stateNow = engine.state.value
+                    if (stateNow.phase != EnginePhase.STREAMING || stateNow.rawWidth <= 0 || stateNow.rawHeight <= 0) {
+                        uiMessage.value = "Camera is initializing — try again in a moment"
                         return@launch
                     }
-                } else {
-                    var stem = slate.fileStem()
-                    if (File(clipsDir, "$stem.mp4").exists() || File(clipsDir, "$stem.gcsv").exists()) {
-                        // Defensive: don't clobber an existing take with the same slate.
-                        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                        stem = "${stem}_$timestamp"
-                    }
-                    val videoFile = File(clipsDir, "$stem.mp4")
-                    val gcsvFile = File(clipsDir, "$stem.gcsv")
-                    val jsonFile = File(clipsDir, "$stem.json")
+                    val clipsDir = clipsDir()
+                    clipsDir.mkdirs()
+                    val slate = slateInfo.value
+                    val settingsNow = engine.settings.value
+                    val startTc = timecodeSource.currentTimecode(settingsNow.fps)
+                    recordingStartTimecode.value = startTc
+                    val sensorNow = engine.sensors.value.find { it.id == settingsNow.sensorId }
+                        ?: engine.sensors.value.firstOrNull()
 
-                    activeTake = ActiveTake(
-                        slate = slate,
-                        outputMode = OutputMode.VIDEO,
-                        videoFile = videoFile,
-                        gcsvFile = gcsvFile,
-                        jsonFile = jsonFile,
-                        createdAt = Instant.now().toString(),
-                        timecodeStart = startTc.toString(),
-                        fps = settingsNow.fps,
-                        width = stateNow.rawWidth,
-                        height = stateNow.rawHeight,
-                        logProfile = settingsNow.logProfile.name,
-                        focalLengthMm = sensorNow?.focalLengthMm ?: 0f,
-                        sensorWidthMm = sensorNow?.sensorWidthMm ?: 0f,
-                        sensorHeightMm = sensorNow?.sensorHeightMm ?: 0f,
-                        focusDiopters = settingsNow.focusDiopters,
-                        exposure = settingsNow.exposure,
-                    )
-
-                    motion.startSession(gcsvFile)
-                    motion.setTimecodeStart(startTc.toString())
-                    engine.startRecording(RecordingTarget(videoFile, gcsvFile))
-                }
-
-                launch {
-                    var waitedMs = 0L
-                    while (waitedMs < 3_000L) {
-                        val ts = engine.firstRecordedFrameTimestampNs()
-                        if (ts != 0L) {
-                            motion.setFrameAnchor(ts)
-                            break
+                    if (settingsNow.outputMode == OutputMode.CINEMA_DNG) {
+                        var stem = slate.fileStem()
+                        if (File(clipsDir, stem).exists()) {
+                            // Defensive: don't clobber an existing take with the same slate.
+                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                            stem = "${stem}_$timestamp"
                         }
-                        delay(50)
-                        waitedMs += 50
+                        val dngDir = File(clipsDir, stem)
+                        dngDir.mkdirs()
+                        val gcsvFile = File(dngDir, "$stem.gcsv")
+                        val jsonFile = File(dngDir, "$stem.json")
+
+                        activeTake = ActiveTake(
+                            slate = slate,
+                            outputMode = OutputMode.CINEMA_DNG,
+                            videoFile = dngDir,
+                            gcsvFile = gcsvFile,
+                            jsonFile = jsonFile,
+                            createdAt = Instant.now().toString(),
+                            timecodeStart = startTc.toString(),
+                            fps = settingsNow.fps,
+                            width = stateNow.rawWidth,
+                            height = stateNow.rawHeight,
+                            logProfile = settingsNow.logProfile.name,
+                            focalLengthMm = sensorNow?.focalLengthMm ?: 0f,
+                            sensorWidthMm = sensorNow?.sensorWidthMm ?: 0f,
+                            sensorHeightMm = sensorNow?.sensorHeightMm ?: 0f,
+                            focusDiopters = settingsNow.focusDiopters,
+                            exposure = settingsNow.exposure,
+                        )
+
+                        motion.startSession(gcsvFile)
+                        motion.setTimecodeStart(startTc.toString())
+                        val ok = engine.startDngRecording(dngDir, stem)
+                        if (!ok) {
+                            motion.stopSession()
+                            runCatching { gcsvFile.delete() }
+                            runCatching { dngDir.delete() }
+                            uiMessage.value = "DNG recording start failed"
+                            activeTake = null
+                            return@launch
+                        }
+                    } else {
+                        var stem = slate.fileStem()
+                        if (File(clipsDir, "$stem.mp4").exists() || File(clipsDir, "$stem.gcsv").exists()) {
+                            // Defensive: don't clobber an existing take with the same slate.
+                            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                            stem = "${stem}_$timestamp"
+                        }
+                        val videoFile = File(clipsDir, "$stem.mp4")
+                        val gcsvFile = File(clipsDir, "$stem.gcsv")
+                        val jsonFile = File(clipsDir, "$stem.json")
+
+                        activeTake = ActiveTake(
+                            slate = slate,
+                            outputMode = OutputMode.VIDEO,
+                            videoFile = videoFile,
+                            gcsvFile = gcsvFile,
+                            jsonFile = jsonFile,
+                            createdAt = Instant.now().toString(),
+                            timecodeStart = startTc.toString(),
+                            fps = settingsNow.fps,
+                            width = stateNow.rawWidth,
+                            height = stateNow.rawHeight,
+                            logProfile = settingsNow.logProfile.name,
+                            focalLengthMm = sensorNow?.focalLengthMm ?: 0f,
+                            sensorWidthMm = sensorNow?.sensorWidthMm ?: 0f,
+                            sensorHeightMm = sensorNow?.sensorHeightMm ?: 0f,
+                            focusDiopters = settingsNow.focusDiopters,
+                            exposure = settingsNow.exposure,
+                        )
+
+                        motion.startSession(gcsvFile)
+                        motion.setTimecodeStart(startTc.toString())
+                        engine.startRecording(RecordingTarget(videoFile, gcsvFile))
+                        if (engine.state.value.phase != EnginePhase.RECORDING) {
+                            motion.stopSession()
+                            runCatching { gcsvFile.delete() }
+                            activeTake = null
+                            uiMessage.value = engine.state.value.message ?: "Recording start failed — camera not streaming"
+                            return@launch
+                        }
                     }
+
+                    launch {
+                        var waitedMs = 0L
+                        while (waitedMs < 3_000L) {
+                            val ts = engine.firstRecordedFrameTimestampNs()
+                            if (ts != 0L) {
+                                motion.setFrameAnchor(ts)
+                                break
+                            }
+                            delay(50)
+                            waitedMs += 50
+                        }
+                    }
+                } finally {
+                    recordingTransitionInFlight = false
                 }
             }
         }
@@ -1170,6 +1266,61 @@ class MainViewModel @Inject constructor(
         result.isSuccess
     }
 
+    /** Returns the persisted CinemaDNG export tree URI (Movies or Movies/Halide) if still valid. */
+    fun validDngExportTreeUri(): Uri? {
+        val raw = settingsStore.loadDngExportTreeUri() ?: return null
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+        if (!CinemaDngExporter.hasValidTreePermission(context, uri)) {
+            settingsStore.saveDngExportTreeUri(null)
+            return null
+        }
+        return uri
+    }
+
+    /** Persists user-granted SAF tree permission for exporting CinemaDNG sequences to Movies/Halide. */
+    fun saveDngExportTreeUri(treeUri: Uri): Boolean {
+        return runCatching {
+            CinemaDngExporter.persistTreePermission(context, treeUri)
+            settingsStore.saveDngExportTreeUri(treeUri.toString())
+        }.onFailure { e ->
+            Log.w("MainViewModel", "Failed to persist DNG export folder permission", e)
+            uiMessage.value = "Could not save folder permission: ${e.message}"
+        }.isSuccess
+    }
+
+    /**
+     * Copies a CinemaDNG take folder (all .dng frames + .gcsv + .json sidecars) into
+     * `Movies/Halide/<take-name>/` via the persisted SAF tree URI. Originals stay put.
+     */
+    suspend fun exportDngClip(
+        takeDir: File,
+        treeUri: Uri,
+        onProgress: (DngExportProgress) -> Unit = {},
+    ): Boolean = withContext(Dispatchers.IO) {
+        val result = runCatching {
+            CinemaDngExporter.exportTake(
+                context = context,
+                takeDir = takeDir,
+                treeUri = treeUri,
+                onProgress = { progress ->
+                    viewModelScope.launch(Dispatchers.Main) { onProgress(progress) }
+                },
+            )
+        }
+        withContext(Dispatchers.Main) {
+            result.onSuccess { res ->
+                uiMessage.value = "Exported ${res.copiedFiles} files to ${res.destinationLabel}"
+            }.onFailure { e ->
+                Log.w("MainViewModel", "CinemaDNG export failed for ${takeDir.name}", e)
+                if (e is SecurityException) {
+                    settingsStore.saveDngExportTreeUri(null)
+                }
+                uiMessage.value = "CinemaDNG export failed: ${e.message}"
+            }
+        }
+        result.isSuccess
+    }
+
     /** Deletes a take's mp4 + gcsv + json sidecar (if present) and refreshes the clips listing. */
     fun deleteClip(videoFile: File) {
         videoFile.delete()
@@ -1184,10 +1335,18 @@ class MainViewModel @Inject constructor(
         uiMessage.value = "Deleted ${dir.name}"
     }
 
-    /** Delegates hardware key events to the gimbal link's HID record trigger. */
-    fun onKeyEvent(keyCode: Int, isDown: Boolean): Boolean = gimbal.onKeyEvent(keyCode, isDown)
+    /** Delegates hardware key events to the gimbal/volume shutter only while viewfinder is streaming or recording. */
+    fun onKeyEvent(keyCode: Int, isDown: Boolean): Boolean {
+        if (engine.state.value.phase != EnginePhase.STREAMING && !isRecording.value) {
+            return false
+        }
+        return gimbal.onKeyEvent(keyCode, isDown)
+    }
 
     override fun onCleared() {
+        isAppForeground = false
+        latestPreviewSurface = null
+        engine.cancelPendingStart()
         engine.close()
         gimbal.stop()
         remoteServer.stop()

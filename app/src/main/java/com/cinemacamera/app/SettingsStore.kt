@@ -75,6 +75,23 @@ class SettingsStore @Inject constructor(
         }.getOrNull()
     }
 
+    fun saveDngExportTreeUri(uriString: String?) {
+        val merged = readRawJson()
+        if (uriString.isNullOrBlank()) {
+            merged.remove("dngExportTreeUri")
+        } else {
+            merged.put("dngExportTreeUri", uriString)
+        }
+        file.writeText(merged.toString(2))
+    }
+
+    fun loadDngExportTreeUri(): String? {
+        if (!file.exists()) return null
+        return runCatching {
+            JSONObject(file.readText()).optString("dngExportTreeUri").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
     private fun write(s: CaptureSettings): JSONObject = JSONObject().apply {
         put("sensorId", s.sensorId ?: JSONObject.NULL)
         put("rawWidth", s.rawWidth)

@@ -50,6 +50,7 @@ class HidGimbalLink @Inject constructor(
 
     @SuppressLint("MissingPermission")
     override fun start() {
+        stop()
         if (!hasBluetoothConnectPermission()) return
 
         try {

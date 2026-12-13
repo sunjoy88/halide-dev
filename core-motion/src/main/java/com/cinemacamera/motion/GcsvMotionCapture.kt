@@ -125,19 +125,19 @@ class GcsvMotionCapture @Inject constructor(
         // no-op
     }
 
-    override suspend fun stopSession(): Long {
-        if (!sessionActive) return 0
+    override suspend fun stopSession(): Long = withContext(Dispatchers.IO) {
+        if (!sessionActive) return@withContext 0L
 
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager.unregisterListener(this@GcsvMotionCapture) }
         val thread = handlerThread
         handlerThread = null
         thread?.quitSafely()
-        thread?.join()
+        runCatching { thread?.join(1_000L) }
 
         sessionActive = false
         _sampleCount.value = totalSamples
 
-        val gcsvFile = pendingGcsvFile ?: return 0
+        val gcsvFile = pendingGcsvFile ?: return@withContext 0L
         pendingGcsvFile = null
 
         val localGyroTs = gyroTs
@@ -151,7 +151,7 @@ class GcsvMotionCapture @Inject constructor(
         val anchor = frameAnchorNs ?: (localGyroTs.firstOrNull() ?: 0L)
         val tcStart = timecodeStart
 
-        return withContext(Dispatchers.IO) {
+        run {
             var rowCount = 0L
             gcsvFile.parentFile?.mkdirs()
             BufferedWriter(FileWriter(gcsvFile)).use { writer ->

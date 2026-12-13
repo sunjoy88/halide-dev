@@ -380,6 +380,12 @@ bool GlDebayer::configureSource(int rawW, int rawH, float blackLevel,
 }
 
 void GlDebayer::setPreviewWindow(ANativeWindow* window) {
+    if (window != nullptr && window == previewWindow_ && previewSurface_ != EGL_NO_SURFACE) {
+        // Same SurfaceHolder window (e.g. surfaceChanged immediately after surfaceCreated):
+        // drop the extra ref and keep the live EGLSurface intact.
+        ANativeWindow_release(window);
+        return;
+    }
     if (previewSurface_ != EGL_NO_SURFACE) {
         eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
         eglDestroySurface(display_, previewSurface_);
@@ -480,14 +486,31 @@ void GlDebayer::applyUniforms(const LookParams& look, bool scopes, bool allowLut
 bool GlDebayer::drawPreview(const LookParams& look) {
     if (previewSurface_ == EGL_NO_SURFACE) return false;
     if (!eglMakeCurrent(display_, previewSurface_, previewSurface_, context_)) {
-        LOGE("GlDebayer: preview makeCurrent 0x%x", eglGetError());
+        EGLint err = eglGetError();
+        LOGE("GlDebayer: preview makeCurrent 0x%x", err);
+        eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
+        if (err == EGL_BAD_SURFACE || err == EGL_BAD_NATIVE_WINDOW) {
+            eglDestroySurface(display_, previewSurface_);
+            previewSurface_ = EGL_NO_SURFACE;
+            if (previewWindow_) { ANativeWindow_release(previewWindow_); previewWindow_ = nullptr; }
+        }
         return false;
     }
     // Never block the encode path on display vsync.
     eglSwapInterval(display_, 0);
     if (look.filmEnabled) {
         prepareFilmFrame(look);
-        eglMakeCurrent(display_, previewSurface_, previewSurface_, context_);
+        if (!eglMakeCurrent(display_, previewSurface_, previewSurface_, context_)) {
+            EGLint err = eglGetError();
+            LOGE("GlDebayer: preview re-makeCurrent 0x%x", err);
+            eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
+            if (err == EGL_BAD_SURFACE || err == EGL_BAD_NATIVE_WINDOW) {
+                eglDestroySurface(display_, previewSurface_);
+                previewSurface_ = EGL_NO_SURFACE;
+                if (previewWindow_) { ANativeWindow_release(previewWindow_); previewWindow_ = nullptr; }
+            }
+            return false;
+        }
     }
     EGLint sw = 0, sh = 0;
     eglQuerySurface(display_, previewSurface_, EGL_WIDTH, &sw);
@@ -522,7 +545,14 @@ bool GlDebayer::drawPreview(const LookParams& look) {
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
     if (!eglSwapBuffers(display_, previewSurface_)) {
-        LOGE("GlDebayer: preview swap 0x%x", eglGetError());
+        EGLint err = eglGetError();
+        LOGE("GlDebayer: preview swap 0x%x", err);
+        eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
+        if (err == EGL_BAD_SURFACE || err == EGL_BAD_NATIVE_WINDOW) {
+            eglDestroySurface(display_, previewSurface_);
+            previewSurface_ = EGL_NO_SURFACE;
+            if (previewWindow_) { ANativeWindow_release(previewWindow_); previewWindow_ = nullptr; }
+        }
         return false;
     }
     return true;

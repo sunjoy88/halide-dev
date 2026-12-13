@@ -49,6 +49,7 @@ std::mutex g_cmdM;
 std::condition_variable g_ackCv;
 ANativeWindow* g_pendingPreview = nullptr;
 bool g_previewChange = false;
+bool g_previewDetached = true;
 struct SrcCfg { int w = 0, h = 0, slots = 0; float black = 64, white = 1023; int cfa = 0; };
 SrcCfg g_pendingSrc;
 bool g_srcChange = false;
@@ -277,6 +278,8 @@ void processCommands() {
         l.unlock();
         g_gl.setPreviewWindow(w);
         l.lock();
+        g_previewDetached = !g_gl.hasPreview();
+        g_ackCv.notify_all();
     }
     if (g_encAttach) {
         ANativeWindow* w = g_pendingEncWindow;
@@ -431,12 +434,15 @@ void renderLoop() {
     g_gl.destroyContext();
     {
         std::lock_guard<std::mutex> l(g_cmdM);
+        g_previewDetached = true;
+        g_encDetached = true;
         if (g_stillReq && !g_stillDone) {
             g_stillOk = false;
             g_stillDone = true;
             g_stillReq = false;
         }
     }
+    g_ackCv.notify_all();
     g_stillCv.notify_all();
     LOGI("renderLoop: exited after %lld encoded frames", (long long)g_framesEncoded.load());
 }
@@ -468,9 +474,12 @@ Java_com_cinemacamera_camera_NativePipeline_init(JNIEnv*, jobject, jint width, j
     }
     // Reconfigure (sensor/size switch). Contract: camera stream is stopped, so
     // no pushFrame races the ring re-init on the render thread.
-    std::lock_guard<std::mutex> l(g_cmdM);
-    g_pendingSrc = cfg;
-    g_srcChange = true;
+    {
+        std::lock_guard<std::mutex> l(g_cmdM);
+        g_pendingSrc = cfg;
+        g_srcChange = true;
+    }
+    g_ring.wake();
     return JNI_TRUE;
 }
 
@@ -486,10 +495,22 @@ JNIEXPORT void JNICALL
 Java_com_cinemacamera_camera_NativePipeline_setPreviewSurface(JNIEnv* env, jobject,
                                                               jobject surface) {
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
-    std::lock_guard<std::mutex> l(g_cmdM);
+    std::unique_lock<std::mutex> l(g_cmdM);
     if (g_pendingPreview) ANativeWindow_release(g_pendingPreview);
     g_pendingPreview = window;
     g_previewChange = true;
+    if (window == nullptr && g_running.load(std::memory_order_acquire)) {
+        g_previewDetached = false;
+        g_ring.wake();
+        // Wait briefly so EGL detaches from the SurfaceView before surfaceDestroyed() returns
+        // (avoids SurfaceFlinger/BufferQueue stalls on Android 17 / vivo without risking ANR).
+        g_ackCv.wait_for(l, std::chrono::milliseconds(200), [] {
+            return g_previewDetached || !g_running.load(std::memory_order_acquire);
+        });
+    } else {
+        l.unlock();
+        g_ring.wake();
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -866,6 +887,25 @@ Java_com_cinemacamera_camera_NativePipeline_release(JNIEnv* env, jobject obj) {
     g_ring.wake();
     if (g_renderThread.joinable()) g_renderThread.join();
     g_ring.free();
+    {
+        std::lock_guard<std::mutex> l(g_cmdM);
+        if (g_pendingPreview) {
+            ANativeWindow_release(g_pendingPreview);
+            g_pendingPreview = nullptr;
+        }
+        g_previewChange = false;
+        g_previewDetached = true;
+        g_srcChange = false;
+        g_encAttach = false;
+        g_encDetach = false;
+        g_encDetached = true;
+        g_stillReq = false;
+        g_stillDone = false;
+        g_lutChange = false;
+        g_lutClear = false;
+        g_shadingChange = false;
+        g_shadingClear = false;
+    }
 }
 
 }  // extern "C"

@@ -1631,11 +1631,17 @@ private fun ViewfinderPreviewLayer(
                 SurfaceView(ctx).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
-                            viewModel.onPreviewSurfaceAvailable(holder.surface)
+                            val surface = holder.surface
+                            if (surface != null && surface.isValid) {
+                                viewModel.onPreviewSurfaceAvailable(surface)
+                            }
                         }
 
                         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                            viewModel.onPreviewSurfaceAvailable(holder.surface)
+                            val surface = holder.surface
+                            if (surface != null && surface.isValid && width > 0 && height > 0) {
+                                viewModel.onPreviewSurfaceAvailable(surface)
+                            }
                         }
 
                         override fun surfaceDestroyed(holder: SurfaceHolder) {

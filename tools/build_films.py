@@ -314,8 +314,8 @@ def verify_assets() -> None:
         sys.exit(f"Missing {cat_path}")
     data = json.loads(cat_path.read_text(encoding="utf-8"))
     stocks = data.get("stocks", [])
-    if len(stocks) != 69:
-        sys.exit(f"Expected 69 stocks in catalog.json, found {len(stocks)}")
+    if len(stocks) != 70:
+        sys.exit(f"Expected 70 stocks in catalog.json, found {len(stocks)}")
 
     seen_keys = set()
     sources = {}
@@ -340,11 +340,11 @@ def verify_assets() -> None:
         if not (ASSETS_DIR / doc).is_file():
             sys.exit(f"Missing license/notice asset {doc}")
 
-    print(f"Verified 69 film stocks & LOOK00..LOOK68 LUTs: {sources}")
+    print(f"Verified 70 film stocks & LOOK00..LOOK69 LUTs: {sources}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Generate & verify 69-stock Android film assets.")
+    ap = argparse.ArgumentParser(description="Generate & verify 70-stock Android film assets.")
     ap.add_argument("--mfilm-src", type=Path, help="Path to mfilm-canon-film-simulation checkout")
     ap.add_argument("--no-fetch", action="store_true", help="Do not download Film-Luts if missing")
     ap.add_argument("--verify", action="store_true", help="Verify generated catalog.json and LOOKnn.LUT assets")

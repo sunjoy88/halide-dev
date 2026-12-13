@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Halide — Android RAW Cinema Camera &amp; 35mm Film Studio</title>
-<meta name="description" content="Shoot 16-bit DNG stills and 10-bit HEVC log footage on Android inside a tactile Pentax K1000-inspired chrome and leatherette camera with 69 Cineon 3D film stocks, live EV compensation, edge-preserving noise reduction, and pinch-to-zoom darkroom review.">
+<meta name="description" content="Shoot 16-bit DNG stills and 10-bit HEVC log footage on Android inside a tactile Pentax K1000-inspired chrome and leatherette camera with 70 Cineon 3D film stocks, live EV compensation, edge-preserving noise reduction, and pinch-to-zoom darkroom review.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Halide — Android RAW Cinema Camera &amp; 35mm Film Studio">
-<meta property="og:description" content="16-bit DNG stills, 10-bit HEVC log video, 69 bundled Cineon 3D film stocks including Kodak Aerochrome III, live EV compensation, edge-preserving noise reduction, and 960 Hz Gyroflow telemetry.">
+<meta property="og:description" content="16-bit DNG stills, 10-bit HEVC log video, 70 bundled Cineon 3D film stocks including LomoChrome Color '92 and Kodak Aerochrome III, live EV compensation, edge-preserving noise reduction, and 960 Hz Gyroflow telemetry.">
 <meta property="og:image" content="share.jpg">
 <link rel="canonical" href="https://sunjoy88.github.io/halide/">
 <meta name="twitter:card" content="summary_large_image">
@@ -1170,7 +1170,7 @@ h3 {
         <p class="kicker"><strong>v0.1.8</strong> &middot; Android 13+ &middot; Camera2 RAW16 &middot; OpenGL ES 3.0</p>
         <h1 id="hero-h">RAW cinema camera and 35mm film studio for Android</h1>
         <p class="lead">
-          Shoot 16-bit DNG stills and 10-bit HEVC log video through a Pentax K1000-inspired chrome and pebble-leatherette deck. Powered by 69 bundled 33-cube Cineon film stocks, real-time EV compensation, edge-preserving noise reduction, and continuous autofocus.
+          Shoot 16-bit DNG stills and 10-bit HEVC log video through a Pentax K1000-inspired chrome and pebble-leatherette deck. Powered by 70 bundled 33-cube Cineon film stocks, real-time EV compensation, edge-preserving noise reduction, and continuous autofocus.
         </p>
         <div class="hero__cta">
           <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download v0.1.8 APK</a>
@@ -1179,7 +1179,7 @@ h3 {
         <dl class="hero__facts">
           <div>
             <dt>Bundled stocks</dt>
-            <dd><a href="#films">69 Cineon LUTs</a></dd>
+            <dd><a href="#films">70 Cineon LUTs</a></dd>
           </div>
           <div>
             <dt>Sensor capture</dt>
@@ -1242,13 +1242,13 @@ h3 {
           </div>
 
           <div class="workflow-panel" id="wf-drawer" role="tabpanel" aria-labelledby="tab-drawer" hidden>
-            <p class="workflow-panel__meta">69 STOCKS &middot; KODAK AEROCHROME III &middot; EDGE-PRESERVING NR</p>
+            <p class="workflow-panel__meta">70 STOCKS &middot; LOMOCHROME COLOR &rsquo;92 &middot; KODAK AEROCHROME III</p>
             <h3>Inline 35mm film drawer &amp; instant EV / WB / NR strip</h3>
             <p>Tap the sculpted 35mm canister to open a 5-across inline film drawer filtered by Saved, Color, Cine, Slide, or B&amp;W. Drop down the top exposure strip to switch AUTO EXP / MANUAL, slide EV (&minus;2.0 to +2.0), balance cold-to-warm Kelvin, or toggle edge-preserving Noise Reduction.</p>
             <ul class="workflow-points">
+              <li><span>LomoChrome Color &rsquo;92</span><span>90s ISO 400 C-41 LUT (LOOK69)</span></li>
               <li><span>Kodak Aerochrome III 1443</span><span>Custom 33&sup3; E-6 infrared LUT (LOOK68)</span></li>
               <li><span>Noise Reduction levels</span><span>OFF &middot; LOW &middot; MED &middot; HIGH</span></li>
-              <li><span>White balance bias</span><span>2800K Cold to 8000K Warm scrub rail</span></li>
               <li><span>Capture output</span><span>Developed JPEG + optional 16-bit .DNG</span></li>
             </ul>
           </div>
@@ -1296,20 +1296,20 @@ h3 {
     </div>
   </section>
 
-  <!-- 69 FILM STOCKS CATALOGUE -->
+  <!-- 70 FILM STOCKS CATALOGUE -->
   <section class="section" id="films" aria-labelledby="films-h">
     <div class="wrap" id="halide-film-catalogue">
       <div class="section-head">
         <p class="kicker">33&times;33&times;33 Cineon 3D LUT Library</p>
-        <h2 id="films-h">69 bundled film stocks</h2>
-        <p class="lead">Every film stock shipped inside Halide, graded on the same daylight reference frame—including Kodak Aerochrome III 1443 color infrared. Filter by emulsion family, search by brand or ISO, or open any stock for a live before-and-after wipe.</p>
+        <h2 id="films-h">70 bundled film stocks</h2>
+        <p class="lead">Every film stock shipped inside Halide, graded on the same daylight reference frame—including LomoChrome Color &rsquo;92 and Kodak Aerochrome III 1443. Filter by emulsion family, search by brand or ISO, or open any stock for a live before-and-after wipe.</p>
       </div>
 
       <div class="halide-film-toolbar">
         <div class="halide-film-filters" role="tablist" aria-label="Filter film stocks by emulsion group" data-film-filters></div>
         <div class="halide-film-controls">
           <label class="skip-link" for="halide-film-search-input">Search film stocks</label>
-          <input id="halide-film-search-input" class="halide-film-search" type="search" placeholder="Search Kodak, Aerochrome, Ilford, 400…" autocomplete="off" data-film-search>
+          <input id="halide-film-search-input" class="halide-film-search" type="search" placeholder="Search Kodak, LomoChrome, Aerochrome, 400…" autocomplete="off" data-film-search>
           <label class="skip-link" for="halide-film-sort-select">Sort film stocks</label>
           <select id="halide-film-sort-select" class="halide-film-sort" data-film-sort>
             <option value="catalog">Catalog order</option>
@@ -1321,10 +1321,10 @@ h3 {
         </div>
       </div>
 
-      <p class="halide-film-status" aria-live="polite" data-film-count>Loading 69 bundled film stocks…</p>
+      <p class="halide-film-status" aria-live="polite" data-film-count>Loading 70 bundled film stocks…</p>
       <div class="halide-film-grid" data-film-grid></div>
       <div class="halide-film-more" data-film-more-wrap hidden>
-        <button type="button" class="btn btn--secondary" data-film-more>Show all 69 film stocks</button>
+        <button type="button" class="btn btn--secondary" data-film-more>Show all 70 film stocks</button>
       </div>
     </div>
   </section>
@@ -1420,7 +1420,7 @@ h3 {
         </figure>
         <ul class="spec-list" aria-label="Halide Gradle modules">
           <li>
-            <span class="spec-list__name">:app<small>Pentax K1000 Compose UI, 69 LUT drawer, zoomable Light Table</small></span>
+            <span class="spec-list__name">:app<small>Pentax K1000 Compose UI, 70 LUT drawer, zoomable Light Table</small></span>
             <span class="spec-list__val">Compose UI</span>
           </li>
           <li>
@@ -1590,7 +1590,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
         <h3>Sections</h3>
         <ul>
           <li><a href="#workflows">Workflows</a></li>
-          <li><a href="#films">69 Film Stocks</a></li>
+          <li><a href="#films">70 Film Stocks</a></li>
           <li><a href="#pipeline">Shader Pipeline</a></li>
           <li><a href="#releases">Releases</a></li>
         </ul>

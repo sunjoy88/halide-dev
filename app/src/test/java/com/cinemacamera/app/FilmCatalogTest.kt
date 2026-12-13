@@ -19,14 +19,14 @@ class FilmCatalogTest {
     }
 
     @Test
-    fun catalogHas69VerifiedStocksAndValidFol1Luts() {
+    fun catalogHas70VerifiedStocksAndValidFol1Luts() {
         val filmsDir = resolveAssetsFilmsDir()
         val catalogFile = File(filmsDir, "catalog.json")
         val stocks = FilmCatalogParser.parseCatalogJson(catalogFile.readText())
 
-        assertEquals(69, stocks.size)
-        assertEquals(69, stocks.map { it.key }.toSet().size)
-        assertEquals((0..68).toList(), stocks.map { it.index })
+        assertEquals(70, stocks.size)
+        assertEquals(70, stocks.map { it.key }.toSet().size)
+        assertEquals((0..69).toList(), stocks.map { it.index })
 
         for (stock in stocks) {
             val lutFile = File(filmsDir, stock.lutFile)
@@ -83,6 +83,51 @@ class FilmCatalogTest {
         val (nr, ng, nb) = sampleNearest(0.18, 0.18, 0.18)
         val spread = maxOf(nr, ng, nb) - minOf(nr, ng, nb)
         assertTrue("Expected neutral mid-grey to remain balanced, got ($nr, $ng, $nb)", spread <= 12)
+    }
+
+    @Test
+    fun lomochrome92LutHasWarmOliveShadowsCoolDaylightHighlightsAndLowLightVibrance() {
+        val filmsDir = resolveAssetsFilmsDir()
+        val stocks = FilmCatalogParser.parseCatalogJson(File(filmsDir, "catalog.json").readText())
+        val lomo = stocks.firstOrNull { it.key == "lomochrome92" }
+        assertNotNull("Missing lomochrome92 stock in catalog.json", lomo)
+        assertEquals("COLOUR", lomo!!.group)
+        assertEquals("C-41", lomo.process)
+        assertEquals(400, lomo.boxIso)
+        assertTrue("Expected noticeable 400-ISO grain for Color '92", lomo.grain >= 0.024f)
+
+        val payload = FilmCatalogParser.extractLutPayload(
+            File(filmsDir, lomo.lutFile).readBytes(),
+            lomo.lookHash,
+        )!!
+
+        fun cineon(x: Double): Double =
+            ((685.0 + 300.0 * kotlin.math.log10(0.9892 * x.coerceAtLeast(0.0) + 0.0108)) / 1023.0)
+                .coerceIn(0.0, 1.0)
+
+        fun sampleNearest(lr: Double, lg: Double, lb: Double): Triple<Int, Int, Int> {
+            val ri = (cineon(lr) * 32.0 + 0.5).toInt().coerceIn(0, 32)
+            val gi = (cineon(lg) * 32.0 + 0.5).toInt().coerceIn(0, 32)
+            val bi = (cineon(lb) * 32.0 + 0.5).toInt().coerceIn(0, 32)
+            val idx = ((bi * 33 + gi) * 33 + ri) * 3
+            return Triple(
+                payload[idx].toInt() and 0xFF,
+                payload[idx + 1].toInt() and 0xFF,
+                payload[idx + 2].toInt() and 0xFF,
+            )
+        }
+
+        // Deep shadows -> warm olive-yellow crossover (blue channel suppressed vs R and G)
+        val (sr, sg, sb) = sampleNearest(0.04, 0.04, 0.04)
+        assertTrue("Expected warm olive shadows (R,G > B), got ($sr, $sg, $sb)", sr > sb + 5 && sg > sb + 8)
+
+        // Bright daylight neutrals -> cool slate-blue / cyan undertone (B > G > R)
+        val (hr, hg, hb) = sampleNearest(0.50, 0.50, 0.50)
+        assertTrue("Expected cool daylight highlights (B > G > R), got ($hr, $hg, $hb)", hb > hg && hg > hr)
+
+        // Low-light warm red/orange -> retains vibrant color separation
+        val (dr, dg, db) = sampleNearest(0.16, 0.04, 0.02)
+        assertTrue("Expected rich low-light red/orange vibrance, got ($dr, $dg, $db)", dr > dg + 60 && dr > db + 90)
     }
 
     @Test

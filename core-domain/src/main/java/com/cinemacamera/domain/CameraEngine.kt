@@ -26,6 +26,9 @@ interface CameraEngine {
     /** Open the camera and start the continuous RAW_SENSOR stream. */
     suspend fun startStream(previewSurface: Surface?)
 
+    /** Non-blocking signal to abort any in-flight camera open/retry loop immediately on backgrounding. */
+    fun cancelPendingStart() {}
+
     suspend fun stopStream()
 
     /** Begin debayer + encode of the live RAW stream into [target].videoFile. */
