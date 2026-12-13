@@ -1,0 +1,478 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Halide — Film Stock Gallery (Horizontal)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#FFB000',
+        'on-primary': '#0D0D0D',
+        'secondary': '#E63926',
+        'on-secondary': '#101010',
+        'accent': '#FF5A1F',
+        'on-accent': '#0D0D0D',
+        'surface': '#0D0D0D',
+        'on-surface': '#EAE6DF',
+        'surface-container': '#141414',
+        'on-surface-container': '#EAE6DF',
+        'surface-container-high': '#1A1A1A',
+        'on-surface-container-high': '#EAE6DF',
+        'surface-container-highest': '#262524',
+        'on-surface-container-highest': '#EAE6DF',
+        'obsidian-black': '#0D0D0D',
+        'on-obsidian-black': '#EAE6DF',
+        'anodized-deck': '#141414',
+        'on-anodized-deck': '#EAE6DF',
+        'gunmetal': '#1A1A1A',
+        'on-gunmetal': '#EAE6DF',
+        'warm-amber': '#FFB000',
+        'on-warm-amber': '#0D0D0D',
+        'led-orange': '#FF5A1F',
+        'on-led-orange': '#0D0D0D',
+        'safelight-red': '#E63926',
+        'on-safelight-red': '#101010',
+        'engraved-white': '#EAE6DF',
+        'on-engraved-white': '#0D0D0D',
+        'muted-ink': '#9E9A93',
+        'outline': '#313030',
+        'outline-subtle': '#242322',
+        'error': '#FF5449',
+        'on-error': '#0D0D0D',
+      },
+      borderRadius: {
+        'none': '0px',
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Barlow Condensed"', 'sans-serif'],
+        'headline': ['"Barlow Condensed"', 'sans-serif'],
+        'title': ['"Barlow Condensed"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '40px', letterSpacing: '1.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '32px', letterSpacing: '1.25px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '28px', letterSpacing: '1px', fontWeight: '600' }],
+        'headline-lg-mobile': ['20px', { lineHeight: '24px', letterSpacing: '0.75px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '20px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '16px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.6px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '22px', letterSpacing: '0.5px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-xs': ['10px', { lineHeight: '12px', letterSpacing: '0.5px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'shutter-slap': '120ms',
+        'detent-snap': '100ms',
+        'drawer-slide': '220ms',
+        'leader-thread': '800ms',
+      },
+      transitionDelay: {
+        'shutter-slap': '0ms',
+        'detent-snap': '0ms',
+        'drawer-slide': '0ms',
+        'leader-thread': '0ms',
+      },
+      transitionTimingFunction: {
+        'shutter-slap': 'cubic-bezier(0.2, 0, 0, 1)',
+        'detent-snap': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+        'leader-thread': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Commissioner:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .brushed-chassis {
+      background:
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, rgba(0,0,0,0.12) 1px, rgba(0,0,0,0.12) 2px),
+        linear-gradient(90deg, #1A1C20 0%, #262930 50%, #181A1E 100%);
+    }
+    .recessed-glass {
+      background: linear-gradient(180deg, #0B0B0C 0%, #141517 100%);
+      box-shadow: inset 0 2px 5px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.06);
+    }
+    .microprism-grid {
+      background-image: radial-gradient(rgba(234, 230, 223, 0.22) 1px, transparent 0);
+      background-size: 3px 3px;
+    }
+    /* Film canister brand header bands */
+    .band-lomo { background-color: #2B262B; }
+    .band-velvia { background-color: #6B328A; }
+    .band-aerochrome { background-color: #A81D24; }
+    .band-superia { background-color: #126A39; }
+    .band-portra { background-color: #8A5812; }
+    .band-cinestill { background-color: #244B7A; }
+    .band-hp5 { background-color: #36393F; }
+
+    /* Emulsion preview LUTs */
+    .lut-xpro { filter: contrast(1.16) saturate(1.24) hue-rotate(-10deg) sepia(0.14); }
+    .lut-velvia { filter: contrast(1.22) saturate(1.38) brightness(0.96); }
+    .lut-aerochrome { filter: contrast(1.18) saturate(1.42) hue-rotate(-36deg); }
+    .lut-superia { filter: contrast(1.1) saturate(1.12) hue-rotate(8deg) brightness(0.98); }
+    .lut-portra { filter: contrast(1.04) saturate(1.08) sepia(0.08) brightness(1.02); }
+    .lut-cinestill { filter: contrast(1.14) saturate(1.12) hue-rotate(12deg) brightness(0.95); }
+    .lut-hp5 { filter: grayscale(1) contrast(1.26) brightness(0.96); }
+
+    /* Subtle horizontal slide track styling */
+    .film-slide-track::-webkit-scrollbar { height: 4px; }
+    .film-slide-track::-webkit-scrollbar-track { background: #141414; border-radius: 9999px; }
+    .film-slide-track::-webkit-scrollbar-thumb { background: #313030; border-radius: 9999px; }
+    .film-slide-track::-webkit-scrollbar-thumb:hover { background: #FFB000; }
+  </style>
+</head>
+<body class="bg-obsidian-black text-engraved-white font-body antialiased select-none">
+
+  <div class="min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between bg-obsidian-black border-x border-outline-subtle relative overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- TOP BAR: Brushed Metal Utility Icons -->
+    <header class="brushed-chassis border-b border-outline px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-sm z-10 shrink-0">
+      <button type="button" aria-label="Aspect ratio grid" class="w-9 h-9 flex items-center justify-center text-engraved-white/80 hover:text-warm-amber">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">grid_on</span>
+      </button>
+      <button type="button" aria-label="Flash off" class="w-9 h-9 flex items-center justify-center text-engraved-white/80 hover:text-warm-amber">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">flash_off</span>
+      </button>
+      <button type="button" aria-label="Exposure active" class="w-9 h-9 flex items-center justify-center text-warm-amber">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">exposure</span>
+      </button>
+      <button type="button" aria-label="Preferences" class="w-9 h-9 flex items-center justify-center text-engraved-white/80 hover:text-warm-amber">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">tune</span>
+      </button>
+      <button type="button" aria-label="Settings" class="w-9 h-9 flex items-center justify-center text-engraved-white/80 hover:text-warm-amber">
+        <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">settings</span>
+      </button>
+    </header>
+
+    <!-- VIEWFINDER BACKDROP (Dimmed behind gallery sheet) -->
+    <div class="flex-1 min-h-[240px] relative bg-obsidian-black overflow-hidden">
+      <!-- Rule of thirds hairline grid -->
+      <div class="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3">
+        <div class="border-r border-b border-outline-subtle/50"></div>
+        <div class="border-r border-b border-outline-subtle/50"></div>
+        <div class="border-b border-outline-subtle/50"></div>
+        <div class="border-r border-b border-outline-subtle/50"></div>
+        <div class="border-r border-b border-outline-subtle/50"></div>
+        <div class="border-b border-outline-subtle/50"></div>
+        <div class="border-r border-outline-subtle/50"></div>
+        <div class="border-r border-outline-subtle/50"></div>
+        <div></div>
+      </div>
+
+      <!-- Top-Right Telemetry Scopes (WFM / 48K) -->
+      <div class="absolute top-3 right-3 flex flex-col gap-1.5 w-24 pointer-events-none">
+        <div class="bg-surface-container/85 border border-outline-subtle rounded-xs p-1.5 flex flex-col gap-1">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-warm-amber">WFM</span>
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink">IRE</span>
+          </div>
+          <div class="h-3 border-t border-b border-outline-subtle/70"></div>
+        </div>
+        <div class="bg-surface-container/85 border border-outline-subtle rounded-xs p-1.5 flex flex-col gap-1">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink">48K</span>
+            <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-warm-amber">L/R</span>
+          </div>
+          <div class="h-1 bg-gunmetal rounded-full overflow-hidden">
+            <div class="w-1/3 h-full bg-warm-amber"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Microprism Focus Reticle + EV Bar -->
+      <div class="absolute left-1/2 bottom-6 -translate-x-1/2 flex items-center gap-gutter-sm pointer-events-none opacity-65">
+        <div class="relative w-16 h-16 rounded-full border border-warm-amber/70 flex items-center justify-center">
+          <span class="absolute -top-1.5 w-px h-2 bg-warm-amber"></span>
+          <span class="absolute -bottom-1.5 w-px h-2 bg-warm-amber"></span>
+          <span class="absolute -left-1.5 h-px w-2 bg-warm-amber"></span>
+          <span class="absolute -right-1.5 h-px w-2 bg-warm-amber"></span>
+          <div class="w-8 h-8 rounded-full border border-engraved-white/60 microprism-grid"></div>
+        </div>
+        <div class="flex flex-col items-center gap-1 bg-obsidian-black/80 border border-outline rounded-xs px-1 py-1.5">
+          <span class="material-symbols-outlined text-warm-amber" style="font-size: 12px;" aria-hidden="true">wb_sunny</span>
+          <div class="w-0.5 h-8 bg-gunmetal relative rounded-full overflow-hidden">
+            <div class="w-full h-1/2 bg-warm-amber absolute bottom-0"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM SHEET: HALIDE 69 FILM STOCKS (SINGLE-ROW HORIZONTAL SLIDE GALLERY) -->
+    <section aria-label="Halide film stock gallery" class="bg-surface-container border-t border-outline rounded-t-lg px-gutter-lg pt-gutter-md pb-gutter-lg flex flex-col gap-gutter-md z-20">
+      <!-- Sheet Header -->
+      
+
+      <!-- Mode Switcher: HALIDE (69) | PRO LOG -->
+      
+
+      <!-- Search Bar -->
+      
+
+      <!-- Category Filter Chips -->
+      <div class="flex items-center justify-between gap-gutter-sm">
+        <div role="tablist" aria-label="Film stock categories" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 flex-1">
+          <button data-cat="favourites" type="button" role="tab" aria-selected="true" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-warm-amber font-mono text-mono-xs text-engraved-white uppercase shrink-0">FAVOURITES</button>
+          <button data-cat="all" type="button" role="tab" aria-selected="false" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">ALL</button>
+          <button data-cat="color" type="button" role="tab" aria-selected="false" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">COLOR</button>
+          <button data-cat="cine" type="button" role="tab" aria-selected="false" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">CINE</button>
+          <button data-cat="slide" type="button" role="tab" aria-selected="false" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">SLIDE</button>
+          <button data-cat="bw" type="button" role="tab" aria-selected="false" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">B&amp;W</button>
+          <button data-cat="special" type="button" role="tab" aria-selected="false" class="cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0">SPECIAL</button>
+        </div>
+      </div>
+
+      <!-- SINGLE-ROW HORIZONTAL SLIDE FILM STOCK GALLERY -->
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span id="gallery-count-label" data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink uppercase">SLIDE TO BROWSE · 6 STOCKS</span>
+          <a href="../film-stock-explorer/FilmStockExplorer.html" aria-label="Expand film stock explorer" class="inline-flex items-center gap-1 px-2 py-1 rounded-xs bg-surface-container-high border border-outline hover:border-warm-amber font-mono text-mono-xs text-engraved-white hover:text-warm-amber uppercase transition-colors duration-detent-snap shrink-0">
+            
+            <span data-design-text-token="mono-xs">view More</span>
+          </a>
+        </div>
+
+        <div id="film-slide-row" role="region" aria-label="Horizontal film stock carousel" class="film-slide-track flex flex-row flex-nowrap gap-2 overflow-x-auto snap-x snap-mandatory pb-2">
+          <!-- Card 1: LOMOGRAPHY X-PRO SLIDE 200 -->
+          <article data-stock="X-PRO SLIDE 200" data-brand="LOMOGRAPHY" data-iso="200" data-process="X-PRO" data-category="slide" data-saved="true" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Lomography X-Pro Slide 200 emulation" class="w-full h-full object-cover lut-xpro">
+              <div class="band-lomo absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite X-PRO Slide 200" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-warm-amber shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">X-PRO</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-warm-amber tabular-nums uppercase">ISO 200</span>
+            </div>
+          </article>
+
+          <!-- Card 2: FUJICHROME VELVIA 50 -->
+          <article data-stock="VELVIA 50" data-brand="FUJICHROME" data-iso="50" data-process="E-6" data-category="slide" data-saved="true" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-outline hover:border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Fujichrome Velvia 50 emulation" class="w-full h-full object-cover lut-velvia">
+              <div class="band-velvia absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite Velvia 50" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-warm-amber shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">VELVIA</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink tabular-nums uppercase">ISO 50</span>
+            </div>
+          </article>
+
+          <!-- Card 3: KODAK AEROCHROME III -->
+          <article data-stock="AEROCHROME III" data-brand="KODAK" data-iso="400" data-process="E-6 IR" data-category="special" data-saved="true" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-outline hover:border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Kodak Aerochrome III emulation" class="w-full h-full object-cover lut-aerochrome">
+              <div class="band-aerochrome absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite Aerochrome III" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-warm-amber shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">AERO</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink tabular-nums uppercase">ISO 400</span>
+            </div>
+          </article>
+
+          <!-- Card 4: FUJIFILM SUPERIA 400 -->
+          <article data-stock="SUPERIA 400" data-brand="FUJIFILM" data-iso="400" data-process="C-41" data-category="color" data-saved="true" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-outline hover:border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Fujifilm Superia 400 emulation" class="w-full h-full object-cover lut-superia">
+              <div class="band-superia absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite Superia 400" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-warm-amber shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">SUPERIA</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink tabular-nums uppercase">ISO 400</span>
+            </div>
+          </article>
+
+          <!-- Card 5: KODAK PORTRA 400 -->
+          <article data-stock="PORTRA 400" data-brand="KODAK" data-iso="400" data-process="C-41" data-category="color" data-saved="true" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-outline hover:border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Kodak Portra 400 emulation" class="w-full h-full object-cover lut-portra">
+              <div class="band-portra absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite Portra 400" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-warm-amber shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">PORTRA</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink tabular-nums uppercase">ISO 400</span>
+            </div>
+          </article>
+
+          <!-- Card 6: ILFORD HP5 PLUS -->
+          <article data-stock="HP5 PLUS 400" data-brand="ILFORD" data-iso="400" data-process="B&amp;W" data-category="bw" data-saved="true" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-outline hover:border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Ilford HP5 Plus 400 emulation" class="w-full h-full object-cover lut-hp5">
+              <div class="band-hp5 absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite Ilford HP5 Plus" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-warm-amber shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">HP5</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink tabular-nums uppercase">ISO 400</span>
+            </div>
+          </article>
+
+          <!-- Card 7: CINESTILL 800T -->
+          <article data-stock="CINESTILL 800T" data-brand="CINESTILL" data-iso="800" data-process="ECN-2" data-category="cine" data-saved="false" class="stock-slide-card snap-start w-[76px] shrink-0 rounded-sm bg-surface-container-high border border-outline hover:border-warm-amber overflow-hidden flex flex-col cursor-pointer transition-colors duration-detent-snap hidden">
+            <div class="relative w-full h-20 bg-obsidian-black overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBQbJhObIceU2SqK69tp6cgFwyt1eJidyVQDXjPsV2HXb8E6_HO-Ekl9gCWsZMP49uljHKXeYAru8aiAPOfJXoMt-eEAxiUIV3vzc8F7SsuZGNwaTZarOOGq7aDP7iixcLbiwrBKS3MhwXPxAb0tdNf6ERGQ7krwLCWRJJ0ntIhmfWdFbdSYoZRqaBZdRxdRUSWiKil9ZyNUmlwG6vG2xY7zcWWx1nmfE9e_WW4DfytmA8yR3bkYvRt_CUtH102Vp01Yw" alt="Cinestill 800T emulation" class="w-full h-full object-cover lut-cinestill">
+              <div class="band-cinestill absolute inset-x-0 bottom-0 h-1"></div>
+              <button type="button" aria-label="Favorite Cinestill 800T" class="star-btn absolute top-1.5 right-1.5 w-5 h-5 rounded-xs bg-obsidian-black/75 flex items-center justify-center text-muted-ink shrink-0">
+                <span class="material-symbols-outlined" style="font-size: 12px;" aria-hidden="true">star</span>
+              </button>
+            </div>
+            <div class="px-1.5 py-1.5 flex flex-col gap-0.5 bg-surface-container-high">
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-engraved-white uppercase truncate">800T</span>
+              <span data-design-text-token="mono-xs" class="font-mono text-mono-xs text-muted-ink tabular-nums uppercase">ISO 800</span>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <!-- Bottom 4-Pill Emulsion Tuning Bar -->
+      
+    </section>
+
+  </div>
+
+  <script>
+    (function () {
+      const slideRow = document.getElementById('film-slide-row');
+      const countLabel = document.getElementById('gallery-count-label');
+      const searchInput = document.getElementById('stock-search-input');
+      const cards = Array.from(document.querySelectorAll('.stock-slide-card'));
+      let activeCat = 'favourites';
+
+      function filterCards() {
+        const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        let visible = 0;
+        cards.forEach((card) => {
+          const catMatch = activeCat === 'all' || (activeCat === 'favourites' ? card.dataset.saved === 'true' : card.dataset.category === activeCat);
+          const textMatch = !q || `${card.dataset.brand} ${card.dataset.stock} ${card.dataset.iso} ${card.dataset.process}`.toLowerCase().includes(q);
+          const show = catMatch && textMatch;
+          card.classList.toggle('hidden', !show);
+          if (show) visible += 1;
+        });
+        countLabel.textContent = `SLIDE TO BROWSE · ${visible} STOCK${visible === 1 ? '' : 'S'}`;
+        slideRow.scrollTo({ left: 0, behavior: 'smooth' });
+      }
+
+      // Category chips
+      document.querySelectorAll('.cat-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          activeCat = chip.dataset.cat;
+          document.querySelectorAll('.cat-chip').forEach((c) => {
+            const active = c === chip;
+            c.setAttribute('aria-selected', String(active));
+            c.className = active
+              ? 'cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-warm-amber font-mono text-mono-xs text-engraved-white uppercase shrink-0'
+              : 'cat-chip px-3 py-2 rounded-sm bg-surface-container-high border border-outline text-muted-ink hover:text-engraved-white font-mono text-mono-xs uppercase shrink-0';
+          });
+          filterCards();
+        });
+      });
+
+      if (searchInput) searchInput.addEventListener('input', filterCards);
+      filterCards();
+
+      // Card selection & star favorite
+      cards.forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.star-btn')) return;
+          cards.forEach((c) => {
+            c.classList.remove('border-warm-amber');
+            c.classList.add('border-outline');
+          });
+          card.classList.remove('border-outline');
+          card.classList.add('border-warm-amber');
+        });
+
+        const starBtn = card.querySelector('.star-btn');
+        starBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const saved = card.dataset.saved === 'true';
+          card.dataset.saved = String(!saved);
+          const icon = starBtn.querySelector('.material-symbols-outlined');
+          starBtn.classList.toggle('text-warm-amber', !saved);
+          starBtn.classList.toggle('text-muted-ink', saved);
+          icon.style.fontVariationSettings = !saved ? "'FILL' 1" : "'FILL' 0";
+        });
+      });
+
+      // Mode tabs (HALIDE 69 | PRO LOG)
+      document.querySelectorAll('.mode-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.mode-tab').forEach((t) => {
+            const active = t === tab;
+            t.setAttribute('aria-selected', String(active));
+            t.className = active
+              ? 'mode-tab py-2.5 px-gutter-sm rounded-sm bg-surface-container-high border border-warm-amber flex items-center justify-center gap-gutter-xs font-mono text-mono-xs text-warm-amber uppercase transition-colors duration-detent-snap'
+              : 'mode-tab py-2.5 px-gutter-sm rounded-sm bg-obsidian-black/60 border border-outline flex items-center justify-center gap-gutter-xs font-mono text-mono-xs text-muted-ink hover:text-engraved-white uppercase transition-colors duration-detent-snap';
+          });
+        });
+      });
+
+      // Bottom 4-pill tuning bar
+      const pillOptions = {
+        'pill-grain': ['STOCK', 'FINE', 'HEAVY', 'OFF'],
+        'pill-halation': ['STOCK', 'STRONG', 'SUBTLE', 'OFF'],
+        'pill-push': ['-0.1', '+0.0', '+1.0', '+2.0', '-1.0'],
+        'pill-date': ['OFF', '90s RED', 'AMBER']
+      };
+      Object.keys(pillOptions).forEach((id) => {
+        const el = document.getElementById(id);
+        let idx = 0;
+        el.addEventListener('click', () => {
+          const opts = pillOptions[id];
+          idx = (idx + 1) % opts.length;
+          el.querySelector('.pill-val').textContent = opts[idx];
+        });
+      });
+    })();
+  </script>
+
+
+<span id="PING_CONTENT_PUSH_NOTIFICATION" style="display: none;"></span><span id="PING_CONTENT_PUSH_NOTIFICATION" style="display: none;"></span></body></html>

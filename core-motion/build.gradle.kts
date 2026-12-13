@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.cinemacamera.motion"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 33

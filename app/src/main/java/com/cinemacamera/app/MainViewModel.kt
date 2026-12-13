@@ -13,12 +13,15 @@ import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.LiveExposureReadout
 import com.cinemacamera.domain.RollState
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import com.cinemacamera.app.diagnostics.CrashRecord
 import com.cinemacamera.app.diagnostics.CrashRecorder
 import com.cinemacamera.app.diagnostics.DiagnosticsSanitizer
@@ -28,6 +31,7 @@ import com.cinemacamera.app.diagnostics.IssueKind
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import android.view.Surface
@@ -120,6 +124,16 @@ data class DeviceHealth(
     val freeStorageGb: Float = -1f,
 )
 
+/** Pure-JVM formatter for video recording elapsed duration in `MM:SS` format. */
+object RecordingTimerFormatter {
+    fun formatMinSec(elapsedMs: Long): String {
+        val totalSeconds = elapsedMs.coerceAtLeast(0L) / 1_000L
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
 @HiltViewModel
 class MainViewModel @Inject constructor(
     val engine: CameraEngine,
@@ -190,6 +204,9 @@ class MainViewModel @Inject constructor(
 
     /** Timecode captured at the start of the current/last take, null when never recorded. */
     val recordingStartTimecode = MutableStateFlow<Timecode?>(null)
+
+    /** Monotonic `SystemClock.elapsedRealtime()` anchor when active video recording began. */
+    val recordingStartedAtMs = MutableStateFlow<Long?>(null)
 
     /** Roll/Scene/Take slate, restored from [settingsStore] on startup and persisted on every edit. */
     val slateInfo = MutableStateFlow(settingsStore.loadSlate() ?: SlateInfo())
@@ -279,8 +296,16 @@ class MainViewModel @Inject constructor(
             engine.state.collect { st ->
                 if (st.phase == EnginePhase.STREAMING) {
                     autoRecoveryAttempted = false
-                } else if (st.phase == EnginePhase.ERROR && !st.message.isNullOrBlank()) {
-                    lastReportableError = st.message
+                    if (recordingStartedAtMs.value != null) {
+                        recordingStartedAtMs.value = null
+                    }
+                } else if (st.phase == EnginePhase.ERROR) {
+                    recordingStartedAtMs.value = null
+                    if (!st.message.isNullOrBlank()) {
+                        lastReportableError = st.message
+                    }
+                } else if (st.phase == EnginePhase.IDLE) {
+                    recordingStartedAtMs.value = null
                 }
             }
         }
@@ -322,18 +347,31 @@ class MainViewModel @Inject constructor(
         return DeviceHealth(batteryPct, thermalStatus, freeStorageGb)
     }
 
-    /** Once-only: kicks off HW probing, gimbal link, and the RAW stream. */
+    private fun hasLiveCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    /** Re-entrant permission grant handler; safely initializes once and re-reconciles if re-granted after revocation. */
     fun onPermissionsGranted(micGranted: Boolean = true) {
-        if (permissionsGranted) return
+        if (!hasLiveCameraPermission()) return
+        val wasGranted = permissionsGranted
         permissionsGranted = true
+        if (wasGranted && engineInitialized) {
+            scheduleLifecycleReconcile()
+            return
+        }
+        if (initJob?.isActive == true) return
         initJob = viewModelScope.launch {
             probeReport.value = engine.initialize()
             engineInitialized = true
             // Restore persisted CaptureSettings (if any) over engine.initialize()'s
-            // freshly-probed defaults, keeping Continuous Autofocus (AF-C) enabled by default.
+            // freshly-probed defaults, keeping Continuous Autofocus (AF-C) enabled by default
+            // and clearing any stale persisted sensorId that is no longer present in live cameraIdList.
             val saved = withContext(Dispatchers.IO) { settingsStore.load() }
             if (saved != null) {
-                engine.applySettings(saved.copy(focusDiopters = -1f))
+                val liveSensorIds = engine.sensors.value.mapTo(HashSet()) { it.id }
+                val validSensorId = saved.sensorId?.takeIf { it in liveSensorIds }
+                    ?: engine.sensors.value.firstOrNull()?.id
+                engine.applySettings(saved.copy(sensorId = validSensorId, focusDiopters = -1f))
             }
             pushActiveFilmLook(reloadLut = true)
             engine.setScopeConfig(scopeConfig.value)
@@ -356,23 +394,44 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /** Called when Android revokes CAMERA permission (e.g. "Only this time" expired in background). */
+    fun onCameraPermissionRevoked() {
+        val hadPerm = permissionsGranted
+        permissionsGranted = false
+        forceRestartRequested = false
+        zoomSwitchJob?.cancel()
+        engine.cancelPendingStart()
+        if (hadPerm || engineInitialized) {
+            scheduleLifecycleReconcile()
+        }
+    }
+
     fun onAppBackgrounded() {
         isAppForeground = false
         forceRestartRequested = false
         zoomSwitchJob?.cancel()
         engine.cancelPendingStart()
-        if (!permissionsGranted) return
+        if (!permissionsGranted && !engineInitialized) return
         scheduleLifecycleReconcile()
     }
 
     fun onAppForegrounded() {
         isAppForeground = true
+        if (!hasLiveCameraPermission()) {
+            onCameraPermissionRevoked()
+            return
+        }
         if (!permissionsGranted) return
         scheduleLifecycleReconcile()
     }
 
     fun retryCameraStream() {
-        if (!permissionsGranted) return
+        if (!hasLiveCameraPermission()) {
+            onCameraPermissionRevoked()
+            uiMessage.value = "Camera permission required — please grant access"
+            return
+        }
+        permissionsGranted = true
         autoRecoveryAttempted = false
         uiMessage.value = null
         isAppForeground = true
@@ -482,7 +541,8 @@ class MainViewModel @Inject constructor(
             if (!engineInitialized) return@launch
             while (reconcileRequested) {
                 reconcileRequested = false
-                if (!isAppForeground) {
+                val hasCamPerm = permissionsGranted && hasLiveCameraPermission()
+                if (!isAppForeground || !hasCamPerm) {
                     if (isRecording.value) {
                         stopActiveRecordingInternal()
                     }
@@ -495,18 +555,20 @@ class MainViewModel @Inject constructor(
                 val forced = forceRestartRequested
                 forceRestartRequested = false
                 val phase = engine.state.value.phase
-                val needsStart = forced || CameraLifecyclePolicy.shouldStartOnForeground(
+                val surface = latestPreviewSurface?.takeIf { it.isValid }
+                val needsStart = (forced && surface != null) || CameraLifecyclePolicy.shouldStartOnForeground(
                     phase = phase,
                     autoRecoveryAttempted = autoRecoveryAttempted,
                     hasPendingStop = false,
+                    hasCameraPermission = hasCamPerm,
+                    hasPreviewSurface = surface != null,
                 )
                 if (!needsStart) continue
                 if (phase == EnginePhase.ERROR && !forced) {
                     autoRecoveryAttempted = true
                 }
-                val surface = latestPreviewSurface?.takeIf { it.isValid }
                 engine.startStream(surface)
-                if (!isAppForeground) {
+                if (!isAppForeground || !hasLiveCameraPermission()) {
                     reconcileRequested = true
                     continue
                 }
@@ -574,6 +636,11 @@ class MainViewModel @Inject constructor(
         if (!surface.isValid) return
         latestPreviewSurface = surface
         engine.setPreviewSurface(surface)
+        if (isAppForeground && permissionsGranted && hasLiveCameraPermission() && engineInitialized &&
+            (engine.state.value.phase == EnginePhase.IDLE || engine.state.value.phase == EnginePhase.INITIALIZING)
+        ) {
+            scheduleLifecycleReconcile()
+        }
     }
 
     fun onPreviewSurfaceDestroyed() {
@@ -754,12 +821,9 @@ class MainViewModel @Inject constructor(
                     null
                 }
                 val cropAspect = if (s.guideAspect > 0.05f) s.guideAspect else 0f
-                val dateStamp = if (s.dateImprintEnabled) {
-                    SimpleDateFormat("''yy MM dd", Locale.US).format(Date(ts))
-                } else {
-                    ""
-                }
-                val res = engine.capturePhoto(workJpeg, dngFile, cropAspect, dateStamp)
+                // Keep saved JPEGs non-destructive; the retro quartz LED date stamp is burned
+                // in Darkroom preview and share export alongside the watermark strip.
+                val res = engine.capturePhoto(workJpeg, dngFile, cropAspect, "")
                 if (res != null && workJpeg.exists()) {
                     val savedItem = withContext(Dispatchers.IO) {
                         rollRepo.recordCapturedPhoto(
@@ -976,6 +1040,7 @@ class MainViewModel @Inject constructor(
 
     private suspend fun stopActiveRecordingInternal() {
         val active = activeTake
+        recordingStartedAtMs.value = null
         if (active?.outputMode == OutputMode.CINEMA_DNG) {
             val frames = engine.stopDngRecording()
             val imuSamples = motion.stopSession()
@@ -1099,6 +1164,7 @@ class MainViewModel @Inject constructor(
                             activeTake = null
                             return@launch
                         }
+                        recordingStartedAtMs.value = SystemClock.elapsedRealtime()
                     } else {
                         var stem = slate.fileStem()
                         if (File(clipsDir, "$stem.mp4").exists() || File(clipsDir, "$stem.gcsv").exists()) {
@@ -1139,6 +1205,7 @@ class MainViewModel @Inject constructor(
                             uiMessage.value = engine.state.value.message ?: "Recording start failed — camera not streaming"
                             return@launch
                         }
+                        recordingStartedAtMs.value = SystemClock.elapsedRealtime()
                     }
 
                     launch {

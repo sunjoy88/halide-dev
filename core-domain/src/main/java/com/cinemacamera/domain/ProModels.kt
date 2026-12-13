@@ -87,6 +87,21 @@ data class ExposureSettings(
         else (1_000_000_000.0 * shutterAngle / 360.0 / fps).toLong()
 }
 
+/** Visual backdrop style for the exported photo watermark strip. */
+enum class WatermarkTheme(val label: String) {
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+/** Selectable date formatting presets for the quartz LED date-back stamp. */
+enum class DateStampFormat(val label: String, val pattern: String) {
+    DD_MM_YYYY("dd/mm/yyyy", "dd/MM/yyyy"),
+    DD_MM_YY("dd/mm/yy", "dd/MM/yy"),
+    MM_DD_YY("mm/dd/yy", "MM/dd/yy"),
+    YYYY_MM_DD("yyyy/mm/dd", "yyyy/MM/dd"),
+    DD_MONTH_YYYY("dd-month-yyyy", "dd-MMM-yyyy"),
+}
+
 /**
  * Photo watermark strip configuration persisted in settings.json and used
  * as the default template when exporting or sharing frames from the Darkroom.
@@ -95,6 +110,7 @@ data class ExposureSettings(
  */
 data class WatermarkSettings(
     val enabled: Boolean = false,
+    val theme: WatermarkTheme = WatermarkTheme.LIGHT,
     val showCustomSignature: Boolean = false,
     val customSignature: String = "",
     val showTelemetry: Boolean = true,
@@ -138,9 +154,10 @@ data class CaptureSettings(
     val filmPushEv: Float = 0f,
     val cropAspectInCapture: Boolean = true,
     val dateImprintEnabled: Boolean = false,
+    val dateStampFormat: DateStampFormat = DateStampFormat.DD_MM_YYYY,
     val wbWarmthOffset: Float = 0f,
     val flashMode: FlashMode = FlashMode.OFF,
-    val noiseReductionLevel: NoiseReductionLevel = NoiseReductionLevel.OFF,
+    val noiseReductionLevel: NoiseReductionLevel = NoiseReductionLevel.LOW,
     val watermark: WatermarkSettings = WatermarkSettings(),
 )
 

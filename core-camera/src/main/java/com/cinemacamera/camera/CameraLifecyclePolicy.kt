@@ -7,10 +7,10 @@ import com.cinemacamera.domain.SensorInfo
 import kotlinx.coroutines.TimeoutCancellationException
 
 /**
- * Pure lifecycle error classification, fallback sensor ordering, safe FPS range
- * selection, resume decision policy, and retry backoff helper for Camera2
- * opening/resuming after OS backgrounding, hidden physical-ID rejections, or
- * transient HAL resets (e.g. Android ERROR_CAMERA_DEVICE = 4 on vivo/Android 17).
+ * Pure lifecycle error classification, live-ID fallback sensor ordering, safe FPS range
+ * selection (variable lower bound in Photo AE vs strict CFR in Video), resume decision
+ * policy (including runtime permission & surface readiness), and retry backoff helper
+ * for Camera2 opening/resuming on Android 13–17 and vivo/BBK HALs.
  */
 object CameraLifecyclePolicy {
 
@@ -18,30 +18,36 @@ object CameraLifecyclePolicy {
 
     const val OPEN_CAMERA_TIMEOUT_MS = 4_000L
     const val CONFIGURE_SESSION_TIMEOUT_MS = 4_000L
+    const val AVAILABILITY_WAIT_TIMEOUT_MS = 1_500L
     const val CLOSE_DEVICE_WAIT_MS = 350L
     const val RUNTIME_RECOVERY_DELAY_MS = 450L
     const val MAX_CONSECUTIVE_RUNTIME_RECOVERIES = 2
 
     /**
      * Decide whether the foreground reconciler should (re)start the camera stream.
-     * Covers IDLE, stuck INITIALIZING (e.g. backgrounded mid-init), first-attempt
-     * ERROR recovery, and rapid app-switch races where a background stop was in flight.
+     * Refuses to start whenever runtime CAMERA permission has been revoked (e.g.
+     * Android "Only this time" temporary permissions expiring in background).
      */
     fun shouldStartOnForeground(
         phase: EnginePhase,
         autoRecoveryAttempted: Boolean,
         hasPendingStop: Boolean = false,
-    ): Boolean = when (phase) {
-        EnginePhase.IDLE -> true
-        EnginePhase.INITIALIZING -> true
-        EnginePhase.ERROR -> !autoRecoveryAttempted
-        EnginePhase.STREAMING, EnginePhase.RECORDING -> hasPendingStop
+        hasCameraPermission: Boolean = true,
+        hasPreviewSurface: Boolean = true,
+    ): Boolean {
+        if (!hasCameraPermission || !hasPreviewSurface) return false
+        return when (phase) {
+            EnginePhase.IDLE -> true
+            EnginePhase.INITIALIZING -> true
+            EnginePhase.ERROR -> !autoRecoveryAttempted
+            EnginePhase.STREAMING, EnginePhase.RECORDING -> hasPendingStop
+        }
     }
 
     /**
      * Whether an open/configure failure is transient and worth retrying with backoff
      * (including HAL reset error 4/5 and transient "unknown device" errors thrown while
-     * cameraserver re-enumerates after a HAL crash).
+     * cameraserver re-enumerates after a HAL crash or permission grant).
      */
     fun isRetryableOpenFailure(error: Throwable): Boolean {
         if (error is TimeoutCancellationException) return true
@@ -63,6 +69,7 @@ object CameraLifecyclePolicy {
             msg.contains("open error 5") ||
             msg.contains("unknown device") ||
             msg.contains("unable to retrieve camera characteristics") ||
+            msg.contains("no live camera") ||
             msg.contains("disconnected") ||
             msg.contains("session configure failed") ||
             msg.contains("timed out") ||
@@ -98,14 +105,23 @@ object CameraLifecyclePolicy {
 
     /**
      * True when `getCameraCharacteristics` / `openCamera` failed because CameraService
-     * lost track of a camera ID (e.g., mid-HAL restart), so re-probing `cameraIdList`
-     * before the next retry is warranted.
+     * lost track of a camera ID (e.g., mid-HAL restart on Android 17), so waiting on
+     * `AvailabilityCallback` and re-probing `cameraIdList` before the next retry is warranted.
      */
     fun shouldReprobeOnError(error: Throwable): Boolean {
+        if (error is CameraAccessException &&
+            (error.reason == CameraAccessException.CAMERA_DISCONNECTED ||
+                error.reason == CameraAccessException.CAMERA_ERROR)
+        ) {
+            return true
+        }
         val msg = error.message?.lowercase().orEmpty()
         return msg.contains("unknown device") ||
             msg.contains("unable to retrieve camera characteristics") ||
-            msg.contains("open error 5")
+            msg.contains("no live camera") ||
+            msg.contains("open error 4") ||
+            msg.contains("open error 5") ||
+            msg.contains("disconnected")
     }
 
     /**
@@ -126,7 +142,7 @@ object CameraLifecyclePolicy {
      * 1. [wantedId] itself (unless it is a hidden physical ID already known to fail).
      * 2. Its logical parent camera (if [wantedId] is a physical sub-camera).
      * 3. Public (non-hidden) RAW-capable sensors matching [wantedId]'s facing.
-     * 4. Any other public RAW-capable sensor.
+     * 4. Any other public RAW-capable sensor, then public YUV sensors.
      * 5. Public logical IDs from `cameraIdList` as a last resort.
      */
     fun selectFallbackIds(
@@ -169,6 +185,39 @@ object CameraLifecyclePolicy {
     }
 
     /**
+     * Filters and orders candidate camera IDs against the LIVE [liveCameraIds] returned
+     * by `cameraManager.cameraIdList` right before `openCamera`, guaranteeing we never
+     * attempt to open a hardcoded or stale persisted ID (such as `"0"`) that Android's
+     * `cameraserver` does not currently advertise.
+     */
+    fun resolveLiveCandidateIds(
+        wantedId: String?,
+        liveCameraIds: List<String>,
+        physicalIdsByLogical: Map<String, List<String>>,
+        rawSensors: List<SensorInfo>,
+        blockedHiddenIds: Set<String> = emptySet(),
+    ): List<String> {
+        if (liveCameraIds.isEmpty()) return emptyList()
+        val liveSet = liveCameraIds.toSet()
+        val advertisedPhysical = physicalIdsByLogical.values.flatten().toSet()
+        val effectiveWanted = when {
+            !wantedId.isNullOrBlank() && wantedId in liveSet -> wantedId
+            !wantedId.isNullOrBlank() && wantedId in advertisedPhysical && wantedId !in blockedHiddenIds -> wantedId
+            else -> rawSensors.firstOrNull { it.id in liveSet }?.id ?: liveCameraIds.first()
+        }
+        val ordered = selectFallbackIds(
+            wantedId = effectiveWanted,
+            logicalIds = liveCameraIds,
+            physicalIdsByLogical = physicalIdsByLogical,
+            rawSensors = rawSensors,
+            blockedHiddenIds = blockedHiddenIds,
+        )
+        return ordered.filter { id ->
+            id in liveSet || (id in advertisedPhysical && id !in blockedHiddenIds)
+        }.ifEmpty { liveCameraIds }.distinct()
+    }
+
+    /**
      * Picks the best Standard YUV (`YUV_420_888`) stream size: prefers open-gate
      * even dimensions up to ~12.6 MP (`4096x3072`) so GPU film rendering, scopes,
      * and video encoding run smoothly at 30 fps without overwhelming midrange SoCs.
@@ -204,12 +253,26 @@ object CameraLifecyclePolicy {
      * Chooses a HAL-supported AE target FPS range for [targetFps] without forcing an
      * unadvertised fixed `[fps, fps]` range (which causes `ERROR_CAMERA_DEVICE = 4`
      * on several vivo/MediaTek LEVEL_3 cameras).
+     *
+     * When [allowVariableLowerBound] is true (Auto-Exposure PHOTO mode), prefers a
+     * variable range like `[10, 30]` or `[15, 30]` so hardware AE can use longer
+     * shutter times indoors instead of ramping ISO and injecting heavy sensor noise.
      */
     fun pickBestFpsRange(
         targetFps: Int,
         availableRanges: List<Pair<Int, Int>>,
+        allowVariableLowerBound: Boolean = false,
     ): Pair<Int, Int>? {
         if (availableRanges.isEmpty()) return null
+        if (allowVariableLowerBound) {
+            // Prefer variable range matching targetFps ceiling with a low-noise shutter floor (8..20 fps).
+            val photoFriendly = availableRanges.filter { it.second == targetFps && it.first < it.second }
+            photoFriendly
+                .filter { it.first in 8..20 }
+                .minByOrNull { it.first }
+                ?.let { return it }
+            photoFriendly.minByOrNull { it.first }?.let { return it }
+        }
         // 1. Exact fixed CFR match [targetFps, targetFps]
         availableRanges.firstOrNull { it.first == targetFps && it.second == targetFps }?.let { return it }
         // 2. Variable range whose ceiling matches targetFps, preferring the tightest lower bound

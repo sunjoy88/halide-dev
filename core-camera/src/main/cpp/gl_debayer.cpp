@@ -194,10 +194,15 @@ void main() {
     if (uDenoise > 0.0) {
         float k = clamp(uDenoise, 0.0, 1.0);
         float cL = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-        float sig = mix(0.015, 0.070, k) * (0.30 + sqrt(max(cL, 0.002)) * 1.4);
-        float inv2S2 = 0.5 / max(sig * sig, 1e-6);
-        vec3 acc = rgb;
-        float wSum = 1.0;
+        vec3 cC = rgb - vec3(cL);
+        float sigL = mix(0.018, 0.075, k) * (0.45 + sqrt(max(cL, 0.004)) * 1.35);
+        float sigC = sigL * 3.0;
+        float inv2L2 = 0.5 / max(sigL * sigL, 1e-6);
+        float inv2C2 = 0.5 / max(sigC * sigC, 1e-6);
+        float accL = cL;
+        float wSumL = 1.0;
+        vec3 accC = cC;
+        float wSumC = 1.0;
         const ivec2 offs[8] = ivec2[8](
             ivec2( 2,  0), ivec2(-2,  0), ivec2( 0,  2), ivec2( 0, -2),
             ivec2( 2,  2), ivec2(-2,  2), ivec2( 2, -2), ivec2(-2, -2)
@@ -205,12 +210,20 @@ void main() {
         const float sw[8] = float[8](0.85, 0.85, 0.85, 0.85, 0.55, 0.55, 0.55, 0.55);
         for (int i = 0; i < 8; ++i) {
             vec3 n = decodeCell(cell + offs[i]);
-            vec3 d = n - rgb;
-            float w = sw[i] * exp(-dot(d, d) * inv2S2);
-            acc += n * w;
-            wSum += w;
+            float nL = dot(n, vec3(0.2126, 0.7152, 0.0722));
+            vec3 nC = n - vec3(nL);
+            float dL = nL - cL;
+            vec3 dC = nC - cC;
+            float wL = sw[i] * exp(-dL * dL * inv2L2);
+            float wC = sw[i] * exp(-(dL * dL * inv2L2 * 0.25 + dot(dC, dC) * inv2C2));
+            accL += nL * wL;
+            wSumL += wL;
+            accC += nC * wC;
+            wSumC += wC;
         }
-        rgb = mix(rgb, acc / wSum, mix(0.45, 0.92, k));
+        float cleanL = mix(cL, accL / wSumL, mix(0.40, 0.90, k));
+        vec3 cleanC = mix(cC, accC / wSumC, mix(0.68, 0.96, k));
+        rgb = clamp(vec3(cleanL) + cleanC, 0.0, 1.0);
     }
     if (uSharpen > 0.0) {
         vec3 na = decodeCell(cell + ivec2(2, 0));

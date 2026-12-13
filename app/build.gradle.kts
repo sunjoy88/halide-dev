@@ -10,12 +10,12 @@ plugins {
 
 android {
     namespace = "com.cinemacamera"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cinemacamera.rahklk"
         minSdk = 33
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 9
         versionName = "0.1.8"
     }

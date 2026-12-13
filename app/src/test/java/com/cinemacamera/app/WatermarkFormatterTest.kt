@@ -3,6 +3,7 @@ package com.cinemacamera.app
 import com.cinemacamera.domain.FilmBadge
 import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.WatermarkSettings
+import com.cinemacamera.domain.WatermarkTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +59,22 @@ class WatermarkFormatterTest {
         assertTrue(defaults.showTelemetry)
         assertFalse(defaults.showCustomSignature)
         assertEquals("", defaults.customSignature)
+        assertEquals(WatermarkTheme.LIGHT, defaults.theme)
+    }
+
+    @Test
+    fun lightAndDarkWatermarkPalettesHaveHighContrast() {
+        val light = WatermarkFormatter.paletteFor(WatermarkTheme.LIGHT)
+        val dark = WatermarkFormatter.paletteFor(WatermarkTheme.DARK)
+
+        assertFalse(light.isDark)
+        assertTrue(light.bgR > 235 && light.bgG > 235 && light.bgB > 235)
+        assertTrue(light.inkPrimaryR < 40 && light.inkPrimaryG < 40 && light.inkPrimaryB < 40)
+
+        assertTrue(dark.isDark)
+        assertTrue(dark.bgR < 30 && dark.bgG < 30 && dark.bgB < 35)
+        assertTrue(dark.inkPrimaryR > 210 && dark.inkPrimaryG > 210 && dark.inkPrimaryB > 200)
+        assertTrue(dark.accentR > 220 && dark.accentG > 140)
     }
 
     @Test

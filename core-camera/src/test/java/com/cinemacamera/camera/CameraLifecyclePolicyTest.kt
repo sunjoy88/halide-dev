@@ -288,4 +288,107 @@ class CameraLifecyclePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `resolveLiveCandidateIds drops stale persisted IDs and handles empty live cameraIdList`() {
+        val sensors = listOf(
+            sensor(id = "0", facing = "BACK", hidden = false, supportsRaw = true),
+            sensor(id = "2", facing = "BACK", hidden = false, supportsRaw = true),
+            sensor(id = "1", facing = "FRONT", hidden = false, supportsRaw = false),
+        )
+
+        // When live cameraIdList no longer contains stale persisted "0", "0" must never be attempted.
+        val resolved = CameraLifecyclePolicy.resolveLiveCandidateIds(
+            wantedId = "0",
+            liveCameraIds = listOf("2", "1"),
+            physicalIdsByLogical = emptyMap(),
+            rawSensors = sensors,
+        )
+        assertEquals(listOf("2", "1"), resolved)
+        assertFalse("0" in resolved)
+
+        // Empty live cameraIdList returns empty candidates so engine waits for AvailabilityCallback.
+        assertEquals(
+            emptyList<String>(),
+            CameraLifecyclePolicy.resolveLiveCandidateIds(
+                wantedId = "0",
+                liveCameraIds = emptyList(),
+                physicalIdsByLogical = emptyMap(),
+                rawSensors = sensors,
+            ),
+        )
+
+        // Blocked hidden physical ID is excluded even if advertised by a live logical camera.
+        val withPhysical = CameraLifecyclePolicy.resolveLiveCandidateIds(
+            wantedId = "5",
+            liveCameraIds = listOf("2", "1"),
+            physicalIdsByLogical = mapOf("2" to listOf("5")),
+            rawSensors = sensors + sensor(id = "5", facing = "BACK", hidden = true, supportsRaw = true),
+            blockedHiddenIds = setOf("5"),
+        )
+        assertEquals(listOf("2", "1"), withPhysical)
+    }
+
+    @Test
+    fun `pickBestFpsRange prefers variable lower bound in Photo AE and fixed CFR in Video`() {
+        val ranges = listOf(5 to 30, 10 to 30, 15 to 30, 24 to 30, 30 to 30, 60 to 60)
+
+        // Photo AE prefers variable shutter floor inside 8..20 fps for lower indoor ISO noise.
+        assertEquals(
+            10 to 30,
+            CameraLifecyclePolicy.pickBestFpsRange(
+                targetFps = 30,
+                availableRanges = ranges,
+                allowVariableLowerBound = true,
+            ),
+        )
+
+        // Video CFR still locks to [30, 30].
+        assertEquals(
+            30 to 30,
+            CameraLifecyclePolicy.pickBestFpsRange(
+                targetFps = 30,
+                availableRanges = ranges,
+                allowVariableLowerBound = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `foreground resume refuses to start without live camera permission or preview surface`() {
+        assertFalse(
+            CameraLifecyclePolicy.shouldStartOnForeground(
+                phase = EnginePhase.IDLE,
+                autoRecoveryAttempted = false,
+                hasCameraPermission = false,
+                hasPreviewSurface = true,
+            ),
+        )
+        assertFalse(
+            CameraLifecyclePolicy.shouldStartOnForeground(
+                phase = EnginePhase.IDLE,
+                autoRecoveryAttempted = false,
+                hasCameraPermission = true,
+                hasPreviewSurface = false,
+            ),
+        )
+        assertTrue(
+            CameraLifecyclePolicy.shouldStartOnForeground(
+                phase = EnginePhase.IDLE,
+                autoRecoveryAttempted = false,
+                hasCameraPermission = true,
+                hasPreviewSurface = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `classifies no live camera and HAL disconnect errors for reprobe and retry`() {
+        val noLive = IllegalStateException("No live camera IDs reported by CameraManager")
+        assertTrue(CameraLifecyclePolicy.isRetryableOpenFailure(noLive))
+        assertTrue(CameraLifecyclePolicy.shouldReprobeOnError(noLive))
+
+        val err4 = IllegalStateException("open error 4")
+        assertTrue(CameraLifecyclePolicy.shouldReprobeOnError(err4))
+    }
 }

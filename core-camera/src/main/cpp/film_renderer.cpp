@@ -138,12 +138,20 @@ float cleanSample(ivec2 p, float c) {
     float s1 = sampleNorm(p + ivec2( 2, 0));
     float s2 = sampleNorm(p + ivec2( 0,-2));
     float s3 = sampleNorm(p + ivec2( 0, 2));
-    if (uHotPixel != 0) {
+    if (uHotPixel != 0 || uDenoise > 0.001) {
         float mx = max(max(s0, s1), max(s2, s3));
-        c = min(c, max(mx * 1.85, 0.02));
+        float mn = min(min(s0, s1), min(s2, s3));
+        if (uHotPixel != 0) {
+            c = min(c, max(mx * 1.85, 0.02));
+        } else {
+            // Soft impulse clamp suppresses isolated high-ISO RAW salt-and-pepper outliers.
+            float tol = mix(0.06, 0.025, clamp(uDenoise, 0.0, 1.0));
+            c = clamp(c, mn - tol, mx + tol);
+        }
     }
     if (uDenoise > 0.001) {
-        float sigma = mix(0.012, 0.045, clamp(uDenoise, 0.0, 1.0)) * (0.35 + c * 2.5);
+        float k = clamp(uDenoise, 0.0, 1.0);
+        float sigma = mix(0.014, 0.052, k) * (0.45 + sqrt(max(c, 0.003)) * 1.45);
         float inv2Sig2 = 0.5 / max(sigma * sigma, 1e-6);
         float wSum = 1.0;
         float acc = c;
@@ -151,9 +159,25 @@ float cleanSample(ivec2 p, float c) {
         float d1 = s1 - c; float w1 = exp(-d1 * d1 * inv2Sig2); acc += s1 * w1; wSum += w1;
         float d2 = s2 - c; float w2 = exp(-d2 * d2 * inv2Sig2); acc += s2 * w2; wSum += w2;
         float d3 = s3 - c; float w3 = exp(-d3 * d3 * inv2Sig2); acc += s3 * w3; wSum += w3;
-        c = mix(c, acc / wSum, clamp(uDenoise * 0.55, 0.0, 0.55));
+        c = mix(c, acc / wSum, clamp(k * 0.65, 0.0, 0.65));
     }
     return c;
+}
+
+// Fast same-channel 2-tap impulse clean for adjacent Bayer neighbors so noisy R/G/B
+// photosites don't inject zipper color speckle during interpolation.
+float cleanNeighbor(ivec2 p) {
+    float c = sampleNorm(p);
+    if (uDenoise <= 0.001) return c;
+    float k = clamp(uDenoise, 0.0, 1.0);
+    float a = sampleNorm(p + ivec2(-2, 0));
+    float b = sampleNorm(p + ivec2( 2, 0));
+    float sigma = mix(0.014, 0.050, k) * (0.45 + sqrt(max(c, 0.003)) * 1.45);
+    float inv2Sig2 = 0.5 / max(sigma * sigma, 1e-6);
+    float da = a - c; float wa = exp(-da * da * inv2Sig2);
+    float db = b - c; float wb = exp(-db * db * inv2Sig2);
+    float avg = (c + a * wa + b * wb) / (1.0 + wa + wb);
+    return mix(c, avg, k * 0.55);
 }
 
 void main() {
@@ -164,10 +188,10 @@ void main() {
     int py = p.y & 1;
 
     float C  = cleanSample(p, sampleNorm(p));
-    float L  = sampleNorm(p + ivec2(-1,  0));
-    float R  = sampleNorm(p + ivec2( 1,  0));
-    float U  = sampleNorm(p + ivec2( 0, -1));
-    float D  = sampleNorm(p + ivec2( 0,  1));
+    float L  = cleanNeighbor(p + ivec2(-1,  0));
+    float R  = cleanNeighbor(p + ivec2( 1,  0));
+    float U  = cleanNeighbor(p + ivec2( 0, -1));
+    float D  = cleanNeighbor(p + ivec2( 0,  1));
     float UL = sampleNorm(p + ivec2(-1, -1));
     float UR = sampleNorm(p + ivec2( 1, -1));
     float DL = sampleNorm(p + ivec2(-1,  1));
@@ -436,17 +460,23 @@ float organicGrainSample(vec2 px, float gSize, float seed) {
     return n1 * 0.65 + n2 * 0.35;
 }
 
-// Edge-preserving bilateral denoise in linear RGB with stronger chroma smoothing
-// (suppresses high-ISO shadow color speckle while keeping fine edges sharp).
-vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength) {
+// Gain-aware edge-preserving bilateral denoise in exposure-normalized linear RGB
+// with 3x stronger chroma smoothing (erases high-ISO shadow color blotches while
+// preserving fine luminance edges and intentional film grain added later).
+vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength, float gainScale) {
     float k = clamp(strength, 0.0, 1.0);
-    float cLuma = dot(centerRgb, vec3(0.2126, 0.7152, 0.0722));
-    // Scale range threshold with signal level so shadows get smoother without crushing highlights.
-    float sigLuma = mix(0.014, 0.068, k) * (0.28 + sqrt(max(cLuma, 0.002)) * 1.45);
-    float sigChroma = sigLuma * 2.1;
+    float g = max(gainScale, 0.25);
+    vec3 scaledCenter = centerRgb * g;
+    float cLuma = dot(scaledCenter, vec3(0.2126, 0.7152, 0.0722));
+    vec3 cChroma = scaledCenter - vec3(cLuma);
+
+    // Thresholds are calibrated in exposure-normalized linear space so shadows stay
+    // effectively denoised even when Auto-Key or EV push lifts a dim raw frame.
+    float sigLuma = mix(0.018, 0.075, k) * (0.45 + sqrt(max(cLuma, 0.004)) * 1.35);
+    float sigChroma = sigLuma * 3.0;
     float inv2L2 = 0.5 / max(sigLuma * sigLuma, 1e-6);
     float inv2C2 = 0.5 / max(sigChroma * sigChroma, 1e-6);
-    float stepMul = mix(1.0, 1.65, k);
+    float stepMul = mix(1.1, 1.85, k);
 
     const vec2 offs[8] = vec2[8](
         vec2(-1.0,  0.0), vec2( 1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
@@ -459,35 +489,35 @@ vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength) {
 
     float lumaAcc = cLuma;
     float lumaW = 1.0;
-    vec3 chromaAcc = centerRgb - vec3(cLuma);
+    vec3 chromaAcc = cChroma;
     float chromaW = 1.0;
 
     for (int i = 0; i < 8; ++i) {
         vec2 nuv = clamp(uv + offs[i] * uLinearTexel * stepMul, vec2(0.0), vec2(1.0));
-        vec3 nRgb = texture(uLinearTex, nuv).rgb * uLinearScale;
+        vec3 nRgb = texture(uLinearTex, nuv).rgb * uLinearScale * g;
         float nLuma = dot(nRgb, vec3(0.2126, 0.7152, 0.0722));
         float dL = nLuma - cLuma;
         vec3 nChroma = nRgb - vec3(nLuma);
-        vec3 dC = nChroma - (centerRgb - vec3(cLuma));
+        vec3 dC = nChroma - cChroma;
         float wL = sw[i] * exp(-dL * dL * inv2L2);
-        float wC = sw[i] * exp(-(dL * dL * inv2L2 * 0.35 + dot(dC, dC) * inv2C2));
+        float wC = sw[i] * exp(-(dL * dL * inv2L2 * 0.25 + dot(dC, dC) * inv2C2));
         lumaAcc += nLuma * wL;
         lumaW += wL;
         chromaAcc += nChroma * wC;
         chromaW += wC;
     }
 
-    float cleanLuma = lumaAcc / lumaW;
-    vec3 cleanChroma = chromaAcc / chromaW;
-    vec3 denoised = max(vec3(cleanLuma) + cleanChroma, vec3(0.0));
-    return mix(centerRgb, denoised, mix(0.45, 0.94, k));
+    float cleanLuma = mix(cLuma, lumaAcc / lumaW, mix(0.40, 0.90, k));
+    vec3 cleanChroma = mix(cChroma, chromaAcc / chromaW, mix(0.68, 0.96, k));
+    return max((vec3(cleanLuma) + cleanChroma) / g, vec3(0.0));
 }
 
 void main() {
     vec3 rgb = texture(uLinearTex, vUv).rgb * uLinearScale;
 
     if (uDenoise > 0.001) {
-        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise);
+        float effGain = (uFilmEnabled == 1) ? max(uFilmScale, 0.25) : 1.0;
+        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise, effGain);
     }
 
     if (uSharpen > 0.001) {
@@ -858,7 +888,9 @@ void FilmRenderer::runFilmAnalysisPasses(const LookParams& look) {
                 sum += double(norm) * 8.0;
             }
             float meanLuma = std::max(1e-4f, float(sum / count));
-            float rawKeyEv = std::clamp(std::log2(look.filmAutoKeyTarget / meanLuma), -4.0f, 4.5f);
+            // Cap positive Auto-Key digital amplification to +1.75 EV (~3.36x) so dim indoor
+            // scenes never suffer 20x digital shadow-noise blowup on top of sensor ISO.
+            float rawKeyEv = std::clamp(std::log2(look.filmAutoKeyTarget / meanLuma), -2.5f, 1.75f);
             if (!hasKeyHistory_) {
                 smoothedKeyEv_ = rawKeyEv;
                 hasKeyHistory_ = true;

@@ -73,6 +73,14 @@ jobs:
             RUN_PAGES="${CHANGED}"
           fi
 
+          if [ -n "${TAG}" ]; then
+            TAG="$(printf '%s' "${TAG}" | tr -d '[:space:]')"
+            case "${TAG}" in
+              v*) ;;
+              *) TAG="v${TAG}" ;;
+            esac
+          fi
+
           echo "run_release=${RUN_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "run_pages=${RUN_PAGES}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -158,18 +166,24 @@ jobs:
         env:
           PLANNED_TAG: ${{ needs.plan.outputs.release_tag }}
         run: |
-          TAG="${PLANNED_TAG:-${GITHUB_REF_NAME}}"
+          TAG="$(printf '%s' "${PLANNED_TAG:-${GITHUB_REF_NAME}}" | tr -d '[:space:]')"
+          case "${TAG}" in
+            v*) ;;
+            *) TAG="v${TAG}" ;;
+          esac
+          APK_NAME="Halide-${TAG}.apk"
           echo "RELEASE_TAG=${TAG}" >> "${GITHUB_ENV}"
+          echo "RELEASE_APK_NAME=${APK_NAME}" >> "${GITHUB_ENV}"
           mkdir -p release-assets
-          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/Halide-${TAG}-arm64.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/Halide-latest.apk"
-          sha256sum release-assets/*.apk > release-assets/checksums-sha256.txt
+          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/${APK_NAME}"
+          (cd release-assets && sha256sum "${APK_NAME}" > checksums-sha256.txt)
+          ls -lh release-assets
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
           name: Halide-${{ env.RELEASE_TAG }}-apk
-          path: release-assets/Halide-latest.apk
+          path: release-assets/${{ env.RELEASE_APK_NAME }}
 
       - name: Prepare release notes from CHANGELOG or commits
         env:

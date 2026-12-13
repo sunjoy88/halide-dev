@@ -2,6 +2,7 @@ package com.cinemacamera.app.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -94,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.RecordingTimerFormatter
 import com.cinemacamera.app.diagnostics.IssueKind
 import com.cinemacamera.camera.ExposureCompensationMapper
 import com.cinemacamera.domain.AfPointStatus
@@ -121,7 +123,6 @@ import kotlinx.coroutines.withContext
 enum class ActiveSheet {
     NONE,
     FILM_SHELF,
-    QUICK_CONTROLS,
     GALLERY,
     STUDIO_SETTINGS,
 }
@@ -150,6 +151,7 @@ fun CameraScreen(viewModel: MainViewModel) {
     val settings by viewModel.engine.settings.collectAsState()
     val audioLevels by viewModel.engine.audioLevels.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
+    val recordingStartedAtMs by viewModel.recordingStartedAtMs.collectAsState()
     val scopeConfig by viewModel.scopeConfig.collectAsState()
     val waveform by viewModel.waveform.collectAsState()
     val rollState by viewModel.rollState.collectAsState()
@@ -171,11 +173,11 @@ fun CameraScreen(viewModel: MainViewModel) {
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var activeTopStrip by remember { mutableStateOf(ActiveTopStrip.NONE) }
-    var liveClockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var liveElapsedTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var zoomExpanded by remember { mutableStateOf(false) }
     var zoomDragging by remember { mutableStateOf(false) }
     var filmDrawerOpen by remember { mutableStateOf(false) }
-    var filmDrawerCategory by remember { mutableStateOf(FilmCategory.ALL) }
+    var filmDrawerCategory by remember { mutableStateOf(FilmCategory.FAVORITES) }
     var threadingStockName by remember { mutableStateOf<String?>(null) }
 
     val activeSensor = remember(sensors, settings.sensorId) {
@@ -197,10 +199,10 @@ fun CameraScreen(viewModel: MainViewModel) {
         }
     }
 
-    LaunchedEffect(isRecording, settings.captureMode) {
-        if (isRecording || settings.captureMode == CaptureMode.VIDEO) {
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
             while (true) {
-                liveClockMs = System.currentTimeMillis()
+                liveElapsedTickMs = SystemClock.elapsedRealtime()
                 delay(250L)
             }
         }
@@ -281,12 +283,6 @@ fun CameraScreen(viewModel: MainViewModel) {
         activeSheet = ActiveSheet.NONE
         activeTopStrip = if (activeTopStrip == strip) ActiveTopStrip.NONE else strip
     }
-    val toggleQuickControls: () -> Unit = {
-        activeTopStrip = ActiveTopStrip.NONE
-        filmDrawerOpen = false
-        zoomExpanded = false
-        activeSheet = if (activeSheet == ActiveSheet.QUICK_CONTROLS) ActiveSheet.NONE else ActiveSheet.QUICK_CONTROLS
-    }
     val toggleStudioSettings: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         filmDrawerOpen = false
@@ -313,8 +309,14 @@ fun CameraScreen(viewModel: MainViewModel) {
         val isLandscape = maxWidth > maxHeight
         val isCine = settings.captureMode == CaptureMode.VIDEO
         val previewOpen = activeSheet != ActiveSheet.GALLERY
-        val timecodeText = remember(liveClockMs, isRecording, settings.fps) {
-            viewModel.currentTimecode().toString()
+        val recordingElapsedText = remember(liveElapsedTickMs, isRecording, recordingStartedAtMs) {
+            val startedAt = recordingStartedAtMs
+            val elapsedMs = if (isRecording && startedAt != null) {
+                (liveElapsedTickMs - startedAt).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            RecordingTimerFormatter.formatMinSec(elapsedMs)
         }
 
         if (isLandscape) {
@@ -331,8 +333,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         compact = true,
                         insetSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
                         onToggleStrip = toggleTopStrip,
-                        onOpenQuickControls = toggleQuickControls,
-                        onOpenStudio = toggleStudioSettings,
+                        onOpenSettings = toggleStudioSettings,
                     )
 
                     K1000ViewfinderStage(
@@ -343,7 +344,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         liveExposure = liveExposure,
                         isCine = isCine,
                         isRecording = isRecording,
-                        timecodeText = timecodeText,
+                        timecodeText = recordingElapsedText,
                         mirrorSlapActive = mirrorSlapActive,
                         threadingStockName = threadingStockName,
                         focusState = focusState,
@@ -375,7 +376,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onDismissCrash = { viewModel.dismissPendingCrash() },
                         onRetryStream = { viewModel.retryCameraStream() },
                         onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
-                        onOpenQuickControls = toggleQuickControls,
+                        onOpenSettings = toggleStudioSettings,
                         onTapAfBadge = { viewModel.ensureContinuousAf() },
                         onZoomDragState = { zoomDragging = it },
                         onZoomExpandedChange = { zoomExpanded = it },
@@ -434,6 +435,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                     onSelectCategory = { filmDrawerCategory = it },
                     previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
                     onSelectStock = handleSelectFilmFromDrawer,
+                    onToggleFavorite = { key -> viewModel.toggleFavoriteFilm(key) },
                     onOpenFullShelf = {
                         filmDrawerOpen = false
                         activeSheet = ActiveSheet.FILM_SHELF
@@ -451,8 +453,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                     compact = false,
                     insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                     onToggleStrip = toggleTopStrip,
-                    onOpenQuickControls = toggleQuickControls,
-                    onOpenStudio = toggleStudioSettings,
+                    onOpenSettings = toggleStudioSettings,
                 )
 
                 // ZONE 2: DIRECT-MANIPULATION OPTICAL VIEWFINDER + 50% TRANSPARENT TELEMETRY STRIP
@@ -464,7 +465,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                     liveExposure = liveExposure,
                     isCine = isCine,
                     isRecording = isRecording,
-                    timecodeText = timecodeText,
+                    timecodeText = recordingElapsedText,
                     mirrorSlapActive = mirrorSlapActive,
                     threadingStockName = threadingStockName,
                     focusState = focusState,
@@ -496,7 +497,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                     onDismissCrash = { viewModel.dismissPendingCrash() },
                     onRetryStream = { viewModel.retryCameraStream() },
                     onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
-                    onOpenQuickControls = toggleQuickControls,
+                    onOpenSettings = toggleStudioSettings,
                     onTapAfBadge = { viewModel.ensureContinuousAf() },
                     onZoomDragState = { zoomDragging = it },
                     onZoomExpandedChange = { zoomExpanded = it },
@@ -557,6 +558,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                                 onSelectCategory = { filmDrawerCategory = it },
                                 previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
                                 onSelectStock = handleSelectFilmFromDrawer,
+                                onToggleFavorite = { key -> viewModel.toggleFavoriteFilm(key) },
                                 onOpenFullShelf = {
                                     filmDrawerOpen = false
                                     activeSheet = ActiveSheet.FILM_SHELF
@@ -597,8 +599,8 @@ fun CameraScreen(viewModel: MainViewModel) {
 }
 
 /**
- * ZONE 1: Borderless Icon Top Bezel (`.brushed-chassis`, `border-b border-outline`):
- *   Aspect Grid | Flash Mode | Exposure & WB | Preferences (`tune`) | Settings (`settings`)
+ * ZONE 1: Consolidated 4-Icon Top Bezel (`.brushed-chassis`, `border-b border-outline`):
+ *   Aspect Grid | Flash Mode | Exposure & WB | Unified Settings (`settings`)
  */
 @Composable
 private fun K1000TopIconBezel(
@@ -608,8 +610,7 @@ private fun K1000TopIconBezel(
     compact: Boolean,
     insetSides: WindowInsetsSides,
     onToggleStrip: (ActiveTopStrip) -> Unit,
-    onOpenQuickControls: () -> Unit,
-    onOpenStudio: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val flashIcon = when (settings.flashMode) {
         FlashMode.AUTO -> MFilmIcons.FlashAuto
@@ -657,16 +658,10 @@ private fun K1000TopIconBezel(
                     onClick = { onToggleStrip(ActiveTopStrip.EV_WB) },
                 )
                 TopBezelIconButton(
-                    icon = MFilmIcons.Sliders,
-                    contentDescription = "Preferences menu",
-                    highlighted = activeSheet == ActiveSheet.QUICK_CONTROLS,
-                    onClick = onOpenQuickControls,
-                )
-                TopBezelIconButton(
                     icon = MFilmIcons.Settings,
-                    contentDescription = "Camera settings",
+                    contentDescription = "Camera and studio settings",
                     highlighted = activeSheet == ActiveSheet.STUDIO_SETTINGS,
-                    onClick = onOpenStudio,
+                    onClick = onOpenSettings,
                 )
             }
             Box(
@@ -1146,7 +1141,7 @@ private fun K1000ViewfinderStage(
     onDismissCrash: () -> Unit,
     onRetryStream: () -> Unit,
     onReportIssue: (String?, com.cinemacamera.app.diagnostics.CrashRecord?) -> Unit,
-    onOpenQuickControls: () -> Unit,
+    onOpenSettings: () -> Unit,
     onTapAfBadge: () -> Unit,
     onZoomDragState: (Boolean) -> Unit,
     onZoomExpandedChange: (Boolean) -> Unit,
@@ -1212,7 +1207,7 @@ private fun K1000ViewfinderStage(
                         WaveformOverlay(
                             data = waveform,
                             compact = true,
-                            onClick = onOpenQuickControls,
+                            onClick = onOpenSettings,
                         )
                     }
                 }
@@ -1226,7 +1221,7 @@ private fun K1000ViewfinderStage(
                         WaveformOverlay(
                             data = waveform,
                             compact = true,
-                            onClick = onOpenQuickControls,
+                            onClick = onOpenSettings,
                         )
                     }
                     if (isCine) {
@@ -2205,15 +2200,6 @@ private fun SheetHostOverlay(
                 isLandscape = isLandscape,
                 onDismiss = onDismiss,
                 modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.56f, landscapeWidthFraction = 0.54f)
-                    .consumeSheetTaps(),
-            )
-        }
-        ActiveSheet.QUICK_CONTROLS -> DismissibleTranslucentOverlay(onDismiss = onDismiss) {
-            QuickControlsSheet(
-                viewModel = viewModel,
-                isLandscape = isLandscape,
-                onDismiss = onDismiss,
-                modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.56f, landscapeWidthFraction = 0.48f)
                     .consumeSheetTaps(),
             )
         }

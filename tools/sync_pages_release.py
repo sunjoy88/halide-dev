@@ -46,6 +46,39 @@ CHANGELOG_INDEX_END = "<!-- CHANGELOG_INDEX_END -->"
 MAX_DISPLAY_RELEASES = 6
 
 
+def normalize_tag(tag: str) -> str:
+    """Normalize a release version string so it always begins with a single lowercase 'v'."""
+    cleaned = tag.strip()
+    if not cleaned:
+        return ""
+    return cleaned if cleaned.startswith("v") else f"v{cleaned}"
+
+
+def versioned_apk_url(repo: str, tag: str) -> str:
+    """Return the canonical GitHub Release download URL for Halide-vx.x.x.apk."""
+    norm = normalize_tag(tag)
+    return f"https://github.com/{repo}/releases/download/{norm}/Halide-{norm}.apk"
+
+
+def rewrite_download_hrefs(html_text: str, apk_url: str) -> str:
+    """Rewrite all release download anchor hrefs to the exact versioned Halide-vx.x.x.apk URL."""
+    escaped_url = html.escape(apk_url, quote=True)
+
+    def patch_anchor(match: re.Match[str]) -> str:
+        tag_html = match.group(0)
+        if re.search(r'\bdata-release-(?:cta|download)\b', tag_html):
+            return re.sub(r'href="[^"]*"', f'href="{escaped_url}"', tag_html, count=1)
+        return tag_html
+
+    updated = re.sub(r"<a\b[^>]*>", patch_anchor, html_text)
+    updated = re.sub(
+        r'href="https://github\.com/[^"]+/releases/latest/download/Halide-latest\.apk"',
+        f'href="{escaped_url}"',
+        updated,
+    )
+    return updated
+
+
 def strip_markdown_to_summary(markdown_body: str, max_chars: int = 460) -> str:
     """Convert bulleted/categorized release notes into a concise plain-text summary."""
     lines: list[str] = []
@@ -236,6 +269,26 @@ def fetch_github_releases(repo: str, token: str | None) -> list[dict[str, Any]]:
         body = str(item.get("body") or "").strip()
         generic = is_generic_release_notes(body)
         sections = [] if generic else parse_markdown_sections(body)
+        assets = item.get("assets") or []
+        expected_name = f"Halide-{normalize_tag(tag)}.apk"
+        apk_url = ""
+        for asset in assets:
+            if not isinstance(asset, dict):
+                continue
+            name = str(asset.get("name") or "")
+            dl = str(asset.get("browser_download_url") or "")
+            if name == expected_name and dl:
+                apk_url = dl
+                break
+        if not apk_url:
+            for asset in assets:
+                if not isinstance(asset, dict):
+                    continue
+                name = str(asset.get("name") or "")
+                dl = str(asset.get("browser_download_url") or "")
+                if name.endswith(".apk") and dl:
+                    apk_url = dl
+                    break
         releases.append(
             {
                 "tag": tag,
@@ -246,6 +299,7 @@ def fetch_github_releases(repo: str, token: str | None) -> list[dict[str, Any]]:
                 "items": flatten_section_items(sections),
                 "publishedAt": str(item.get("published_at") or ""),
                 "url": str(item.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}"),
+                "apkUrl": apk_url or versioned_apk_url(repo, tag),
                 "source": "github",
             }
         )
@@ -271,6 +325,7 @@ def merge_releases(
     gh_by_tag: dict[str, dict[str, Any]] = {}
 
     if explicit_tag:
+        explicit_tag = normalize_tag(explicit_tag)
         ordered_tags.append(explicit_tag)
     for gh in gh_entries:
         t = gh["tag"]
@@ -342,6 +397,11 @@ def merge_releases(
             sections = [{"heading": "Changes", "items": [{"text": fallback_line, "subitems": []}]}]
             summary = fallback_line
 
+        resolved_apk_url = (
+            versioned_apk_url(repo, tag)
+            if (explicit_tag and tag == explicit_tag)
+            else ((gh or {}).get("apkUrl") or versioned_apk_url(repo, tag))
+        )
         merged.append(
             {
                 "tag": tag,
@@ -351,6 +411,7 @@ def merge_releases(
                 "items": flatten_section_items(sections),
                 "publishedAt": (gh or {}).get("publishedAt", ""),
                 "url": (gh or {}).get("url") or f"https://github.com/{repo}/releases/tag/{tag}",
+                "apkUrl": resolved_apk_url,
             }
         )
 
@@ -441,11 +502,7 @@ def render_full_changelog_html(releases: list[dict[str, Any]], repo: str) -> str
         tag_esc = html.escape(rel["tag"])
         title_esc = html.escape(rel["title"])
         release_url = html.escape(rel.get("url") or f"https://github.com/{repo}/releases/tag/{rel['tag']}")
-        apk_url = html.escape(
-            f"https://github.com/{repo}/releases/latest/download/Halide-latest.apk"
-            if idx == 0
-            else f"https://github.com/{repo}/releases/download/{rel['tag']}/Halide-{rel['tag']}-arm64.apk"
-        )
+        apk_url = html.escape(rel.get("apkUrl") or versioned_apk_url(repo, rel["tag"]))
         date_str = format_date_label(rel.get("publishedAt", ""))
         latest_badge = '            <span class="release-card__latest">Latest</span>\n' if idx == 0 else ""
         date_html = f'            <span class="release-card__date">{html.escape(date_str)}</span>\n' if date_str else ""
@@ -517,15 +574,17 @@ def render_full_changelog_html(releases: list[dict[str, Any]], repo: str) -> str
 
 
 def update_index_html(index_path: Path, releases: list[dict[str, Any]], repo: str) -> None:
-    """Patch release version labels and changelog entries in docs/index.html."""
+    """Patch release version labels, download hrefs, and changelog entries in docs/index.html."""
     if not releases or not index_path.is_file():
         return
     latest = releases[0]
     oldest = releases[-1]
     latest_tag = html.escape(latest["tag"])
     oldest_tag = html.escape(oldest["tag"])
+    latest_apk_url = latest.get("apkUrl") or versioned_apk_url(repo, latest["tag"])
 
     content = index_path.read_text(encoding="utf-8")
+    content = rewrite_download_hrefs(content, latest_apk_url)
 
     content = re.sub(
         r"<strong data-release-tag>[^<]*</strong>",
@@ -563,13 +622,16 @@ def update_index_html(index_path: Path, releases: list[dict[str, Any]], repo: st
 
 
 def update_changelog_page(changelog_page_path: Path, releases: list[dict[str, Any]], repo: str) -> None:
-    """Patch release metadata, sidebar index, and full release cards in docs/changelog.html."""
+    """Patch release metadata, download hrefs, sidebar index, and full release cards in docs/changelog.html."""
     if not releases or not changelog_page_path.is_file():
         return
-    latest_tag = html.escape(releases[0]["tag"])
+    latest = releases[0]
+    latest_tag = html.escape(latest["tag"])
+    latest_apk_url = latest.get("apkUrl") or versioned_apk_url(repo, latest["tag"])
     count_label = f"{len(releases)} release" if len(releases) == 1 else f"{len(releases)} releases"
 
     content = changelog_page_path.read_text(encoding="utf-8")
+    content = rewrite_download_hrefs(content, latest_apk_url)
     content = re.sub(
         r"<strong data-release-tag>[^<]*</strong>",
         f"<strong data-release-tag>{latest_tag}</strong>",
@@ -606,6 +668,7 @@ def update_changelog_page(changelog_page_path: Path, releases: list[dict[str, An
 def write_releases_json(json_path: Path, releases: list[dict[str, Any]], repo: str) -> None:
     """Write docs/assets/releases.json for static inspection and tooling."""
     latest_tag = releases[0]["tag"] if releases else "v0.1.8"
+    latest_apk_url = (releases[0].get("apkUrl") if releases else None) or versioned_apk_url(repo, latest_tag)
     serializable_releases = [
         {
             "tag": r["tag"],
@@ -615,13 +678,14 @@ def write_releases_json(json_path: Path, releases: list[dict[str, Any]], repo: s
             "items": r.get("items", []),
             "publishedAt": r.get("publishedAt", ""),
             "url": r.get("url", f"https://github.com/{repo}/releases/tag/{r['tag']}"),
+            "apkUrl": r.get("apkUrl") or versioned_apk_url(repo, r["tag"]),
         }
         for r in releases
     ]
     data: dict[str, Any] = {
         "repository": repo,
         "latestTag": latest_tag,
-        "downloadUrl": f"https://github.com/{repo}/releases/latest/download/Halide-latest.apk",
+        "downloadUrl": latest_apk_url,
         "releaseUrl": f"https://github.com/{repo}/releases/tag/{latest_tag}",
         "releases": serializable_releases,
     }

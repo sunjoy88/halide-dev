@@ -1,8 +1,9 @@
 package com.cinemacamera.app
 
-import android.content.res.Configuration
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
@@ -25,6 +26,8 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var orientationListener: OrientationEventListener? = null
     private var lastSnappedDeg = -1
+    private var permissionPromptInFlight = false
+    private var permissionPromptDismissedOnce = false
 
     private fun currentDisplayRotationDegrees(): Int = when (display?.rotation) {
         Surface.ROTATION_90 -> 90
@@ -38,11 +41,45 @@ class MainActivity : ComponentActivity() {
         viewModel.setDisplayRotationDegrees(rot)
     }
 
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun syncPermissionsAndForeground(requestIfMissing: Boolean) {
+        if (hasCameraPermission()) {
+            permissionPromptDismissedOnce = false
+            viewModel.onPermissionsGranted(micGranted = hasMicPermission())
+            viewModel.onAppForegrounded()
+        } else {
+            viewModel.onCameraPermissionRevoked()
+            if (requestIfMissing && !permissionPromptInFlight && !permissionPromptDismissedOnce) {
+                permissionPromptInFlight = true
+                requestPermissions.launch(
+                    arrayOf(
+                        Manifest.permission.CAMERA,
+                        Manifest.permission.RECORD_AUDIO,
+                        Manifest.permission.BLUETOOTH_CONNECT,
+                    ),
+                )
+            }
+        }
+    }
+
     private val requestPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
-        if (grants[Manifest.permission.CAMERA] == true) {
-            viewModel.onPermissionsGranted(micGranted = grants[Manifest.permission.RECORD_AUDIO] == true)
+        permissionPromptInFlight = false
+        if (grants[Manifest.permission.CAMERA] == true || hasCameraPermission()) {
+            permissionPromptDismissedOnce = false
+            viewModel.onPermissionsGranted(
+                micGranted = grants[Manifest.permission.RECORD_AUDIO] == true || hasMicPermission(),
+            )
+            viewModel.onAppForegrounded()
+        } else {
+            permissionPromptDismissedOnce = true
+            viewModel.onCameraPermissionRevoked()
         }
     }
 
@@ -54,6 +91,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Follow physical landscape/portrait orientation even when system Auto-Rotate is turned off.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         syncDisplayRotation()
 
         orientationListener = object : OrientationEventListener(this) {
@@ -74,25 +113,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val hasCamera = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.CAMERA,
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasMic = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasCamera) {
-            viewModel.onPermissionsGranted(micGranted = hasMic)
-        } else {
-            requestPermissions.launch(
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.BLUETOOTH_CONNECT
-                )
-            )
-        }
+        syncPermissionsAndForeground(requestIfMissing = true)
 
         setContent {
             CameraScreen(viewModel)
@@ -107,21 +128,23 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         syncDisplayRotation()
-        viewModel.onAppForegrounded()
+        // Re-verify runtime permission on every foreground entry to handle Android
+        // "Only this time" one-time permissions expiring in the background.
+        syncPermissionsAndForeground(requestIfMissing = true)
     }
 
     override fun onResume() {
         super.onResume()
         syncDisplayRotation()
         orientationListener?.enable()
-        viewModel.onAppForegrounded()
+        syncPermissionsAndForeground(requestIfMissing = false)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             syncDisplayRotation()
-            viewModel.onAppForegrounded()
+            syncPermissionsAndForeground(requestIfMissing = false)
         }
     }
 

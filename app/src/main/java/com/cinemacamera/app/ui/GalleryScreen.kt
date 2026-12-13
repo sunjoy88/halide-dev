@@ -61,13 +61,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.cinemacamera.app.DateStampFormatter
 import com.cinemacamera.app.MainViewModel
 import com.cinemacamera.app.WatermarkFormatter
 import com.cinemacamera.app.WatermarkPhotoMetadata
 import com.cinemacamera.app.WatermarkRenderer
+import com.cinemacamera.domain.DateStampFormat
 import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.WatermarkSettings
+import com.cinemacamera.domain.WatermarkTheme
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -278,6 +281,8 @@ fun GalleryScreen(
                 item = targetToShare,
                 stock = stock,
                 defaultWatermark = captureSettings.watermark,
+                defaultDateStampEnabled = captureSettings.dateImprintEnabled,
+                dateStampFormat = captureSettings.dateStampFormat,
                 onDismiss = { shareTarget = null },
             )
         }
@@ -694,26 +699,50 @@ private fun DarkroomShareModal(
     item: GalleryItem,
     stock: FilmStock?,
     defaultWatermark: WatermarkSettings,
+    defaultDateStampEnabled: Boolean,
+    dateStampFormat: DateStampFormat,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var includeWatermark by remember(item.id) { mutableStateOf(defaultWatermark.enabled) }
+    var watermarkTheme by remember(item.id) { mutableStateOf(defaultWatermark.theme) }
     var showTelemetry by remember(item.id) { mutableStateOf(defaultWatermark.showTelemetry) }
     var showFilmStock by remember(item.id) { mutableStateOf(defaultWatermark.showFilmStock) }
     var showSignature by remember(item.id) {
         mutableStateOf(defaultWatermark.showCustomSignature && defaultWatermark.customSignature.isNotBlank())
     }
+    var includeDateStamp by remember(item.id) { mutableStateOf(defaultDateStampEnabled) }
     var isExporting by remember(item.id) { mutableStateOf(false) }
 
     val effectiveWatermark = WatermarkSettings(
         enabled = includeWatermark,
+        theme = watermarkTheme,
         showCustomSignature = showSignature && defaultWatermark.customSignature.isNotBlank(),
         customSignature = defaultWatermark.customSignature,
         showTelemetry = showTelemetry,
         showFilmStock = showFilmStock,
     )
+
+    val captureTimestampMs by produceState(
+        initialValue = item.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+        item.id,
+        item.uri,
+        item.filePath,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            WatermarkRenderer.readCaptureTimestampMs(context, item)
+        }
+    }
+
+    val activeDateStampText = remember(includeDateStamp, captureTimestampMs, dateStampFormat) {
+        if (includeDateStamp) {
+            DateStampFormatter.format(captureTimestampMs, dateStampFormat)
+        } else {
+            null
+        }
+    }
 
     val baseBitmap by produceState<Bitmap?>(initialValue = null, item.id, item.uri, item.filePath) {
         value = withContext(Dispatchers.IO) {
@@ -742,13 +771,20 @@ private fun DarkroomShareModal(
         baseBitmap,
         metadata,
         effectiveWatermark,
+        activeDateStampText,
     ) {
         val src = baseBitmap
         value = when {
             src == null -> null
-            !effectiveWatermark.enabled -> src
+            !effectiveWatermark.enabled && activeDateStampText.isNullOrBlank() -> src
             else -> withContext(Dispatchers.Default) {
-                WatermarkRenderer.renderWatermarkedBitmap(context, src, metadata, effectiveWatermark)
+                WatermarkRenderer.renderWatermarkedBitmap(
+                    context = context,
+                    source = src,
+                    metadata = metadata,
+                    settings = effectiveWatermark,
+                    dateStampText = activeDateStampText,
+                )
             }
         }
     }
@@ -821,12 +857,31 @@ private fun DarkroomShareModal(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             SwitchRow(
+                label = "Quartz LED Date Stamp (${DateStampFormatter.format(captureTimestampMs, dateStampFormat)})",
+                checked = includeDateStamp,
+                onCheckedChange = { includeDateStamp = it },
+            )
+
+            SwitchRow(
                 label = "Show Watermark Strip",
                 checked = includeWatermark,
                 onCheckedChange = { includeWatermark = it },
             )
 
             if (includeWatermark) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WatermarkTheme.entries.forEach { theme ->
+                        Chip(
+                            text = "${theme.label.uppercase(Locale.US)} STRIP",
+                            selected = watermarkTheme == theme,
+                            onClick = { watermarkTheme = theme },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -875,13 +930,15 @@ private fun DarkroomShareModal(
                     if (isExporting) return@MicroTab
                     isExporting = true
                     scope.launch {
-                        val shareUri = if (includeWatermark) {
+                        val needsComposite = includeWatermark || !activeDateStampText.isNullOrBlank()
+                        val shareUri = if (needsComposite) {
                             withContext(Dispatchers.IO) {
                                 WatermarkRenderer.exportWatermarkedJpeg(
                                     context = context,
                                     item = item,
                                     stock = stock,
                                     settings = effectiveWatermark,
+                                    dateStampText = activeDateStampText,
                                 )
                             }
                         } else {

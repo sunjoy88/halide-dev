@@ -501,15 +501,7 @@ fun FilmShelfSheet(
                     valueColor = if (settings.filmPushEv != 0f) FilmAmber else TextDim,
                     selected = settings.filmPushEv != 0f,
                     onClick = { viewModel.updateSettings { it.copy(filmPushEv = nextPush) } },
-                    modifier = Modifier.weight(0.95f),
-                )
-                RuledTelemetryCell(
-                    label = "DATE",
-                    value = if (settings.dateImprintEnabled) "'90s" else "OFF",
-                    valueColor = if (settings.dateImprintEnabled) FilmAmber else TextDim,
-                    selected = settings.dateImprintEnabled,
-                    onClick = { viewModel.updateSettings { it.copy(dateImprintEnabled = !it.dateImprintEnabled) } },
-                    modifier = Modifier.weight(0.8f),
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

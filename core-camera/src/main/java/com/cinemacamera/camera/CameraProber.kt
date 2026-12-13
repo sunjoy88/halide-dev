@@ -8,25 +8,27 @@ import android.util.Log
 import com.cinemacamera.domain.ProbeReport
 
 /**
- * Interrogates the camera HAL: enumerates public logical cameras, physical ids
- * behind them, hidden numeric ids reachable by direct characteristics query,
- * and vendor tags. Picks the best RAW-capable sensor first and also catalogs
- * public Standard YUV (`YUV_420_888`) cameras so non-RAW devices and non-RAW
- * auxiliary lenses (ultrawide, telephoto, front) work seamlessly in STD mode.
+ * Interrogates the camera HAL dynamically from [CameraManager.getCameraIdList]
+ * (never hardcoding camera ID "0" and never brute-forcing unreachable numeric IDs
+ * `0..63`, which can stall or poison `cameraserver` on Android 17 / vivo HALs).
+ *
+ * Ranks public RAW-capable sensors first, followed by public Standard YUV
+ * (`YUV_420_888`) sensors so non-RAW devices and non-RAW auxiliary lenses
+ * (ultrawide, telephoto, front) work seamlessly in STD mode.
  */
 class CameraProber(private val manager: CameraManager) {
 
     data class Selection(
         val report: ProbeReport,
         val characteristics: CameraCharacteristics?,
-        /** Every usable camera id in ranked order (RAW first, then public YUV fallback). */
+        /** Every usable camera id in ranked order (public RAW first, then public YUV fallback). */
         val rawCandidates: Map<String, CameraCharacteristics> = emptyMap(),
         val hidden: Set<String> = emptySet(),
         /** Subset of [rawCandidates] keys that genuinely support Camera2 RAW_SENSOR. */
         val rawIds: Set<String> = emptySet(),
     )
 
-    fun probe(): Selection {
+    fun probe(includeAdvertisedPhysical: Boolean = false): Selection {
         val notes = mutableListOf<String>()
         val logicalIds = try {
             manager.cameraIdList.toList()
@@ -46,19 +48,21 @@ class CameraProber(private val manager: CameraManager) {
             }.onFailure { notes += "characteristics($id) failed: $it" }
         }
 
-        // BBK/MTK builds usually hide physical sensors from the public list but
-        // still serve getCameraCharacteristics for direct numeric ids.
+        // Only inspect explicitly advertised physical sub-cameras when opted in;
+        // never blindly probe numeric IDs 0..63 on startup because Android 17 / vivo
+        // CameraService rejects unknown IDs and can transiently drop logical IDs.
         val hiddenIds = mutableListOf<String>()
-        for (n in 0..63) {
-            val id = n.toString()
-            if (id in logicalIds) continue
-            runCatching {
-                val ch = manager.getCameraCharacteristics(id)
-                hiddenIds += id
-                allChars[id] = ch
+        if (includeAdvertisedPhysical) {
+            val advertised = physicalIds.values.flatten().distinct().filter { it !in logicalIds }
+            for (id in advertised) {
+                runCatching {
+                    val ch = manager.getCameraCharacteristics(id)
+                    hiddenIds += id
+                    allChars[id] = ch
+                }.onFailure { notes += "physical characteristics($id) unavailable: $it" }
             }
+            if (hiddenIds.isNotEmpty()) notes += "Advertised physical ids reachable: $hiddenIds"
         }
-        if (hiddenIds.isNotEmpty()) notes += "Hidden ids reachable: $hiddenIds"
 
         fun caps(ch: CameraCharacteristics): IntArray =
             ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
@@ -70,21 +74,22 @@ class CameraProber(private val manager: CameraManager) {
         fun hasYuv(ch: CameraCharacteristics): Boolean =
             yuvSizes(ch).isNotEmpty()
 
-        // Rank RAW-capable sensors first: back-facing, largest RAW area, then public
-        // logical cameras over hidden physical IDs.
+        // Rank public logical RAW-capable sensors strictly ahead of any hidden physical IDs:
+        // public logical first, back-facing first, then largest RAW sensor area.
         val rawRanked = allChars.entries
             .filter { hasRaw(it.value) }
             .sortedWith(
-                compareByDescending<Map.Entry<String, CameraCharacteristics>> {
-                    it.value.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
-                }.thenByDescending {
-                    rawSizes(it.value).maxOfOrNull { s -> s.width.toLong() * s.height } ?: 0L
-                }.thenByDescending { it.key in logicalIds },
+                compareByDescending<Map.Entry<String, CameraCharacteristics>> { it.key in logicalIds }
+                    .thenByDescending {
+                        it.value.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
+                    }.thenByDescending {
+                        rawSizes(it.value).maxOfOrNull { s -> s.width.toLong() * s.height } ?: 0L
+                    },
             )
 
         val rawIdSet = rawRanked.mapTo(LinkedHashSet()) { it.key }
 
-        // Also include public logical YUV-capable cameras that do NOT expose RAW
+        // Include public logical YUV-capable cameras that do NOT expose RAW
         // (covers non-RAW phones as well as non-RAW ultrawide/telephoto/front lenses).
         val yuvOnlyRanked = allChars.entries
             .filter { it.key !in rawIdSet && it.key in logicalIds && hasYuv(it.value) }
@@ -102,7 +107,7 @@ class CameraProber(private val manager: CameraManager) {
             if (yuvOnlyRanked.isNotEmpty()) {
                 notes += "No RAW_SENSOR camera available — using Standard YUV fallback (${yuvOnlyRanked.map { it.key }})"
             } else {
-                notes += "NO usable RAW or YUV camera visible to this app. Capabilities per id: " +
+                notes += "NO usable RAW or YUV camera visible to this app (cameraIdList=$logicalIds). Capabilities per id: " +
                     allChars.entries.joinToString { "${it.key}=${caps(it.value).joinToString("/")}" }
             }
         } else if (yuvOnlyRanked.isNotEmpty()) {

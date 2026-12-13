@@ -4,6 +4,7 @@ import android.content.Context
 import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.CaptureSettings
 import com.cinemacamera.domain.ColorPipelineMode
+import com.cinemacamera.domain.DateStampFormat
 import com.cinemacamera.domain.ExposureSettings
 import com.cinemacamera.domain.FlashMode
 import com.cinemacamera.domain.GrainLevel
@@ -15,6 +16,7 @@ import com.cinemacamera.domain.ProcessingToggles
 import com.cinemacamera.domain.SlateInfo
 import com.cinemacamera.domain.VideoCodec
 import com.cinemacamera.domain.WatermarkSettings
+import com.cinemacamera.domain.WatermarkTheme
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -133,11 +135,13 @@ class SettingsStore @Inject constructor(
         put("filmPushEv", s.filmPushEv.toDouble())
         put("cropAspectInCapture", s.cropAspectInCapture)
         put("dateImprintEnabled", s.dateImprintEnabled)
+        put("dateStampFormat", s.dateStampFormat.name)
         put("wbWarmthOffset", s.wbWarmthOffset.toDouble())
         put("flashMode", s.flashMode.name)
         put("noiseReductionLevel", s.noiseReductionLevel.name)
         put("watermark", JSONObject().apply {
             put("enabled", s.watermark.enabled)
+            put("theme", s.watermark.theme.name)
             put("showCustomSignature", s.watermark.showCustomSignature)
             put("customSignature", s.watermark.customSignature)
             put("showTelemetry", s.watermark.showTelemetry)
@@ -206,6 +210,8 @@ class SettingsStore @Inject constructor(
             filmPushEv = o.optDouble("filmPushEv", defaults.filmPushEv.toDouble()).toFloat(),
             cropAspectInCapture = o.optBoolean("cropAspectInCapture", defaults.cropAspectInCapture),
             dateImprintEnabled = o.optBoolean("dateImprintEnabled", defaults.dateImprintEnabled),
+            dateStampFormat = runCatching { DateStampFormat.valueOf(o.optString("dateStampFormat")) }
+                .getOrDefault(defaults.dateStampFormat),
             wbWarmthOffset = o.optDouble("wbWarmthOffset", defaults.wbWarmthOffset.toDouble()).toFloat(),
             flashMode = runCatching { FlashMode.valueOf(o.optString("flashMode")) }
                 .getOrDefault(defaults.flashMode),
@@ -219,6 +225,8 @@ class SettingsStore @Inject constructor(
             },
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,
+                theme = runCatching { WatermarkTheme.valueOf(wm?.optString("theme").orEmpty()) }
+                    .getOrDefault(defaults.watermark.theme),
                 showCustomSignature = wm?.optBoolean("showCustomSignature", defaults.watermark.showCustomSignature)
                     ?: defaults.watermark.showCustomSignature,
                 customSignature = wm?.optString("customSignature", defaults.watermark.customSignature)

@@ -117,6 +117,72 @@ class ReleaseNotesGeneratorTest(unittest.TestCase):
             self.assertIn("Features Added", html_out)
             self.assertIn("Issues Fixed", html_out)
             self.assertIn("<strong>Camera</strong>", html_out)
+            self.assertIn("/releases/download/v0.2.1/Halide-v0.2.1.apk", html_out)
+
+    def test_versioned_apk_url_and_website_download_link_sync(self) -> None:
+        self.assertEqual(spr.normalize_tag("0.2.2"), "v0.2.2")
+        self.assertEqual(spr.normalize_tag("v0.2.2"), "v0.2.2")
+        self.assertEqual(
+            spr.versioned_apk_url("sunjoy88/halide", "0.2.2"),
+            "https://github.com/sunjoy88/halide/releases/download/v0.2.2/Halide-v0.2.2.apk",
+        )
+
+        releases = [
+            {
+                "tag": "v0.2.2",
+                "title": "Unified Settings & Quartz Date Stamp",
+                "summary": "Consolidated settings menu and retro LED date stamp.",
+                "body": "",
+                "sections": [],
+                "items": [{"text": "Added dark watermark and quartz date stamp.", "subitems": []}],
+                "publishedAt": "2026-12-13T12:00:00Z",
+                "url": "https://github.com/sunjoy88/halide/releases/tag/v0.2.2",
+                "apkUrl": spr.versioned_apk_url("sunjoy88/halide", "v0.2.2"),
+            }
+        ]
+
+        expected_apk = "https://github.com/sunjoy88/halide/releases/download/v0.2.2/Halide-v0.2.2.apk"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            index_path = tmp_dir / "index.html"
+            index_path.write_text(
+                (
+                    '<p><strong data-release-tag>v0.1.8</strong></p>'
+                    '<a class="btn" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk" data-release-download>Download APK</a>'
+                    '<a class="btn" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk" data-release-cta>Download v0.1.8 APK</a>'
+                    '<h2 data-release-footer-heading>Download Halide v0.1.8</h2>'
+                    '<!-- RELEASE_CHANGELOG_START -->old<!-- RELEASE_CHANGELOG_END -->'
+                ),
+                encoding="utf-8",
+            )
+            spr.update_index_html(index_path, releases, "sunjoy88/halide")
+            updated_index = index_path.read_text(encoding="utf-8")
+            self.assertNotIn("Halide-latest.apk", updated_index)
+            self.assertEqual(updated_index.count(expected_apk), 2)
+            self.assertIn(">Download v0.2.2 APK<", updated_index)
+            self.assertIn(">Download Halide v0.2.2<", updated_index)
+
+            changelog_path = tmp_dir / "changelog.html"
+            changelog_path.write_text(
+                (
+                    '<strong data-release-tag>v0.1.8</strong>'
+                    '<span data-release-count>1 release</span>'
+                    '<a class="btn" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk" data-release-cta>Download v0.1.8 APK</a>'
+                    '<!-- CHANGELOG_INDEX_START -->old<!-- CHANGELOG_INDEX_END -->'
+                    '<!-- FULL_CHANGELOG_START -->old<!-- FULL_CHANGELOG_END -->'
+                ),
+                encoding="utf-8",
+            )
+            spr.update_changelog_page(changelog_path, releases, "sunjoy88/halide")
+            updated_changelog = changelog_path.read_text(encoding="utf-8")
+            self.assertNotIn("Halide-latest.apk", updated_changelog)
+            self.assertGreaterEqual(updated_changelog.count(expected_apk), 2)
+
+            json_path = tmp_dir / "releases.json"
+            spr.write_releases_json(json_path, releases, "sunjoy88/halide")
+            json_text = json_path.read_text(encoding="utf-8")
+            self.assertIn(expected_apk, json_text)
+            self.assertNotIn("Halide-latest.apk", json_text)
 
 
 if __name__ == "__main__":

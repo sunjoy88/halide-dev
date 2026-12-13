@@ -18,10 +18,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.ImageFormat
 import android.graphics.Rect
+import androidx.core.content.ContextCompat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -548,9 +551,51 @@ class Camera2Engine @Inject constructor(
         streamGen.incrementAndGet()
     }
 
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private suspend fun awaitCameraAvailable(preferredIds: Set<String> = emptySet()): String? {
+        var registered: CameraManager.AvailabilityCallback? = null
+        return try {
+            withTimeoutOrNull(CameraLifecyclePolicy.AVAILABILITY_WAIT_TIMEOUT_MS) {
+                suspendCancellableCoroutine { cont ->
+                    val callback = object : CameraManager.AvailabilityCallback() {
+                        override fun onCameraAvailable(cameraId: String) {
+                            if (preferredIds.isEmpty() || cameraId in preferredIds) {
+                                if (cont.isActive) cont.resume(cameraId)
+                            }
+                        }
+                    }
+                    registered = callback
+                    val (ch, _) = ensureThreadsAlive()
+                    try {
+                        manager.registerAvailabilityCallback(callback, ch)
+                        // Check immediately after registering so we never miss an already-available ID.
+                        val liveNow = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
+                        val readyId = liveNow.firstOrNull { preferredIds.isEmpty() || it in preferredIds }
+                        if (readyId != null && cont.isActive) {
+                            cont.resume(readyId)
+                        }
+                    } catch (_: Throwable) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+        } finally {
+            registered?.let { cb ->
+                runCatching { manager.unregisterAvailabilityCallback(cb) }
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     override suspend fun startStream(previewSurface: Surface?) = withContext(Dispatchers.IO) {
         restartLock.withLock {
+            if (!hasCameraPermission()) {
+                Log.w(TAG, "startStream ignored: CAMERA permission is not currently granted")
+                _state.value = EngineState(EnginePhase.IDLE, message = "Camera permission required")
+                return@withLock
+            }
             if (probeReport == null) {
                 Log.w(TAG, "startStream called before initialize(); ignoring")
                 return@withLock
@@ -680,8 +725,11 @@ class Camera2Engine @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private suspend fun openAndConfigure(gen: Long) {
+        if (!hasCameraPermission()) {
+            _state.value = EngineState(EnginePhase.IDLE, message = "Camera permission required")
+            return
+        }
         var report = probeReport ?: return
-        val wanted = _settings.value.sensorId ?: report.selectedCameraId
 
         var lastErr: Throwable? = null
         val retryDelays = CameraLifecyclePolicy.OPEN_RETRY_DELAYS_MS
@@ -690,102 +738,127 @@ class Camera2Engine @Inject constructor(
                 _state.value = EngineState(EnginePhase.IDLE)
                 return
             }
+            if (!hasCameraPermission()) {
+                _state.value = EngineState(EnginePhase.IDLE, message = "Camera permission required")
+                return
+            }
             report = probeReport ?: return
-            val fallbacks = CameraLifecyclePolicy.selectFallbackIds(
-                wantedId = wanted,
-                logicalIds = report.logicalIds,
-                physicalIdsByLogical = report.physicalIds,
-                rawSensors = _sensors.value,
-                blockedHiddenIds = blockedHiddenIds,
-            )
-            for (id in fallbacks) {
-                if (intentionallyClosing || gen != streamGen.get()) {
-                    _state.value = EngineState(EnginePhase.IDLE)
-                    return
+            // Always query the live cameraIdList directly from CameraManager before opening
+            // so we never rely on hardcoded "0" or stale persisted IDs across HAL restarts.
+            var liveIds = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
+            if (liveIds.isEmpty()) {
+                Log.w(TAG, "cameraIdList empty on attempt=$attempt; waiting for CameraManager availability")
+                awaitCameraAvailable()
+                liveIds = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
+                if (liveIds.isNotEmpty()) {
+                    refreshProbeCatalog()
+                    report = probeReport ?: return
                 }
-                val isHiddenId = id !in report.logicalIds
-                try {
-                    val ch = runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
-                        ?: allChars[id]
-                        ?: throw IllegalArgumentException("Unable to retrieve camera characteristics for unknown device $id")
-
-                    if (!reconcileSensorForId(id, ch)) {
-                        Log.w(TAG, "Skipping fallback camera $id: no usable RAW or YUV configuration")
-                        continue
-                    }
-
-                    val (dev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
-                        openCamera(id)
-                    }
+            }
+            if (liveIds.isEmpty()) {
+                lastErr = IllegalStateException("No live camera devices currently reported by Android CameraService")
+            } else {
+                // Re-resolve wanted ID on every attempt so a re-probe can migrate away from a vanished ID.
+                val wanted = _settings.value.sensorId?.takeIf { it in liveIds || it in report.physicalIds.values.flatten() }
+                    ?: report.selectedCameraId.takeIf { it in liveIds }
+                    ?: liveIds.first()
+                val fallbacks = CameraLifecyclePolicy.resolveLiveCandidateIds(
+                    wantedId = wanted,
+                    liveCameraIds = liveIds,
+                    physicalIdsByLogical = report.physicalIds,
+                    rawSensors = _sensors.value,
+                    blockedHiddenIds = blockedHiddenIds,
+                )
+                for (id in fallbacks) {
                     if (intentionallyClosing || gen != streamGen.get()) {
-                        runCatching { dev.close() }
                         _state.value = EngineState(EnginePhase.IDLE)
                         return
                     }
-                    device = dev
-                    deviceClosedDeferred = closedSignal
+                    val isHiddenId = id !in liveIds
                     try {
-                        withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
-                            configureSession(dev)
+                        // Require a LIVE getCameraCharacteristics(id) response right before openCamera.
+                        // Falling back to a stale cached map would immediately fail inside openCamera()
+                        // with "Unable to retrieve camera characteristics for unknown device".
+                        val ch = manager.getCameraCharacteristics(id)
+
+                        if (!reconcileSensorForId(id, ch)) {
+                            Log.w(TAG, "Skipping fallback camera $id: no usable RAW or YUV configuration")
+                            continue
                         }
-                    } catch (cfgErr: Exception) {
-                        if (cfgErr is CancellationException && cfgErr !is TimeoutCancellationException) throw cfgErr
-                        // Runtime RAW->YUV rescue on public cameras when RAW session config fails completely.
-                        val wasRaw = activeSensor?.supportsRaw == true
-                        if (wasRaw && !isHiddenId && CameraProber(manager).yuvSizes(ch).isNotEmpty()) {
-                            Log.w(TAG, "RAW session failed on public camera $id (${cfgErr.message}); retrying in Standard YUV mode")
-                            if (reconcileSensorForId(id, ch, forceYuv = true)) {
-                                withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
-                                    configureSession(dev)
+
+                        val (dev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
+                            openCamera(id)
+                        }
+                        if (intentionallyClosing || gen != streamGen.get()) {
+                            runCatching { dev.close() }
+                            _state.value = EngineState(EnginePhase.IDLE)
+                            return
+                        }
+                        device = dev
+                        deviceClosedDeferred = closedSignal
+                        try {
+                            withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                                configureSession(dev)
+                            }
+                        } catch (cfgErr: Exception) {
+                            if (cfgErr is CancellationException && cfgErr !is TimeoutCancellationException) throw cfgErr
+                            // Runtime RAW->YUV rescue on public cameras when RAW session config fails completely.
+                            val wasRaw = activeSensor?.supportsRaw == true
+                            if (wasRaw && !isHiddenId && CameraProber(manager).yuvSizes(ch).isNotEmpty()) {
+                                Log.w(TAG, "RAW session failed on public camera $id (${cfgErr.message}); retrying in Standard YUV mode")
+                                if (reconcileSensorForId(id, ch, forceYuv = true)) {
+                                    withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                                        configureSession(dev)
+                                    }
+                                } else {
+                                    throw cfgErr
                                 }
                             } else {
                                 throw cfgErr
                             }
-                        } else {
-                            throw cfgErr
                         }
-                    }
-                    if (intentionallyClosing || gen != streamGen.get()) {
-                        stopStreamInternal()
-                        _state.value = EngineState(EnginePhase.IDLE)
+                        if (intentionallyClosing || gen != streamGen.get()) {
+                            stopStreamInternal()
+                            _state.value = EngineState(EnginePhase.IDLE)
+                            return
+                        }
+                        val isRawNow = activeSensor?.supportsRaw != false
+                        _state.value = EngineState(
+                            if (recording) EnginePhase.RECORDING else EnginePhase.STREAMING,
+                            cameraId = id,
+                            rawWidth = rawSize.width,
+                            rawHeight = rawSize.height,
+                            isRawActive = isRawNow,
+                            message = if (id == wanted) null else "Switched to camera $id (sensor $wanted unavailable)",
+                        )
+                        startStatsJob()
                         return
-                    }
-                    val isRawNow = activeSensor?.supportsRaw != false
-                    _state.value = EngineState(
-                        if (recording) EnginePhase.RECORDING else EnginePhase.STREAMING,
-                        cameraId = id,
-                        rawWidth = rawSize.width,
-                        rawHeight = rawSize.height,
-                        isRawActive = isRawNow,
-                        message = if (id == wanted) null else "Switched to camera $id (sensor $wanted unavailable)",
-                    )
-                    startStatsJob()
-                    return
-                } catch (e: CancellationException) {
-                    if (e !is TimeoutCancellationException) {
+                    } catch (e: CancellationException) {
+                        if (e !is TimeoutCancellationException) {
+                            runCatching { session?.close() }; session = null
+                            closeDevice()
+                            runCatching { rawReader?.close() }; rawReader = null
+                            runCatching { dummyReader?.close() }; dummyReader = null
+                            throw e
+                        }
+                        lastErr = e
+                        Log.w(TAG, "open/configure $id attempt=$attempt timed out", e)
                         runCatching { session?.close() }; session = null
                         closeDevice()
                         runCatching { rawReader?.close() }; rawReader = null
                         runCatching { dummyReader?.close() }; dummyReader = null
-                        throw e
+                    } catch (e: Exception) {
+                        lastErr = e
+                        Log.w(TAG, "open/configure $id attempt=$attempt failed (hidden=$isHiddenId)", e)
+                        if (isHiddenId && CameraLifecyclePolicy.isHiddenPhysicalIdRejection(e)) {
+                            blockedHiddenIds.add(id)
+                            Log.w(TAG, "Marking hidden physical camera $id unavailable; falling back to public camera")
+                        }
+                        runCatching { session?.close() }; session = null
+                        closeDevice()
+                        runCatching { rawReader?.close() }; rawReader = null
+                        runCatching { dummyReader?.close() }; dummyReader = null
                     }
-                    lastErr = e
-                    Log.w(TAG, "open/configure $id attempt=$attempt timed out", e)
-                    runCatching { session?.close() }; session = null
-                    closeDevice()
-                    runCatching { rawReader?.close() }; rawReader = null
-                    runCatching { dummyReader?.close() }; dummyReader = null
-                } catch (e: Exception) {
-                    lastErr = e
-                    Log.w(TAG, "open/configure $id attempt=$attempt failed (hidden=$isHiddenId)", e)
-                    if (isHiddenId && CameraLifecyclePolicy.isHiddenPhysicalIdRejection(e)) {
-                        blockedHiddenIds.add(id)
-                        Log.w(TAG, "Marking hidden physical camera $id unavailable; falling back to public camera")
-                    }
-                    runCatching { session?.close() }; session = null
-                    closeDevice()
-                    runCatching { rawReader?.close() }; rawReader = null
-                    runCatching { dummyReader?.close() }; dummyReader = null
                 }
             }
             if (intentionallyClosing || gen != streamGen.get()) {
@@ -797,9 +870,12 @@ class Camera2Engine @Inject constructor(
                 err != null &&
                 CameraLifecyclePolicy.isRetryableOpenFailure(err)
             ) {
-                delay(retryDelays[attempt])
                 if (CameraLifecyclePolicy.shouldReprobeOnError(err)) {
+                    awaitCameraAvailable()
+                    delay(retryDelays[attempt])
                     refreshProbeCatalog()
+                } else {
+                    delay(retryDelays[attempt])
                 }
             } else {
                 break
@@ -1098,7 +1174,8 @@ class Camera2Engine @Inject constructor(
         val cfg = _settings.value
         val isRaw = activeSensor?.supportsRaw != false
         val targetSurface = rawReader!!.surface
-        val template = if (isRaw) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
+        val isPhotoAutoAe = cfg.captureMode == com.cinemacamera.domain.CaptureMode.PHOTO && cfg.exposure.auto
+        val template = if (isRaw && !isPhotoAutoAe) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
         val b = dev.createCaptureRequest(template)
         b.addTarget(targetSurface)
 
@@ -1117,26 +1194,26 @@ class Camera2Engine @Inject constructor(
         }
 
         val p = cfg.processing
+        val nrLevel = effectiveNoiseReductionLevel(cfg)
+        val nrMode = when (nrLevel) {
+            com.cinemacamera.domain.NoiseReductionLevel.OFF -> CameraMetadata.NOISE_REDUCTION_MODE_OFF
+            com.cinemacamera.domain.NoiseReductionLevel.LOW,
+            com.cinemacamera.domain.NoiseReductionLevel.MEDIUM -> CameraMetadata.NOISE_REDUCTION_MODE_FAST
+            com.cinemacamera.domain.NoiseReductionLevel.HIGH ->
+                if (supports(
+                        CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
+                        CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+                    )
+                ) {
+                    CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
+                } else {
+                    CameraMetadata.NOISE_REDUCTION_MODE_FAST
+                }
+        }
+        if (supports(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, nrMode)) {
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, nrMode)
+        }
         if (isRaw) {
-            val nrLevel = effectiveNoiseReductionLevel(cfg)
-            val nrMode = when (nrLevel) {
-                com.cinemacamera.domain.NoiseReductionLevel.OFF -> CameraMetadata.NOISE_REDUCTION_MODE_OFF
-                com.cinemacamera.domain.NoiseReductionLevel.LOW,
-                com.cinemacamera.domain.NoiseReductionLevel.MEDIUM -> CameraMetadata.NOISE_REDUCTION_MODE_FAST
-                com.cinemacamera.domain.NoiseReductionLevel.HIGH ->
-                    if (supports(
-                            CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
-                            CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
-                        )
-                    ) {
-                        CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
-                    } else {
-                        CameraMetadata.NOISE_REDUCTION_MODE_FAST
-                    }
-            }
-            if (supports(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, nrMode)) {
-                b.set(CaptureRequest.NOISE_REDUCTION_MODE, nrMode)
-            }
             setStage(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
                 CaptureRequest.EDGE_MODE, p.edgeEnhancement,
                 CameraMetadata.EDGE_MODE_FAST, CameraMetadata.EDGE_MODE_OFF)
@@ -1228,7 +1305,11 @@ class Camera2Engine @Inject constructor(
             val availRanges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
                 ?.map { it.lower to it.upper }
                 .orEmpty()
-            val bestRange = CameraLifecyclePolicy.pickBestFpsRange(cfg.fps, availRanges)
+            val bestRange = CameraLifecyclePolicy.pickBestFpsRange(
+                targetFps = cfg.fps,
+                availableRanges = availRanges,
+                allowVariableLowerBound = isPhotoAutoAe,
+            )
             if (bestRange != null) {
                 b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(bestRange.first, bestRange.second))
             }

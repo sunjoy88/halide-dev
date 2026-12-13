@@ -1,7 +1,7 @@
 {
   "repository": "sunjoy88/halide",
   "latestTag": "v0.1.8",
-  "downloadUrl": "https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk",
+  "downloadUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk",
   "releaseUrl": "https://github.com/sunjoy88/halide/releases/tag/v0.1.8",
   "releases": [
     {
@@ -50,7 +50,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.8"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.8",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.8/Halide-v0.1.8.apk"
     },
     {
       "tag": "v0.1.7",
@@ -98,7 +99,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.7"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.7",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.7/Halide-v0.1.7.apk"
     },
     {
       "tag": "v0.1.6",
@@ -146,7 +148,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.6"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.6",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.6/Halide-v0.1.6.apk"
     },
     {
       "tag": "v0.1.5",
@@ -186,7 +189,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.5"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.5",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.5/Halide-v0.1.5.apk"
     },
     {
       "tag": "v0.1.4",
@@ -226,7 +230,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.4"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.4",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.4/Halide-v0.1.4.apk"
     },
     {
       "tag": "v0.1.3",
@@ -290,7 +295,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.3"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.3",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.3/Halide-v0.1.3.apk"
     },
     {
       "tag": "v0.1.2",
@@ -322,7 +328,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.2"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.2",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.2/Halide-v0.1.2.apk"
     },
     {
       "tag": "v0.1.1",
@@ -370,7 +377,8 @@
         }
       ],
       "publishedAt": "",
-      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.1"
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.1",
+      "apkUrl": "https://github.com/sunjoy88/halide/releases/download/v0.1.1/Halide-v0.1.1.apk"
     }
   ]
 }

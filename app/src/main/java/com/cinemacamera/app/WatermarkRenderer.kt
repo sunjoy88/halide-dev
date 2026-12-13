@@ -21,6 +21,7 @@ import com.cinemacamera.R
 import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.WatermarkSettings
+import com.cinemacamera.domain.WatermarkTheme
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -144,6 +145,35 @@ object WatermarkFormatter {
         val maxH = (h * 0.18f).roundToInt().coerceAtLeast(64)
         return ideal.coerceIn(64, maxH)
     }
+
+    /** Pure-JVM RGB palette descriptor for Light (Archival Paper) vs Dark (Obsidian) watermarks. */
+    data class StripPalette(
+        val bgR: Int, val bgG: Int, val bgB: Int,
+        val dividerR: Int, val dividerG: Int, val dividerB: Int,
+        val inkPrimaryR: Int, val inkPrimaryG: Int, val inkPrimaryB: Int,
+        val inkSecondaryR: Int, val inkSecondaryG: Int, val inkSecondaryB: Int,
+        val accentR: Int, val accentG: Int, val accentB: Int,
+        val isDark: Boolean,
+    )
+
+    fun paletteFor(theme: WatermarkTheme): StripPalette = when (theme) {
+        WatermarkTheme.LIGHT -> StripPalette(
+            bgR = 250, bgG = 249, bgB = 246,         // #FAF9F6 archival warm paper
+            dividerR = 225, dividerG = 222, dividerB = 215,
+            inkPrimaryR = 20, inkPrimaryG = 22, inkPrimaryB = 26,
+            inkSecondaryR = 92, inkSecondaryG = 96, inkSecondaryB = 106,
+            accentR = 212, accentG = 134, accentB = 34,
+            isDark = false,
+        )
+        WatermarkTheme.DARK -> StripPalette(
+            bgR = 18, bgG = 20, bgB = 24,            // #121418 matte obsidian
+            dividerR = 44, dividerG = 48, dividerB = 56,
+            inkPrimaryR = 234, inkPrimaryG = 230, inkPrimaryB = 223, // #EAE6DF engraved white
+            inkSecondaryR = 158, inkSecondaryG = 154, inkSecondaryB = 147, // #9E9A93 muted ink
+            accentR = 255, accentG = 176, accentB = 0, // #FFB000 warm amber
+            isDark = true,
+        )
+    }
 }
 
 /**
@@ -202,7 +232,20 @@ object WatermarkRenderer {
     }
 
     /**
-     * Composites a sleek bottom watermark strip underneath [source] without cropping the frame.
+     * Resolves the original capture timestamp of [item] from EXIF `DateTimeOriginal`,
+     * falling back to [GalleryItem.timestampMs].
+     */
+    fun readCaptureTimestampMs(context: Context, item: GalleryItem): Long {
+        val exif = openExif(context, item)
+        val parsed = DateStampFormatter.parseExifTimestampMs(
+            exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL),
+        )
+        return parsed ?: item.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+    }
+
+    /**
+     * Composites optional quartz LED date stamp onto the photo frame and/or appends
+     * a sleek Light or Dark archival watermark strip underneath [source] without cropping.
      * Caller owns the returned [Bitmap] and should recycle it when no longer needed.
      */
     fun renderWatermarkedBitmap(
@@ -210,8 +253,13 @@ object WatermarkRenderer {
         source: Bitmap,
         metadata: WatermarkPhotoMetadata,
         settings: WatermarkSettings,
+        dateStampText: String? = null,
     ): Bitmap {
-        val stripHeight = WatermarkFormatter.computeStripHeight(source.width, source.height)
+        val stripHeight = if (settings.enabled) {
+            WatermarkFormatter.computeStripHeight(source.width, source.height)
+        } else {
+            0
+        }
         val out = Bitmap.createBitmap(
             source.width,
             source.height + stripHeight,
@@ -219,15 +267,26 @@ object WatermarkRenderer {
         )
         val canvas = Canvas(out)
         canvas.drawBitmap(source, 0f, 0f, null)
-        drawWatermarkStrip(
-            context = context,
-            canvas = canvas,
-            top = source.height.toFloat(),
-            width = source.width.toFloat(),
-            height = stripHeight.toFloat(),
-            metadata = metadata,
-            settings = settings,
-        )
+
+        if (!dateStampText.isNullOrBlank()) {
+            QuartzDateStampRenderer.drawOnPhoto(
+                canvas = canvas,
+                photoBounds = RectF(0f, 0f, source.width.toFloat(), source.height.toFloat()),
+                dateText = dateStampText,
+            )
+        }
+
+        if (settings.enabled && stripHeight > 0) {
+            drawWatermarkStrip(
+                context = context,
+                canvas = canvas,
+                top = source.height.toFloat(),
+                width = source.width.toFloat(),
+                height = stripHeight.toFloat(),
+                metadata = metadata,
+                settings = settings,
+            )
+        }
         return out
     }
 
@@ -258,20 +317,27 @@ object WatermarkRenderer {
     }
 
     /**
-     * Exports a full-resolution watermarked JPEG into app cache and returns a FileProvider URI
-     * ready for `Intent.ACTION_SEND`.
+     * Exports a full-resolution JPEG with optional quartz LED date stamp and/or Light/Dark
+     * watermark strip into app cache and returns a FileProvider URI ready for `Intent.ACTION_SEND`.
      */
     fun exportWatermarkedJpeg(
         context: Context,
         item: GalleryItem,
         stock: FilmStock?,
         settings: WatermarkSettings,
+        dateStampText: String? = null,
     ): Uri? {
         val metadata = readPhotoMetadata(context, item, stock)
         val srcExif = openExif(context, item)
         val fullBitmap = decodeFullBitmap(context, item) ?: return null
         val watermarked = try {
-            renderWatermarkedBitmap(context, fullBitmap, metadata, settings)
+            renderWatermarkedBitmap(
+                context = context,
+                source = fullBitmap,
+                metadata = metadata,
+                settings = settings,
+                dateStampText = dateStampText,
+            )
         } finally {
             fullBitmap.recycle()
         }
@@ -307,14 +373,15 @@ object WatermarkRenderer {
         metadata: WatermarkPhotoMetadata,
         settings: WatermarkSettings,
     ) {
-        val paperBg = Color.rgb(250, 249, 246) // Archival warm white
-        val dividerColor = Color.rgb(225, 222, 215)
-        val inkPrimary = Color.rgb(20, 22, 26)
-        val inkSecondary = Color.rgb(92, 96, 106)
-        val accentAmber = Color.rgb(212, 134, 34)
+        val palette = WatermarkFormatter.paletteFor(settings.theme)
+        val stripBg = Color.rgb(palette.bgR, palette.bgG, palette.bgB)
+        val dividerColor = Color.rgb(palette.dividerR, palette.dividerG, palette.dividerB)
+        val inkPrimary = Color.rgb(palette.inkPrimaryR, palette.inkPrimaryG, palette.inkPrimaryB)
+        val inkSecondary = Color.rgb(palette.inkSecondaryR, palette.inkSecondaryG, palette.inkSecondaryB)
+        val accentAmber = Color.rgb(palette.accentR, palette.accentG, palette.accentB)
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = paperBg
+            color = stripBg
             style = Paint.Style.FILL
         }
         canvas.drawRect(0f, top, width, top + height, bgPaint)
@@ -338,7 +405,13 @@ object WatermarkRenderer {
         val logoSize = height * 0.56f
         val logoLeft = padX
         val logoTop = centerY - logoSize * 0.5f
-        drawAppLogo(context, canvas, RectF(logoLeft, logoTop, logoLeft + logoSize, logoTop + logoSize))
+        drawAppLogo(
+            context = context,
+            canvas = canvas,
+            dst = RectF(logoLeft, logoTop, logoLeft + logoSize, logoTop + logoSize),
+            isDark = palette.isDark,
+            inkPrimary = inkPrimary,
+        )
 
         val textLeft = logoLeft + logoSize + height * 0.16f
         val hasSignature = settings.showCustomSignature && settings.customSignature.trim().isNotEmpty()
@@ -477,6 +550,8 @@ object WatermarkRenderer {
                 fallbackName = metadata.stockName,
                 boldFont = boldFont,
                 monoFont = monoFont,
+                stripBgColor = stripBg,
+                isDarkStrip = palette.isDark,
             )
 
             // Draw right-aligned Film Name + Telemetry (or Film Process/ISO)
@@ -526,7 +601,13 @@ object WatermarkRenderer {
         }
     }
 
-    private fun drawAppLogo(context: Context, canvas: Canvas, dst: RectF) {
+    private fun drawAppLogo(
+        context: Context,
+        canvas: Canvas,
+        dst: RectF,
+        isDark: Boolean,
+        inkPrimary: Int,
+    ) {
         val rawLogo = runCatching {
             BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_foreground)
         }.getOrNull()
@@ -539,6 +620,14 @@ object WatermarkRenderer {
                 val src = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
                 val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 canvas.drawBitmap(rawLogo, src, dst, bmpPaint)
+                if (isDark) {
+                    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(65, 234, 230, 223)
+                        style = Paint.Style.STROKE
+                        strokeWidth = (minOf(dst.width(), dst.height()) * 0.032f).coerceAtLeast(1f)
+                    }
+                    canvas.drawCircle(dst.centerX(), dst.centerY(), minOf(dst.width(), dst.height()) * 0.47f, ringPaint)
+                }
                 return
             } finally {
                 rawLogo.recycle()
@@ -550,14 +639,15 @@ object WatermarkRenderer {
         val cy = dst.centerY()
         val r = minOf(dst.width(), dst.height()) * 0.48f
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(24, 26, 30)
+            color = inkPrimary
             style = Paint.Style.STROKE
             strokeWidth = r * 0.16f
         }
         canvas.drawCircle(cx, cy, r * 0.9f, ringPaint)
 
         val bladePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(42, 46, 52)
+            color = inkPrimary
+            alpha = 215
             style = Paint.Style.STROKE
             strokeWidth = r * 0.11f
             strokeCap = Paint.Cap.ROUND
@@ -589,6 +679,8 @@ object WatermarkRenderer {
         fallbackName: String,
         boldFont: Typeface,
         monoFont: Typeface,
+        stripBgColor: Int,
+        isDarkStrip: Boolean,
     ) {
         val bgCol = parseColorOrDefault(stock?.badge?.bgHex, Color.rgb(236, 168, 52))
         val bandCol = parseColorOrDefault(stock?.badge?.bandHex, Color.rgb(26, 28, 32))
@@ -608,13 +700,13 @@ object WatermarkRenderer {
         val leaderTop = top + h * 0.25f
         val leaderRect = RectF(left, leaderTop, left + leaderW + w * 0.06f, leaderTop + leaderH)
         val leaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(66, 46, 33)
+            color = if (isDarkStrip) Color.rgb(94, 68, 48) else Color.rgb(66, 46, 33)
         }
         val cornerR = (h * 0.04f).coerceAtLeast(1.5f)
         canvas.drawRoundRect(leaderRect, cornerR, cornerR, leaderPaint)
 
-        // Sprocket holes along top and bottom edge of leader
-        val holePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(250, 249, 246) }
+        // Sprocket holes along top and bottom edge of leader (matching strip background)
+        val holePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = stripBgColor }
         val holeSize = (leaderW * 0.24f).coerceAtLeast(1.5f)
         val holeYTop = leaderTop + leaderH * 0.11f
         val holeYBot = leaderTop + leaderH * 0.89f - holeSize
@@ -761,11 +853,11 @@ object WatermarkRenderer {
         val isoCenterY = bandTop + (bodyBottom - bandTop) * 0.5f
         canvas.drawText(isoText, drumCx, isoCenterY - (isoFm.ascent + isoFm.descent) * 0.5f, isoPaint)
 
-        // Fine hairline outline around cylinder for crisp separation on archival white
+        // Fine hairline outline around cylinder for crisp separation on both Light & Dark strips
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(46, 16, 18, 22)
+            color = if (isDarkStrip) Color.argb(92, 234, 230, 223) else Color.argb(46, 16, 18, 22)
             style = Paint.Style.STROKE
-            strokeWidth = (h * 0.015f).coerceAtLeast(0.8f)
+            strokeWidth = (h * 0.016f).coerceAtLeast(0.9f)
         }
         canvas.drawRect(bodyRect, borderPaint)
     }

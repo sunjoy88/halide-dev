@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,24 +38,41 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cinemacamera.app.DateStampFormatter
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.OpticalZoomMapper
+import com.cinemacamera.app.QuartzDateStampRenderer
 import com.cinemacamera.app.WatermarkPhotoMetadata
 import com.cinemacamera.app.WatermarkRenderer
 import com.cinemacamera.app.diagnostics.IssueKind
+import com.cinemacamera.domain.DateStampFormat
+import com.cinemacamera.domain.WatermarkTheme
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private enum class StudioTab(val label: String) {
+    CAMERA("CAMERA"),
     FILM_ROLL("ROLL"),
     VIDEO_LOG("VIDEO HW"),
-    PRO_TOOLS("MOVES"),
-    CREDITS("ABOUT"),
+    MORE("MORE"),
+}
+
+private enum class MoreSubTab(val label: String) {
+    MOVES("AUTOMATION"),
+    ABOUT("FEEDBACK & ABOUT"),
 }
 
 /**
- * Consolidated Studio Drawer — Roll Darkroom, Video HW Calibration, Automated Moves, and Credits.
- * Optical look parameters, sensors, aspect guides, and scopes live strictly in FilmShelfSheet
- * and QuickControlsSheet so no setting is ever duplicated across sheets.
+ * Unified Settings Sheet consolidating camera hardware, focus & scopes, quartz LED date stamp,
+ * Light/Dark photo watermark, analog roll darkroom, video hardware calibration, automation,
+ * and diagnostics/about into a single top-bar menu.
+ *
+ * Controls already present on the top bezel expandable strips (Aspect Ratio, Flash, EV Push/Pull,
+ * WB Warmth, Noise Reduction, and Auto Exposure toggle) are intentionally excluded here to avoid
+ * any duplication.
  */
 @Composable
 fun StudioSettingsSheet(
@@ -65,11 +83,19 @@ fun StudioSettingsSheet(
 ) {
     val context = LocalContext.current
     val settings by viewModel.engine.settings.collectAsState()
+    val sensors by viewModel.engine.sensors.collectAsState()
+    val engineState by viewModel.engine.state.collectAsState()
+    val scopeConfig by viewModel.scopeConfig.collectAsState()
+    val isRecording by viewModel.isRecording.collectAsState()
     val rollState by viewModel.rollState.collectAsState()
     val galleryItems by viewModel.galleryItems.collectAsState()
     val remotePin by viewModel.remotePin.collectAsState()
 
-    var activeTab by remember { mutableStateOf(StudioTab.FILM_ROLL) }
+    var activeTab by remember { mutableStateOf(StudioTab.CAMERA) }
+    var moreSubTab by remember { mutableStateOf(MoreSubTab.MOVES) }
+
+    val currentSensor = sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
+    val isRaw = engineState.isRawActive && (currentSensor?.supportsRaw != false)
     val pendingCount = remember(galleryItems) { galleryItems.count { !it.isVideo && !it.isDeveloped } }
     val creditsText = remember {
         runCatching {
@@ -102,14 +128,14 @@ fun StudioSettingsSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MonoText(
-                text = "ROLL, HARDWARE & AUTOMATION",
+                text = "CAMERA & STUDIO SETTINGS",
                 color = BrassHighlight,
                 size = 12,
                 weight = FontWeight.Bold,
             )
             IconSquareButton(
                 icon = MFilmIcons.Close,
-                contentDescription = "Close Studio Settings",
+                contentDescription = "Close Settings",
                 onClick = onDismiss,
                 size = 48.dp,
             )
@@ -121,6 +147,13 @@ fun StudioSettingsSheet(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            MicroTab(
+                icon = MFilmIcons.Optics,
+                label = StudioTab.CAMERA.label,
+                selected = activeTab == StudioTab.CAMERA,
+                onClick = { activeTab = StudioTab.CAMERA },
+                modifier = Modifier.weight(1f),
+            )
             MicroTab(
                 icon = MFilmIcons.FilmRoll,
                 label = StudioTab.FILM_ROLL.label,
@@ -136,17 +169,10 @@ fun StudioSettingsSheet(
                 modifier = Modifier.weight(1f),
             )
             MicroTab(
-                icon = MFilmIcons.Optics,
-                label = StudioTab.PRO_TOOLS.label,
-                selected = activeTab == StudioTab.PRO_TOOLS,
-                onClick = { activeTab = StudioTab.PRO_TOOLS },
-                modifier = Modifier.weight(1f),
-            )
-            MicroTab(
                 icon = MFilmIcons.Layers,
-                label = StudioTab.CREDITS.label,
-                selected = activeTab == StudioTab.CREDITS,
-                onClick = { activeTab = StudioTab.CREDITS },
+                label = StudioTab.MORE.label,
+                selected = activeTab == StudioTab.MORE,
+                onClick = { activeTab = StudioTab.MORE },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -154,12 +180,198 @@ fun StudioSettingsSheet(
         Spacer(modifier = Modifier.height(8.dp))
 
         when (activeTab) {
-            StudioTab.FILM_ROLL -> Column(
+            StudioTab.CAMERA -> Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                SectionLabel("Camera Sensors & 35mm Equivalent")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(sensors, key = { it.id }) { s ->
+                        val eq = OpticalZoomMapper.equiv35mmFocalMm(s).roundToInt()
+                        val eqSuffix = if (eq > 0) " (${eq}mm)" else ""
+                        val stdSuffix = if (s.supportsRaw) "" else " · STD"
+                        Chip(
+                            text = "${s.facing.take(1)}${s.id}$eqSuffix$stdSuffix",
+                            selected = s.id == settings.sensorId,
+                            onClick = {
+                                if (!isRecording) viewModel.selectSensor(s.id)
+                            },
+                        )
+                    }
+                }
+
+                SwitchRow(
+                    label = "Save RAW (.DNG) alongside film JPEG",
+                    checked = settings.saveDngWithPhoto && isRaw,
+                    enabled = isRaw,
+                    subtitle = if (!isRaw) "RAW sensor required" else null,
+                    onCheckedChange = { on -> viewModel.updateSettings { it.copy(saveDngWithPhoto = on) } },
+                )
+
+                if (!settings.exposure.auto) {
+                    SectionLabel("Fine Manual Exposure")
+                    val isoMin = (currentSensor?.isoMin ?: 100).toFloat()
+                    val isoMax = (currentSensor?.isoMax ?: 3200).toFloat()
+                    TactileRulerSlider(
+                        label = "ISO Sensitivity",
+                        valueText = "${settings.exposure.iso}",
+                        value = settings.exposure.iso.toFloat().coerceIn(isoMin, isoMax),
+                        onValueChange = { v ->
+                            val iso = ((v / 25f).roundToInt() * 25).coerceIn(isoMin.toInt(), isoMax.toInt())
+                            viewModel.updateSettings { it.copy(exposure = it.exposure.copy(iso = iso)) }
+                        },
+                        valueRange = isoMin..isoMax,
+                    )
+
+                    val angleChoices = listOf(45f, 90f, 180f, 360f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        angleChoices.forEach { ang ->
+                            Chip(
+                                text = "${ang.toInt()}°",
+                                selected = settings.exposure.shutterNs == 0L && abs(settings.exposure.shutterAngle - ang) < 1f,
+                                onClick = {
+                                    viewModel.updateSettings {
+                                        it.copy(exposure = it.exposure.copy(shutterNs = 0L, shutterAngle = ang))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                SectionLabel("Focus & Precision Scopes")
+                val af = settings.focusDiopters < 0f
+                SwitchRow(
+                    label = "Continuous Autofocus (C-AF)",
+                    checked = af,
+                    onCheckedChange = { on ->
+                        viewModel.updateSettings {
+                            it.copy(focusDiopters = if (on) -1f else 0.5f)
+                        }
+                    },
+                )
+
+                if (!af) {
+                    val maxD = (currentSensor?.minFocusDiopters ?: 10f).coerceAtLeast(1f)
+                    TactileRulerSlider(
+                        label = "Manual Focus Distance",
+                        valueText = String.format(Locale.US, "%.2f D", settings.focusDiopters.coerceAtLeast(0f)),
+                        value = settings.focusDiopters.coerceIn(0f, maxD),
+                        onValueChange = { d -> viewModel.updateSettings { it.copy(focusDiopters = d) } },
+                        valueRange = 0f..maxD,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Chip(
+                        text = "WFM",
+                        selected = scopeConfig.waveform,
+                        accent = LiveGreen,
+                        onClick = { viewModel.updateScopes { it.copy(waveform = !it.waveform) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Chip(
+                        text = "PEAK",
+                        selected = scopeConfig.focusPeaking,
+                        accent = LiveGreen,
+                        onClick = { viewModel.updateScopes { it.copy(focusPeaking = !it.focusPeaking) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Chip(
+                        text = "ZEBRA",
+                        selected = scopeConfig.zebras,
+                        accent = LiveGreen,
+                        onClick = { viewModel.updateScopes { it.copy(zebras = !it.zebras) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Chip(
+                        text = "F-COL",
+                        selected = scopeConfig.falseColor,
+                        accent = LiveGreen,
+                        onClick = { viewModel.updateScopes { it.copy(falseColor = !it.falseColor) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // ── Quartz LED Date Stamp ──
+                SectionLabel("Quartz LED Date Stamp")
+                SwitchRow(
+                    label = "Enable Date Stamp on Share",
+                    checked = settings.dateImprintEnabled,
+                    onCheckedChange = { on ->
+                        viewModel.updateSettings { it.copy(dateImprintEnabled = on) }
+                    },
+                )
+                if (settings.dateImprintEnabled) {
+                    val sampleTs = remember { System.currentTimeMillis() }
+                    val formattedSample = remember(sampleTs, settings.dateStampFormat) {
+                        DateStampFormatter.format(sampleTs, settings.dateStampFormat)
+                    }
+                    val datePreviewBmp by produceState<Bitmap?>(
+                        initialValue = null,
+                        formattedSample,
+                    ) {
+                        value = withContext(Dispatchers.Default) {
+                            QuartzDateStampRenderer.renderPreviewBitmap(
+                                width = 760,
+                                height = 112,
+                                dateText = formattedSample,
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(SpecCellRadius))
+                            .background(CardSurface)
+                            .border(1.dp, HairlineRule, RoundedCornerShape(SpecCellRadius))
+                            .padding(6.dp),
+                    ) {
+                        if (datePreviewBmp != null) {
+                            Image(
+                                bitmap = datePreviewBmp!!.asImageBitmap(),
+                                contentDescription = "Quartz LED date stamp preview: $formattedSample",
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(760f / 112f)
+                                    .clip(RoundedCornerShape(3.dp)),
+                            )
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(DateStampFormat.entries) { fmt ->
+                            Chip(
+                                text = fmt.label,
+                                selected = settings.dateStampFormat == fmt,
+                                onClick = {
+                                    viewModel.updateSettings { it.copy(dateStampFormat = fmt) }
+                                },
+                            )
+                        }
+                    }
+
+                    LabelText(
+                        text = "Burned onto shared JPEG stills in glowing 1990s quartz LED style using each photo's original capture date.",
+                        color = TextFaint,
+                        size = 11,
+                        maxLines = 3,
+                        uppercase = false,
+                    )
+                }
+
+                // ── Photo Watermark ──
                 val wm = settings.watermark
                 val activeStock = remember(settings.filmStockKey) {
                     viewModel.filmRepo.findStock(settings.filmStockKey)
@@ -176,6 +388,32 @@ fun StudioSettingsSheet(
                     },
                 )
                 if (wm.enabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Chip(
+                            text = "LIGHT PAPER",
+                            selected = wm.theme == WatermarkTheme.LIGHT,
+                            onClick = {
+                                viewModel.updateSettings {
+                                    it.copy(watermark = it.watermark.copy(theme = WatermarkTheme.LIGHT))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Chip(
+                            text = "DARK OBSIDIAN",
+                            selected = wm.theme == WatermarkTheme.DARK,
+                            onClick = {
+                                viewModel.updateSettings {
+                                    it.copy(watermark = it.watermark.copy(theme = WatermarkTheme.DARK))
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
                     val sampleMeta = remember(activeStock) {
                         WatermarkPhotoMetadata(
                             iso = activeStock?.boxIso ?: 400,
@@ -267,14 +505,21 @@ fun StudioSettingsSheet(
                     )
 
                     LabelText(
-                        text = "Logo + Halide name always show when watermark is enabled. You can also toggle the watermark on or off while sharing from the Darkroom.",
+                        text = "Logo + Halide name always show when watermark is enabled. You can also toggle watermark and date stamp while sharing from the Darkroom.",
                         color = TextFaint,
                         size = 11,
                         maxLines = 3,
                         uppercase = false,
                     )
                 }
+            }
 
+            StudioTab.FILM_ROLL -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 SectionLabel("Analog Film Roll Darkroom")
                 SwitchRow(
                     label = "Enable Fixed Roll Mode (24 / 36 exp)",
@@ -361,46 +606,68 @@ fun StudioSettingsSheet(
                 LensDeck(viewModel)
             }
 
-            StudioTab.PRO_TOOLS -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                MovesDeck(viewModel)
-            }
-
-            StudioTab.CREDITS -> Column(
+            StudioTab.MORE -> Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 6.dp),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SectionLabel("Error Reports & User Feedback")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    MicroTab(
-                        icon = MFilmIcons.Refresh,
-                        label = "REPORT BUG",
-                        selected = false,
-                        accent = FilmVermilion,
-                        onClick = {
-                            onDismiss()
-                            viewModel.openFeedbackSheet(IssueKind.BUG_REPORT)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    MicroTab(
-                        icon = MFilmIcons.FilmRoll,
-                        label = "SEND FEEDBACK",
-                        selected = true,
-                        onClick = {
-                            onDismiss()
-                            viewModel.openFeedbackSheet(IssueKind.FEEDBACK)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    MoreSubTab.entries.forEach { sub ->
+                        Chip(
+                            text = sub.label,
+                            selected = moreSubTab == sub,
+                            onClick = { moreSubTab = sub },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
-                SectionLabel("Third-Party Emulations & Open Licenses")
-                LabelText(creditsText, color = TextDim, size = 12, maxLines = 400, uppercase = false)
+
+                when (moreSubTab) {
+                    MoreSubTab.MOVES -> Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        MovesDeck(viewModel)
+                    }
+                    MoreSubTab.ABOUT -> Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SectionLabel("Error Reports & User Feedback")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MicroTab(
+                                icon = MFilmIcons.Refresh,
+                                label = "REPORT BUG",
+                                selected = false,
+                                accent = FilmVermilion,
+                                onClick = {
+                                    onDismiss()
+                                    viewModel.openFeedbackSheet(IssueKind.BUG_REPORT)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            MicroTab(
+                                icon = MFilmIcons.FilmRoll,
+                                label = "SEND FEEDBACK",
+                                selected = true,
+                                onClick = {
+                                    onDismiss()
+                                    viewModel.openFeedbackSheet(IssueKind.FEEDBACK)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        SectionLabel("Third-Party Emulations & Open Licenses")
+                        LabelText(creditsText, color = TextDim, size = 12, maxLines = 400, uppercase = false)
+                    }
+                }
             }
         }
     }
