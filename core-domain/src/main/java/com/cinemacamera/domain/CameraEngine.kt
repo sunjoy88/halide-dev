@@ -88,6 +88,9 @@ interface CameraEngine {
     /** Set interactive digital zoom ratio (`1.0f` = uncropped sensor FOV). */
     fun setZoomRatio(ratio: Float) {}
 
+    /** Current clockwise GL preview rotation (0, 90, 180, 270) applied to raw sensor frames. */
+    val previewRotationDeg: StateFlow<Int>
+
     /** Update UI display rotation (0, 90, 180, 270) so GL preview matches upright display orientation. */
     fun setDisplayRotationDegrees(degrees: Int) {}
 

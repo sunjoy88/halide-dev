@@ -50,7 +50,12 @@ std::condition_variable g_ackCv;
 ANativeWindow* g_pendingPreview = nullptr;
 bool g_previewChange = false;
 bool g_previewDetached = true;
-struct SrcCfg { int w = 0, h = 0, slots = 0; float black = 64, white = 1023; int cfa = 0; };
+struct SrcCfg {
+    int w = 0, h = 0, slots = 0;
+    float black = 64, white = 1023;
+    int cfa = 0;
+    int format = RingBuffer::FORMAT_RAW16;
+};
 SrcCfg g_pendingSrc;
 bool g_srcChange = false;
 ANativeWindow* g_pendingEncWindow = nullptr;
@@ -208,24 +213,38 @@ void detectRawClipNorm(const uint8_t* raw, const SrcCfg& s,
 void computeWaveform(const uint8_t* raw, const SrcCfg& s) {
     static uint8_t local[WF_COLS * WF_ROWS];
     memset(local, 0, sizeof(local));
-    const uint16_t* px = reinterpret_cast<const uint16_t*>(raw);
-    // Green-pixel offset inside the 2x2 CFA cell.
-    const int gx = (s.cfa == 0 || s.cfa == 3) ? 1 : 0;
-    const float inv = 1.0f / (s.white - s.black > 0 ? s.white - s.black : 1.0f);
-    const float logDen = log2f(s.white - s.black + 1.0f);
     const int rowsSampled = 96;
-    for (int c = 0; c < WF_COLS; c++) {
-        const int x = ((c * s.w / WF_COLS) & ~1) + gx;
-        for (int r = 0; r < rowsSampled; r++) {
-            const int y = (r * s.h / rowsSampled) & ~1;
-            float v = ((float)px[(size_t)y * s.w + x] - s.black) * inv;
-            v = v < 0 ? 0 : (v > 1 ? 1 : v);
-            // Same differential flat-log the shader applies.
-            float e = log2f(v * (s.white - s.black) + 1.0f) / logDen;
-            int bin = (int)(e * (WF_ROWS - 1));
-            uint8_t* cell = &local[(size_t)bin * WF_COLS + c];
-            int nv = *cell + 40;
-            *cell = nv > 255 ? 255 : (uint8_t)nv;
+    if (s.format == RingBuffer::FORMAT_YUV420) {
+        for (int c = 0; c < WF_COLS; c++) {
+            const int x = (c * s.w) / WF_COLS;
+            for (int r = 0; r < rowsSampled; r++) {
+                const int y = (r * s.h) / rowsSampled;
+                float e = static_cast<float>(raw[(size_t)y * s.w + x]) / 255.0f;
+                int bin = std::clamp((int)(e * (WF_ROWS - 1)), 0, WF_ROWS - 1);
+                uint8_t* cell = &local[(size_t)bin * WF_COLS + c];
+                int nv = *cell + 40;
+                *cell = nv > 255 ? 255 : (uint8_t)nv;
+            }
+        }
+    } else {
+        const uint16_t* px = reinterpret_cast<const uint16_t*>(raw);
+        // Green-pixel offset inside the 2x2 CFA cell.
+        const int gx = (s.cfa == 0 || s.cfa == 3) ? 1 : 0;
+        const float inv = 1.0f / (s.white - s.black > 0 ? s.white - s.black : 1.0f);
+        const float logDen = log2f(s.white - s.black + 1.0f);
+        for (int c = 0; c < WF_COLS; c++) {
+            const int x = ((c * s.w / WF_COLS) & ~1) + gx;
+            for (int r = 0; r < rowsSampled; r++) {
+                const int y = (r * s.h / rowsSampled) & ~1;
+                float v = ((float)px[(size_t)y * s.w + x] - s.black) * inv;
+                v = v < 0 ? 0 : (v > 1 ? 1 : v);
+                // Same differential flat-log the shader applies.
+                float e = log2f(v * (s.white - s.black) + 1.0f) / logDen;
+                int bin = std::clamp((int)(e * (WF_ROWS - 1)), 0, WF_ROWS - 1);
+                uint8_t* cell = &local[(size_t)bin * WF_COLS + c];
+                int nv = *cell + 40;
+                *cell = nv > 255 ? 255 : (uint8_t)nv;
+            }
         }
     }
     {
@@ -264,8 +283,8 @@ void processCommands() {
         SrcCfg cfg = g_pendingSrc;
         g_srcChange = false;
         l.unlock();
-        g_ring.init(cfg.w, cfg.h, cfg.slots);
-        g_gl.configureSource(cfg.w, cfg.h, cfg.black, cfg.white, cfg.cfa);
+        g_ring.init(cfg.w, cfg.h, cfg.slots, cfg.format);
+        g_gl.configureSource(cfg.w, cfg.h, cfg.black, cfg.white, cfg.cfa, cfg.format);
         g_src = cfg;
         g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
         g_lastClipWhite = cfg.white;
@@ -371,7 +390,7 @@ void renderLoop() {
         const bool drawPreviewThis = g_gl.hasPreview() && (!(encodeThis || dngThis) || g_ring.count() <= 2);
         if (drawPreviewThis || encodeThis || dngThis || captureStillThis) {
             g_gl.uploadFrame(data);
-            if (dngThis) g_dng.push(data);
+            if (dngThis && g_src.format == RingBuffer::FORMAT_RAW16) g_dng.push(data);
             LookParams look;
             {
                 std::lock_guard<std::mutex> l(g_lookM);
@@ -379,18 +398,23 @@ void renderLoop() {
             }
             const float effBlack = (look.dynamicBlack >= 0.0f) ? look.dynamicBlack : g_src.black;
             const float effWhite = (look.dynamicWhite > effBlack + 1.0f) ? look.dynamicWhite : g_src.white;
-            if (std::fabs(effWhite - g_lastClipWhite) > 8.0f) {
-                g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
-                g_lastClipWhite = effWhite;
+            if (g_src.format == RingBuffer::FORMAT_RAW16) {
+                if (std::fabs(effWhite - g_lastClipWhite) > 8.0f) {
+                    g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
+                    g_lastClipWhite = effWhite;
+                }
+                detectRawClipNorm(data, g_src, effBlack, effWhite, g_observedClip, look.rawClipNorm);
+            } else {
+                look.rawClipNorm[0] = look.rawClipNorm[1] = look.rawClipNorm[2] = 1.0f;
             }
-            detectRawClipNorm(data, g_src, effBlack, effWhite, g_observedClip, look.rawClipNorm);
             if (drawPreviewThis) g_gl.drawPreview(look);
             if (captureStillThis) {
                 std::vector<uint8_t> rgba;
                 int sw = 0, sh = 0;
                 bool ok = g_gl.captureStill(look, stillCrop, rgba, sw, sh);
                 std::vector<uint8_t> rawCopy;
-                if (ok && stillWantRaw && g_src.w > 0 && g_src.h > 0) {
+                if (ok && stillWantRaw && g_src.format == RingBuffer::FORMAT_RAW16 &&
+                    g_src.w > 0 && g_src.h > 0) {
                     const size_t rawBytes = static_cast<size_t>(g_src.w) * static_cast<size_t>(g_src.h) * 2;
                     rawCopy.resize(rawBytes);
                     memcpy(rawCopy.data(), data, rawBytes);
@@ -454,15 +478,16 @@ extern "C" {
 JNIEXPORT jboolean JNICALL
 Java_com_cinemacamera_camera_NativePipeline_init(JNIEnv*, jobject, jint width, jint height,
                                                  jint ringSlots, jint whiteLevel,
-                                                 jint blackLevel, jint cfaPattern) {
-    SrcCfg cfg{width, height, ringSlots, (float)blackLevel, (float)whiteLevel, cfaPattern};
+                                                 jint blackLevel, jint cfaPattern,
+                                                 jint sourceFormat) {
+    SrcCfg cfg{width, height, ringSlots, (float)blackLevel, (float)whiteLevel, cfaPattern, sourceFormat};
     {
         std::lock_guard<std::mutex> l(g_lookM);
         g_look.dynamicBlack = -1.f;
         g_look.dynamicWhite = -1.f;
     }
     if (!g_running.load()) {
-        if (!g_ring.init(width, height, ringSlots)) return JNI_FALSE;
+        if (!g_ring.init(width, height, ringSlots, sourceFormat)) return JNI_FALSE;
         {
             std::lock_guard<std::mutex> l(g_cmdM);
             g_pendingSrc = cfg;
@@ -472,7 +497,7 @@ Java_com_cinemacamera_camera_NativePipeline_init(JNIEnv*, jobject, jint width, j
         g_renderThread = std::thread(renderLoop);
         return JNI_TRUE;
     }
-    // Reconfigure (sensor/size switch). Contract: camera stream is stopped, so
+    // Reconfigure (sensor/size/format switch). Contract: camera stream is stopped, so
     // no pushFrame races the ring re-init on the render thread.
     {
         std::lock_guard<std::mutex> l(g_cmdM);
@@ -489,6 +514,28 @@ Java_com_cinemacamera_camera_NativePipeline_pushFrame(JNIEnv* env, jobject, jobj
     auto* src = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
     if (!src) return JNI_FALSE;
     return g_ring.push(src, rowStrideBytes, timestampNs) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_cinemacamera_camera_NativePipeline_pushYuvFrame(
+        JNIEnv* env, jobject,
+        jobject yBuf, jint yRowStride, jint yPixelStride,
+        jobject uBuf, jint uRowStride, jint uPixelStride,
+        jobject vBuf, jint vRowStride, jint vPixelStride,
+        jlong timestampNs) {
+    auto* ySrc = static_cast<uint8_t*>(env->GetDirectBufferAddress(yBuf));
+    auto* uSrc = static_cast<uint8_t*>(env->GetDirectBufferAddress(uBuf));
+    auto* vSrc = static_cast<uint8_t*>(env->GetDirectBufferAddress(vBuf));
+    const jlong yCap = yBuf ? env->GetDirectBufferCapacity(yBuf) : 0;
+    const jlong uCap = uBuf ? env->GetDirectBufferCapacity(uBuf) : 0;
+    const jlong vCap = vBuf ? env->GetDirectBufferCapacity(vBuf) : 0;
+    if (!ySrc || !uSrc || !vSrc || yCap <= 0 || uCap <= 0 || vCap <= 0) return JNI_FALSE;
+    return g_ring.pushYuv(ySrc, yRowStride, yPixelStride, static_cast<size_t>(yCap),
+                          uSrc, uRowStride, uPixelStride, static_cast<size_t>(uCap),
+                          vSrc, vRowStride, vPixelStride, static_cast<size_t>(vCap),
+                          timestampNs)
+        ? JNI_TRUE
+        : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
@@ -662,6 +709,12 @@ Java_com_cinemacamera_camera_NativePipeline_setPreviewRotation(JNIEnv*, jobject,
 }
 
 JNIEXPORT void JNICALL
+Java_com_cinemacamera_camera_NativePipeline_setCropAspect(JNIEnv*, jobject, jfloat aspect) {
+    std::lock_guard<std::mutex> l(g_lookM);
+    g_look.cropAspect = (aspect > 0.05f) ? aspect : 0.0f;
+}
+
+JNIEXPORT void JNICALL
 Java_com_cinemacamera_camera_NativePipeline_setShadingMap(JNIEnv* env, jobject, jfloatArray data,
                                                           jint cols, jint rows) {
     jsize len = env->GetArrayLength(data);
@@ -699,7 +752,7 @@ JNIEXPORT jboolean JNICALL
 Java_com_cinemacamera_camera_NativePipeline_startEncoder(JNIEnv* env, jobject, jstring jpath,
                                                          jint outW, jint outH, jint fps,
                                                          jint bitrateBps, jboolean audioEnabled,
-                                                         jstring jcodec) {
+                                                         jstring jcodec, jint orientationHint) {
     if (g_encoding.load() || !g_running.load()) return JNI_FALSE;
     const char* path = env->GetStringUTFChars(jpath, nullptr);
     const char* codec = env->GetStringUTFChars(jcodec, nullptr);
@@ -712,7 +765,7 @@ Java_com_cinemacamera_camera_NativePipeline_startEncoder(JNIEnv* env, jobject, j
         }
     }
 
-    bool ok = g_encoder.start(path, outW, outH, fps, bitrateBps, audioOk, codec);
+    bool ok = g_encoder.start(path, outW, outH, fps, bitrateBps, audioOk, codec, orientationHint);
     env->ReleaseStringUTFChars(jpath, path);
     env->ReleaseStringUTFChars(jcodec, codec);
     if (!ok) {
@@ -774,8 +827,9 @@ JNIEXPORT jboolean JNICALL
 Java_com_cinemacamera_camera_NativePipeline_startDngSequence(
         JNIEnv* env, jobject, jstring jdir, jstring jstem, jint width, jint height, jint cfa,
         jint black, jint white, jfloatArray jcolorMatrix1, jint illuminant1, jfloatArray jneutral,
-        jstring jmodel) {
+        jstring jmodel, jint orientationTag) {
     if (g_dngActive.load() || !g_running.load()) return JNI_FALSE;
+    if (g_src.format != RingBuffer::FORMAT_RAW16) return JNI_FALSE;
     if (env->GetArrayLength(jcolorMatrix1) < 9 || env->GetArrayLength(jneutral) < 3) return JNI_FALSE;
 
     const char* dir = env->GetStringUTFChars(jdir, nullptr);
@@ -785,7 +839,7 @@ Java_com_cinemacamera_camera_NativePipeline_startDngSequence(
     jfloat* neutral = env->GetFloatArrayElements(jneutral, nullptr);
 
     bool ok = g_dng.start(dir, stem, width, height, cfa, black, white, colorMatrix1, illuminant1,
-                          neutral, model);
+                          neutral, model, orientationTag);
 
     env->ReleaseFloatArrayElements(jneutral, neutral, JNI_ABORT);
     env->ReleaseFloatArrayElements(jcolorMatrix1, colorMatrix1, JNI_ABORT);
@@ -817,7 +871,8 @@ Java_com_cinemacamera_camera_NativePipeline_dngFramesDropped(JNIEnv*, jobject) {
 JNIEXPORT jbyteArray JNICALL
 Java_com_cinemacamera_camera_NativePipeline_captureStill(
         JNIEnv* env, jobject, jstring jdngPath, jfloat cropAspect, jintArray joutDims,
-        jfloatArray jdngCm1, jint dngIllum, jfloatArray jdngNeutral, jstring jdngModel) {
+        jfloatArray jdngCm1, jint dngIllum, jfloatArray jdngNeutral, jstring jdngModel,
+        jint dngOrientationTag) {
     std::lock_guard<std::mutex> apiLock(g_stillApiM);
     if (!g_running.load(std::memory_order_acquire)) return nullptr;
 
@@ -856,7 +911,8 @@ Java_com_cinemacamera_camera_NativePipeline_captureStill(
         jfloat* cm1 = env->GetFloatArrayElements(jdngCm1, nullptr);
         jfloat* neu = env->GetFloatArrayElements(jdngNeutral, nullptr);
         DngWriter::writeSingleFrame(dngPath, rawCopy.data(), rawCfg.w, rawCfg.h, rawCfg.cfa,
-                                    (int)rawCfg.black, (int)rawCfg.white, cm1, dngIllum, neu, model);
+                                    (int)rawCfg.black, (int)rawCfg.white, cm1, dngIllum, neu, model,
+                                    dngOrientationTag);
         env->ReleaseFloatArrayElements(jdngNeutral, neu, JNI_ABORT);
         env->ReleaseFloatArrayElements(jdngCm1, cm1, JNI_ABORT);
         env->ReleaseStringUTFChars(jdngModel, model);

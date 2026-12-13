@@ -1,11 +1,13 @@
 package com.cinemacamera.app
 
+import android.content.res.Configuration
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.OrientationEventListener
+import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -24,6 +26,18 @@ class MainActivity : ComponentActivity() {
     private var orientationListener: OrientationEventListener? = null
     private var lastSnappedDeg = -1
 
+    private fun currentDisplayRotationDegrees(): Int = when (display?.rotation) {
+        Surface.ROTATION_90 -> 90
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 270
+        else -> 0
+    }
+
+    private fun syncDisplayRotation() {
+        val rot = currentDisplayRotationDegrees()
+        viewModel.setDisplayRotationDegrees(rot)
+    }
+
     private val requestPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -40,15 +54,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        syncDisplayRotation()
 
         orientationListener = object : OrientationEventListener(this) {
             override fun onOrientationChanged(orientation: Int) {
+                syncDisplayRotation()
                 if (orientation == ORIENTATION_UNKNOWN) return
                 val snapped = when {
-                    orientation >= 325 || orientation < 35 -> 0
-                    orientation in 55..125 -> 90
-                    orientation in 145..215 -> 180
-                    orientation in 235..305 -> 270
+                    orientation >= 320 || orientation < 40 -> 0
+                    orientation in 50..130 -> 90
+                    orientation in 140..220 -> 180
+                    orientation in 230..310 -> 270
                     else -> return
                 }
                 if (snapped != lastSnappedDeg) {
@@ -83,13 +99,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        syncDisplayRotation()
+    }
+
     override fun onStart() {
         super.onStart()
+        syncDisplayRotation()
         viewModel.onAppForegrounded()
     }
 
     override fun onResume() {
         super.onResume()
+        syncDisplayRotation()
         orientationListener?.enable()
         viewModel.onAppForegrounded()
     }
@@ -97,12 +120,14 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            syncDisplayRotation()
             viewModel.onAppForegrounded()
         }
     }
 
     override fun onPause() {
         orientationListener?.disable()
+        lastSnappedDeg = -1
         super.onPause()
     }
 

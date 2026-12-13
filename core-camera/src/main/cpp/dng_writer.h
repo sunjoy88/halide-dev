@@ -24,7 +24,8 @@ public:
     // mid-recording) and starts the writer threads.
     bool start(const char* dirPath, const char* stem, int width, int height, int cfaLayout,
                int blackLevel, int whiteLevel, const float colorMatrix1[9],
-               int calibrationIlluminant1, const float asShotNeutral[3], const char* cameraModel);
+               int calibrationIlluminant1, const float asShotNeutral[3], const char* cameraModel,
+               int orientationTag = 1);
 
     // Copies one frame into a free pool slot and enqueues it for a writer
     // thread. Returns false (and counts a drop) when the pool is exhausted.
@@ -40,7 +41,8 @@ public:
                                  int width, int height, int cfaLayout,
                                  int blackLevel, int whiteLevel,
                                  const float colorMatrix1[9], int calibrationIlluminant1,
-                                 const float asShotNeutral[3], const char* cameraModel);
+                                 const float asShotNeutral[3], const char* cameraModel,
+                                 int orientationTag = 1);
 
     int64_t framesWritten() const { return framesWritten_.load(std::memory_order_relaxed); }
     int64_t dropped() const { return dropped_.load(std::memory_order_relaxed); }
@@ -49,7 +51,8 @@ private:
     void writerLoop();
     void buildHeader(int width, int height, int cfaLayout, int blackLevel, int whiteLevel,
                       const float colorMatrix1[9], int calibrationIlluminant1,
-                      const float asShotNeutral[3], const char* cameraModel);
+                      const float asShotNeutral[3], const char* cameraModel,
+                      int orientationTag = 1);
 
     static constexpr int kWriterThreads = 3;
 

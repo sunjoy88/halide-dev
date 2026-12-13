@@ -8,20 +8,22 @@ import android.util.Log
 import com.cinemacamera.domain.ProbeReport
 
 /**
- * Interrogates the BBK/MediaTek camera HAL: enumerates the public logical
- * cameras, the physical ids behind them, ids reachable only by direct
- * characteristics query (hidden from getCameraIdList on BBK builds), and any
- * vendor tags (com.vivo.*, com.mediatek.*) exposed on the selected camera.
- * Picks the best directly-openable RAW-capable sensor.
+ * Interrogates the camera HAL: enumerates public logical cameras, physical ids
+ * behind them, hidden numeric ids reachable by direct characteristics query,
+ * and vendor tags. Picks the best RAW-capable sensor first and also catalogs
+ * public Standard YUV (`YUV_420_888`) cameras so non-RAW devices and non-RAW
+ * auxiliary lenses (ultrawide, telephoto, front) work seamlessly in STD mode.
  */
 class CameraProber(private val manager: CameraManager) {
 
     data class Selection(
         val report: ProbeReport,
         val characteristics: CameraCharacteristics?,
-        /** Every RAW-capable id in ranked order (best first). */
+        /** Every usable camera id in ranked order (RAW first, then public YUV fallback). */
         val rawCandidates: Map<String, CameraCharacteristics> = emptyMap(),
         val hidden: Set<String> = emptySet(),
+        /** Subset of [rawCandidates] keys that genuinely support Camera2 RAW_SENSOR. */
+        val rawIds: Set<String> = emptySet(),
     )
 
     fun probe(): Selection {
@@ -65,26 +67,51 @@ class CameraProber(private val manager: CameraManager) {
             caps(ch).contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW) &&
                 rawSizes(ch).isNotEmpty()
 
-        // Rank candidates: RAW capability required; prefer back-facing, then
-        // largest RAW area. Hidden ids are candidates too — opening them may be
-        // blocked by the OEM, so the engine falls back down this list.
-        val ranked = allChars.entries
+        fun hasYuv(ch: CameraCharacteristics): Boolean =
+            yuvSizes(ch).isNotEmpty()
+
+        // Rank RAW-capable sensors first: back-facing, largest RAW area, then public
+        // logical cameras over hidden physical IDs.
+        val rawRanked = allChars.entries
             .filter { hasRaw(it.value) }
             .sortedWith(
                 compareByDescending<Map.Entry<String, CameraCharacteristics>> {
                     it.value.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
                 }.thenByDescending {
                     rawSizes(it.value).maxOfOrNull { s -> s.width.toLong() * s.height } ?: 0L
-                }.thenBy { it.key in logicalIds } // prefer a direct physical id over the logical wrapper
+                }.thenByDescending { it.key in logicalIds },
             )
 
-        if (ranked.isEmpty()) {
-            notes += "NO RAW-capable camera visible to this app. Capabilities per id: " +
-                allChars.entries.joinToString { "${it.key}=${caps(it.value).joinToString("/")}" }
+        val rawIdSet = rawRanked.mapTo(LinkedHashSet()) { it.key }
+
+        // Also include public logical YUV-capable cameras that do NOT expose RAW
+        // (covers non-RAW phones as well as non-RAW ultrawide/telephoto/front lenses).
+        val yuvOnlyRanked = allChars.entries
+            .filter { it.key !in rawIdSet && it.key in logicalIds && hasYuv(it.value) }
+            .sortedWith(
+                compareByDescending<Map.Entry<String, CameraCharacteristics>> {
+                    it.value.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
+                }.thenByDescending {
+                    yuvSizes(it.value).maxOfOrNull { s -> s.width.toLong() * s.height } ?: 0L
+                },
+            )
+
+        val ranked = rawRanked + yuvOnlyRanked
+
+        if (rawRanked.isEmpty()) {
+            if (yuvOnlyRanked.isNotEmpty()) {
+                notes += "No RAW_SENSOR camera available — using Standard YUV fallback (${yuvOnlyRanked.map { it.key }})"
+            } else {
+                notes += "NO usable RAW or YUV camera visible to this app. Capabilities per id: " +
+                    allChars.entries.joinToString { "${it.key}=${caps(it.value).joinToString("/")}" }
+            }
+        } else if (yuvOnlyRanked.isNotEmpty()) {
+            notes += "Additional non-RAW (STD YUV) lenses available: ${yuvOnlyRanked.map { it.key }}"
         }
 
         val selectedId = ranked.firstOrNull()?.key ?: logicalIds.firstOrNull().orEmpty()
         val selected = allChars[selectedId]
+        val selectedSupportsRaw = selectedId in rawIdSet
 
         val vendorTags = selected?.let { ch ->
             (ch.keys.map { it.name } +
@@ -114,15 +141,21 @@ class CameraProber(private val manager: CameraManager) {
             notes += "Timestamp source is not REALTIME — gcsv/IMU sync will need an offset calibration."
         }
 
+        val selectedSizes = selected?.let { ch ->
+            val list = if (selectedSupportsRaw) rawSizes(ch) else yuvSizes(ch)
+            list.map { s -> "${s.width}x${s.height}" }
+        } ?: emptyList()
+
         val report = ProbeReport(
             logicalIds = logicalIds,
             physicalIds = physicalIds,
             hiddenIds = hiddenIds,
             selectedCameraId = selectedId,
             selectedIsPhysical = selectedId !in logicalIds,
+            selectedSupportsRaw = selectedSupportsRaw,
             hardwareLevel = level,
             capabilities = selected?.let { caps(it).map(::capName) } ?: emptyList(),
-            rawSizes = selected?.let { rawSizes(it).map { s -> "${s.width}x${s.height}" } } ?: emptyList(),
+            rawSizes = selectedSizes,
             fpsRanges = selected?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
                 ?.map { it.toString() } ?: emptyList(),
             timestampSource = tsSource,
@@ -130,14 +163,18 @@ class CameraProber(private val manager: CameraManager) {
             notes = notes,
         )
         Log.i(TAG, "Probe: $report")
-        val rawCandidates = LinkedHashMap<String, CameraCharacteristics>()
-        ranked.forEach { rawCandidates[it.key] = it.value }
-        return Selection(report, selected, rawCandidates, hiddenIds.toSet())
+        val allCandidates = LinkedHashMap<String, CameraCharacteristics>()
+        ranked.forEach { allCandidates[it.key] = it.value }
+        return Selection(report, selected, allCandidates, hiddenIds.toSet(), rawIdSet)
     }
 
     fun rawSizes(ch: CameraCharacteristics) =
         ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             ?.getOutputSizes(ImageFormat.RAW_SENSOR)?.toList() ?: emptyList()
+
+    fun yuvSizes(ch: CameraCharacteristics) =
+        ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            ?.getOutputSizes(ImageFormat.YUV_420_888)?.toList() ?: emptyList()
 
     private fun capName(c: Int): String = when (c) {
         CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW -> "RAW"

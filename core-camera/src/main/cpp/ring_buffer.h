@@ -7,17 +7,26 @@
 #include <mutex>
 #include <vector>
 
-// Preallocated SPSC ring of RAW16 frames. Producer = camera ImageReader
-// thread (memcpy out of the HAL buffer, never blocks). Consumer = GL/encoder
-// thread. All slot memory is malloc'd native heap — invisible to the JVM GC.
+// Preallocated SPSC ring of camera frames (RAW16 Bayer or tightly packed I420 YUV420).
+// Producer = camera ImageReader thread (memcpy out of HAL buffer, never blocks).
+// Consumer = GL/encoder thread. All slot memory is native heap — invisible to the JVM GC.
 class RingBuffer {
 public:
-    bool init(int width, int height, int slots);
+    static constexpr int FORMAT_RAW16 = 0;
+    static constexpr int FORMAT_YUV420 = 1;
+
+    bool init(int width, int height, int slots, int format = FORMAT_RAW16);
     void clear();
     void free();
 
-    // Copies one frame in. Returns false (and counts a drop) when full.
+    // Copies one RAW16 frame in. Returns false (and counts a drop) when full.
     bool push(const uint8_t* src, int rowStrideBytes, int64_t timestampNs);
+
+    // Packs one YUV_420_888 frame into contiguous I420 (Y + U + V) in the ring.
+    bool pushYuv(const uint8_t* ySrc, int yRowStride, int yPixelStride, size_t yCap,
+                 const uint8_t* uSrc, int uRowStride, int uPixelStride, size_t uCap,
+                 const uint8_t* vSrc, int vRowStride, int vPixelStride, size_t vCap,
+                 int64_t timestampNs);
 
     // Blocks up to timeoutMs for a frame. Caller must popDone() after use.
     bool pop(uint8_t** data, int64_t* timestampNs, int timeoutMs);
@@ -29,6 +38,7 @@ public:
 
 private:
     int width_ = 0, height_ = 0, slots_ = 0;
+    int format_ = FORMAT_RAW16;
     size_t frameBytes_ = 0;
     uint64_t gen_ = 0;
     uint64_t poppedGen_ = 0;

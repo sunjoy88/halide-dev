@@ -228,6 +228,7 @@ object OpticalZoomMapper {
     ): Boolean {
         if (candidate.id == activeSensorId) return true
         if (existing.id == activeSensorId) return false
+        if (candidate.supportsRaw != existing.supportsRaw) return candidate.supportsRaw
         val candMaxPx = candidate.rawSizes.maxOfOrNull { it.width.toLong() * it.height } ?: 0L
         val existMaxPx = existing.rawSizes.maxOfOrNull { it.width.toLong() * it.height } ?: 0L
         if (candMaxPx != existMaxPx) return candMaxPx > existMaxPx

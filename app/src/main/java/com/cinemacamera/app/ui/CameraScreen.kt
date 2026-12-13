@@ -741,7 +741,9 @@ private fun K1000ExpandableTopStrips(
                             label = aspect.label,
                             selected = currentAspect == aspect,
                             onClick = {
-                                viewModel.updateSettings { it.copy(guideAspect = aspect.ratio) }
+                                viewModel.updateSettings {
+                                    it.copy(guideAspect = aspect.ratio, cropAspectInCapture = true)
+                                }
                                 onClose()
                             },
                         )
@@ -1150,11 +1152,15 @@ private fun K1000ViewfinderStage(
     onZoomExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val previewRotDeg by viewModel.previewRotationDeg.collectAsState()
     Box(modifier = modifier.background(K1000Obsidian)) {
         if (previewOpen) {
             ViewfinderPreviewLayer(
                 viewModel = viewModel,
                 guideAspect = settings.guideAspect,
+                rawWidth = engineState.rawWidth.takeIf { it > 0 } ?: 4096,
+                rawHeight = engineState.rawHeight.takeIf { it > 0 } ?: 3072,
+                previewRotDeg = previewRotDeg,
                 mirrorSlapActive = mirrorSlapActive,
                 isRecording = isRecording,
                 focusState = focusState,
@@ -1325,6 +1331,7 @@ private fun K1000ViewfinderStage(
                 liveExposure = liveExposure,
                 focusState = focusState,
                 onTapAfBadge = onTapAfBadge,
+                isRawActive = engineState.isRawActive && (activeSensor?.supportsRaw != false),
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
 
@@ -1547,6 +1554,9 @@ private fun K1000LandscapeThumbGrip(
 private fun ViewfinderPreviewLayer(
     viewModel: MainViewModel,
     guideAspect: Float,
+    rawWidth: Int,
+    rawHeight: Int,
+    previewRotDeg: Int,
     mirrorSlapActive: Boolean,
     isRecording: Boolean,
     focusState: FocusPointState,
@@ -1655,6 +1665,9 @@ private fun ViewfinderPreviewLayer(
 
         FramingGuideOverlay(
             guideAspect = guideAspect,
+            rawWidth = rawWidth,
+            rawHeight = rawHeight,
+            previewRotDeg = previewRotDeg,
             modifier = Modifier.fillMaxSize(),
         )
 

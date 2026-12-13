@@ -40,6 +40,7 @@ data class DiagnosticsSnapshot(
     val enginePhase: String,
     val errorSummary: String?,
     val crashTrace: String?,
+    val isRawActive: Boolean = true,
 )
 
 data class FeedbackDraft(
@@ -84,7 +85,8 @@ object DiagnosticsSanitizer {
             appendLine("- **App:** Halide ${snapshot.appVersion} (${snapshot.appVersionCode})")
             appendLine("- **OS:** Android ${snapshot.androidRelease} (API ${snapshot.apiLevel})")
             appendLine("- **Device:** ${snapshot.manufacturer} ${snapshot.model} (${snapshot.abis})")
-            appendLine("- **Camera:** id=${snapshot.cameraId} physical=${snapshot.selectedIsPhysical} level=${snapshot.hardwareLevel} raw=${snapshot.rawSize}")
+            val formatLabel = if (snapshot.isRawActive) "RAW16" else "STD_YUV"
+            appendLine("- **Camera:** id=${snapshot.cameraId} physical=${snapshot.selectedIsPhysical} format=$formatLabel level=${snapshot.hardwareLevel} raw=${snapshot.rawSize}")
             appendLine("- **Pipeline:** mode=${snapshot.captureMode} color=${snapshot.pipelineMode} stock=${snapshot.filmStockKey} log=${snapshot.logProfile} fps=${snapshot.fps} codec=${snapshot.codec}")
             appendLine("- **Engine Phase:** ${snapshot.enginePhase}")
             val err = sanitizeText(snapshot.errorSummary)
@@ -147,6 +149,7 @@ object DiagnosticsSanitizer {
             enginePhase = engineState.phase.name,
             errorSummary = errorSummary ?: engineState.message,
             crashTrace = crashTrace,
+            isRawActive = engineState.isRawActive && (activeSensor?.supportsRaw != false),
         )
     }
 }

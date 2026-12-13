@@ -352,30 +352,53 @@ bool GlDebayer::initContext() {
 }
 
 bool GlDebayer::configureSource(int rawW, int rawH, float blackLevel,
-                                float whiteLevel, int cfaPattern) {
+                                float whiteLevel, int cfaPattern, int sourceFormat) {
     rawW_ = rawW; rawH_ = rawH;
     black_ = blackLevel; white_ = whiteLevel; cfa_ = cfaPattern;
-    if (texture_) { glDeleteTextures(1, &texture_); texture_ = 0; }
-    glGenTextures(1, &texture_);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_R16UI, rawW_, rawH_);
+    sourceFormat_ = sourceFormat;
 
-    glUseProgram(program_);
-    glUniform2f(glGetUniformLocation(program_, "uRawSize"), (float)rawW_, (float)rawH_);
-    glUniform1f(uBlack_, black_);
-    float range = white_ - black_ > 0 ? white_ - black_ : 1.0f;
-    glUniform1f(uInvRange_, 1.0f / range);
-    glUniform1f(uRange_, range);
-    glUniform3f(uClipNorm_, 1.0f, 1.0f, 1.0f);
-    glUniform1i(glGetUniformLocation(program_, "uCfa"), cfa_);
+    if (texture_) { glDeleteTextures(1, &texture_); texture_ = 0; }
+    if (yTex_) { glDeleteTextures(1, &yTex_); yTex_ = 0; }
+    if (uTex_) { glDeleteTextures(1, &uTex_); uTex_ = 0; }
+    if (vTex_) { glDeleteTextures(1, &vTex_); vTex_ = 0; }
+
+    if (sourceFormat_ == 1) {
+        auto allocPlane = [](GLuint& tex, int w, int h) {
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexStorage2D(GL_TEXTURE_2D, 1, GL_R8, w, h);
+        };
+        glActiveTexture(GL_TEXTURE0);
+        allocPlane(yTex_, rawW_, rawH_);
+        allocPlane(uTex_, rawW_ / 2, rawH_ / 2);
+        allocPlane(vTex_, rawW_ / 2, rawH_ / 2);
+    } else {
+        glGenTextures(1, &texture_);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_R16UI, rawW_, rawH_);
+
+        glUseProgram(program_);
+        glUniform2f(glGetUniformLocation(program_, "uRawSize"), (float)rawW_, (float)rawH_);
+        glUniform1f(uBlack_, black_);
+        float range = white_ - black_ > 0 ? white_ - black_ : 1.0f;
+        glUniform1f(uInvRange_, 1.0f / range);
+        glUniform1f(uRange_, range);
+        glUniform3f(uClipNorm_, 1.0f, 1.0f, 1.0f);
+        glUniform1i(glGetUniformLocation(program_, "uCfa"), cfa_);
+    }
+
     if (!film_.configure(rawW_, rawH_, black_, white_, cfa_)) return false;
-    LOGI("GlDebayer: source %dx%d cfa=%d black=%.0f white=%.0f",
-         rawW_, rawH_, cfa_, black_, white_);
+    LOGI("GlDebayer: source %dx%d fmt=%d cfa=%d black=%.0f white=%.0f",
+         rawW_, rawH_, sourceFormat_, cfa_, black_, white_);
     return glGetError() == GL_NO_ERROR;
 }
 
@@ -424,21 +447,66 @@ void GlDebayer::clearEncoderWindow() {
 }
 
 void GlDebayer::uploadFrame(const uint8_t* raw16) {
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture_);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rawW_, rawH_, GL_RED_INTEGER,
-                    GL_UNSIGNED_SHORT, raw16);
+    if (sourceFormat_ == 1) {
+        const int cw = rawW_ / 2;
+        const int ch = rawH_ / 2;
+        const size_t yBytes = static_cast<size_t>(rawW_) * static_cast<size_t>(rawH_);
+        const size_t uvBytes = static_cast<size_t>(cw) * static_cast<size_t>(ch);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, yTex_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rawW_, rawH_, GL_RED, GL_UNSIGNED_BYTE, raw16);
+        glBindTexture(GL_TEXTURE_2D, uTex_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cw, ch, GL_RED, GL_UNSIGNED_BYTE, raw16 + yBytes);
+        glBindTexture(GL_TEXTURE_2D, vTex_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cw, ch, GL_RED, GL_UNSIGNED_BYTE, raw16 + yBytes + uvBytes);
+    } else {
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, rawW_, rawH_, GL_RED_INTEGER,
+                        GL_UNSIGNED_SHORT, raw16);
+    }
     film_.resetFramePrepared();
 }
 
 void GlDebayer::prepareFilmFrame(const LookParams& look) {
     if (!film_.isFramePrepared()) {
-        film_.prepareFrame(texture_, shadingTex_, look);
+        if (sourceFormat_ == 1) {
+            film_.prepareYuvFrame(yTex_, uTex_, vTex_, look);
+        } else {
+            film_.prepareFrame(texture_, shadingTex_, look);
+        }
     }
 }
 
-void GlDebayer::applyUniforms(const LookParams& look, bool scopes, bool allowLut, int rotDeg) {
+namespace {
+void computeSensorCrop(int rawW, int rawH, float cropAspect,
+                       float& xMin, float& xMax, float& yMin, float& yMax) {
+    xMin = 0.f; xMax = 1.f; yMin = 0.f; yMax = 1.f;
+    if (cropAspect <= 0.05f || rawW <= 0 || rawH <= 0) return;
+    const float sensorAspect = (float)rawW / (float)rawH;
+    const float target = (rawW >= rawH)
+        ? ((cropAspect >= 1.f) ? cropAspect : (1.f / cropAspect))
+        : ((cropAspect <= 1.f) ? cropAspect : (1.f / cropAspect));
+    if (target > sensorAspect + 0.005f) {
+        float hFrac = sensorAspect / target;
+        if (hFrac < 0.05f) hFrac = 0.05f;
+        if (hFrac > 1.f) hFrac = 1.f;
+        yMin = 0.5f * (1.f - hFrac);
+        yMax = 1.f - yMin;
+    } else if (target < sensorAspect - 0.005f) {
+        float wFrac = target / sensorAspect;
+        if (wFrac < 0.05f) wFrac = 0.05f;
+        if (wFrac > 1.f) wFrac = 1.f;
+        xMin = 0.5f * (1.f - wFrac);
+        xMax = 1.f - xMin;
+    }
+}
+}  // namespace
+
+void GlDebayer::applyUniforms(const LookParams& look, bool scopes, bool allowLut, int rotDeg,
+                              float xMin, float xMax, float yMin, float yMax) {
     glUseProgram(program_);
     glUniform1i(uLog_, look.logProfile);
     glUniform1i(uFalse_, scopes && look.falseColor ? 1 : 0);
@@ -478,8 +546,17 @@ void GlDebayer::applyUniforms(const LookParams& look, bool scopes, bool allowLut
         glBindTexture(GL_TEXTURE_3D, lutTex_);
     }
     const float z = look.digitalZoom > 1.0f ? look.digitalZoom : 1.0f;
-    const float halfSpan = 0.5f / z;
-    glUniform4f(uTexRange_, 0.5f - halfSpan, 0.5f + halfSpan, 0.5f - halfSpan, 0.5f + halfSpan);
+    if (z > 1.001f) {
+        const float cx = 0.5f * (xMin + xMax);
+        const float cy = 0.5f * (yMin + yMax);
+        const float hx = 0.5f * (xMax - xMin) / z;
+        const float hy = 0.5f * (yMax - yMin) / z;
+        xMin = cx - hx;
+        xMax = cx + hx;
+        yMin = cy - hy;
+        yMax = cy + hy;
+    }
+    glUniform4f(uTexRange_, xMin, xMax, yMin, yMax);
     glUniform1i(uRotDeg_, rotDeg);
 }
 
@@ -498,7 +575,7 @@ bool GlDebayer::drawPreview(const LookParams& look) {
     }
     // Never block the encode path on display vsync.
     eglSwapInterval(display_, 0);
-    if (look.filmEnabled) {
+    if (look.filmEnabled || sourceFormat_ == 1) {
         prepareFilmFrame(look);
         if (!eglMakeCurrent(display_, previewSurface_, previewSurface_, context_)) {
             EGLint err = eglGetError();
@@ -517,14 +594,20 @@ bool GlDebayer::drawPreview(const LookParams& look) {
     eglQuerySurface(display_, previewSurface_, EGL_HEIGHT, &sh);
     if (sw <= 0 || sh <= 0) return false;
 
-    // Letterbox: the full open-gate frame rotated upright for display orientation, aspect-correct.
+    // Actively crop the live viewfinder into the selected aspect ratio, rotated upright for display orientation.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glClearColor(0.f, 0.f, 0.f, 1.f);
     glViewport(0, 0, sw, sh);
     glClear(GL_COLOR_BUFFER_BIT);
+
+    float sXMin = 0.f, sXMax = 1.f, sYMin = 0.f, sYMax = 1.f;
+    computeSensorCrop(rawW_, rawH_, look.cropAspect, sXMin, sXMax, sYMin, sYMax);
+    const float croppedW = (float)rawW_ * (sXMax - sXMin);
+    const float croppedH = (float)rawH_ * (sYMax - sYMin);
+
     int rot = ((look.previewRotDeg % 360) + 360) % 360;
-    float effW = (rot == 90 || rot == 270) ? (float)rawH_ : (float)rawW_;
-    float effH = (rot == 90 || rot == 270) ? (float)rawW_ : (float)rawH_;
+    float effW = (rot == 90 || rot == 270) ? croppedH : croppedW;
+    float effH = (rot == 90 || rot == 270) ? croppedW : croppedH;
     float frameAspect = effW / (effH > 0.f ? effH : 1.f);
     float surfAspect = (float)sw / (float)sh;
     int vw = sw, vh = sh, vx = 0, vy = 0;
@@ -533,14 +616,22 @@ bool GlDebayer::drawPreview(const LookParams& look) {
     } else {
         vh = (int)(sw / frameAspect); vy = (sh - vh) / 2;
     }
+    if (vw < 1) vw = 1;
+    if (vh < 1) vh = 1;
     glViewport(vx, vy, vw, vh);
 
-    if (look.filmEnabled) {
+    // Vertex shaders apply uTexRange before uRotDeg rotation; swap X/Y bounds for 90/270 turns.
+    const float uXMin = (rot == 90 || rot == 270) ? sYMin : sXMin;
+    const float uXMax = (rot == 90 || rot == 270) ? sYMax : sXMax;
+    const float uYMin = (rot == 90 || rot == 270) ? sXMin : sYMin;
+    const float uYMax = (rot == 90 || rot == 270) ? sXMax : sYMax;
+
+    if (look.filmEnabled || sourceFormat_ == 1) {
         film_.drawComposite(lutTex_, lutSize_, look,
                             /*flipY=*/true, /*allowScopes=*/true, /*allowLut=*/true,
-                            0.f, 1.f, 0.f, 1.f, vw, vh, film_.frameSeed(), rot);
+                            uXMin, uXMax, uYMin, uYMax, vw, vh, film_.frameSeed(), rot);
     } else {
-        applyUniforms(look, /*scopes=*/true, /*allowLut=*/true, rot);
+        applyUniforms(look, /*scopes=*/true, /*allowLut=*/true, rot, uXMin, uXMax, uYMin, uYMax);
         glBindVertexArray(vao_);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -564,28 +655,33 @@ bool GlDebayer::drawEncoder(const LookParams& look, int64_t presentationTimeNs) 
         LOGE("GlDebayer: encoder makeCurrent 0x%x", eglGetError());
         return false;
     }
-    if (look.filmEnabled && look.bakeFilmInVideo) {
+    const float rawAspect = (float)rawW_ / (float)(rawH_ > 0 ? rawH_ : 1);
+    const float encAspect = (float)outW_ / (float)(outH_ > 0 ? outH_ : 1);
+    float xMin = 0.f, xMax = 1.f, yMin = 0.f, yMax = 1.f;
+    if (encAspect > rawAspect + 0.005f) {
+        float hFrac = rawAspect / encAspect;
+        yMin = 0.5f * (1.f - hFrac);
+        yMax = 1.f - yMin;
+    } else if (encAspect < rawAspect - 0.005f) {
+        float wFrac = encAspect / rawAspect;
+        xMin = 0.5f * (1.f - wFrac);
+        xMax = 1.f - xMin;
+    }
+
+    if ((look.filmEnabled && look.bakeFilmInVideo) || sourceFormat_ == 1) {
         prepareFilmFrame(look);
+        LookParams encLook = look;
+        const bool bakeFilm = (look.filmEnabled && look.bakeFilmInVideo);
+        if (!bakeFilm) encLook.filmEnabled = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, outW_, outH_);
-        float rawAspect = (float)rawW_ / (float)(rawH_ > 0 ? rawH_ : 1);
-        float encAspect = (float)outW_ / (float)(outH_ > 0 ? outH_ : 1);
-        float xMin = 0.f, xMax = 1.f, yMin = 0.f, yMax = 1.f;
-        if (encAspect > rawAspect + 0.01f) {
-            float hFrac = rawAspect / encAspect;
-            yMin = 0.5f * (1.f - hFrac);
-            yMax = 1.f - yMin;
-        } else if (encAspect < rawAspect - 0.01f) {
-            float wFrac = encAspect / rawAspect;
-            xMin = 0.5f * (1.f - wFrac);
-            xMax = 1.f - xMin;
-        }
-        film_.drawComposite(lutTex_, lutSize_, look,
-                            /*flipY=*/true, /*allowScopes=*/false, /*allowLut=*/true,
+        film_.drawComposite(lutTex_, lutSize_, encLook,
+                            /*flipY=*/true, /*allowScopes=*/false, /*allowLut=*/bakeFilm,
                             xMin, xMax, yMin, yMax, outW_, outH_, film_.frameSeed());
     } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, outW_, outH_);
-        applyUniforms(look, /*scopes=*/false, /*allowLut=*/false);
+        applyUniforms(look, /*scopes=*/false, /*allowLut=*/false, 0, xMin, xMax, yMin, yMax);
         glBindVertexArray(vao_);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
@@ -685,6 +781,10 @@ void GlDebayer::destroyContext() {
         eglMakeCurrent(display_, pbuffer_, pbuffer_, context_);
         film_.destroy();
     }
+    if (texture_) { glDeleteTextures(1, &texture_); texture_ = 0; }
+    if (yTex_) { glDeleteTextures(1, &yTex_); yTex_ = 0; }
+    if (uTex_) { glDeleteTextures(1, &uTex_); uTex_ = 0; }
+    if (vTex_) { glDeleteTextures(1, &vTex_); vTex_ = 0; }
     if (lutTex_) { glDeleteTextures(1, &lutTex_); lutTex_ = 0; }
     lutSize_ = 0;
     if (shadingTex_) { glDeleteTextures(1, &shadingTex_); shadingTex_ = 0; }
@@ -701,5 +801,5 @@ void GlDebayer::destroyContext() {
     display_ = EGL_NO_DISPLAY;
     previewSurface_ = encoderSurface_ = pbuffer_ = EGL_NO_SURFACE;
     context_ = EGL_NO_CONTEXT;
-    program_ = texture_ = vao_ = 0;
+    program_ = texture_ = yTex_ = uTex_ = vTex_ = vao_ = 0;
 }

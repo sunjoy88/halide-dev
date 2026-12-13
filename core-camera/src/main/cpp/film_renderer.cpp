@@ -201,6 +201,40 @@ void main() {
 }
 )";
 
+// Pass 1B (Standard YUV420 fallback): full-range JFIF/BT.601 YUV -> sRGB -> exact inverse sRGB
+// linear light + optional user white-balance warmth bias -> linearFbo_.
+const char* kYuvLinearFs = R"(#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uYTex;
+uniform sampler2D uUTex;
+uniform sampler2D uVTex;
+uniform vec3 uWbGain;
+uniform float uOutInvScale;
+
+vec3 srgbToLinear(vec3 c) {
+    vec3 lo = c / 12.92;
+    vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+    return mix(lo, hi, step(vec3(0.04045), c));
+}
+
+void main() {
+    float y = texture(uYTex, vUv).r;
+    float u = texture(uUTex, vUv).r - 0.5;
+    float v = texture(uVTex, vUv).r - 0.5;
+    vec3 srgb = clamp(vec3(
+        y + 1.402 * v,
+        y - 0.344136 * u - 0.714136 * v,
+        y + 1.772 * u
+    ), 0.0, 1.0);
+    vec3 lin = srgbToLinear(srgb) * max(uWbGain, vec3(0.001));
+    fragColor = vec4(max(lin, vec3(0.0)) * uOutInvScale, 1.0);
+}
+)";
+
 // Auto-key reduction pass: averages 4x4 grid inside each cell of a 16x12 FBO
 // and packs 16-bit normalized luminance into RG of RGBA8 (range 0..8.0 linear).
 const char* kKeyFs = R"(#version 300 es
@@ -607,11 +641,12 @@ bool FilmRenderer::init() {
     if (ready_) return true;
     glGenVertexArrays(1, &vao_);
     debayerProg_   = compileProgram(kQuadVs, kDebayerFs);
+    yuvLinearProg_ = compileProgram(kQuadVs, kYuvLinearFs);
     keyProg_       = compileProgram(kQuadVs, kKeyFs);
     halExtractProg_= compileProgram(kQuadVs, kHalExtractFs);
     blurProg_      = compileProgram(kQuadVs, kBlurFs);
     compositeProg_ = compileProgram(kQuadVs, kCompositeFs);
-    ready_ = (debayerProg_ && keyProg_ && halExtractProg_ && blurProg_ && compositeProg_);
+    ready_ = (debayerProg_ && yuvLinearProg_ && keyProg_ && halExtractProg_ && blurProg_ && compositeProg_);
     if (!ready_) {
         LOGE("FilmRenderer init failed");
         destroy();
@@ -638,6 +673,7 @@ void FilmRenderer::destroy() {
     releaseFbos();
     auto delProg = [](GLuint& p) { if (p) { glDeleteProgram(p); p = 0; } };
     delProg(debayerProg_);
+    delProg(yuvLinearProg_);
     delProg(keyProg_);
     delProg(halExtractProg_);
     delProg(blurProg_);
@@ -728,6 +764,7 @@ void FilmRenderer::prepareFrame(GLuint rawTex, GLuint shadingTex, const LookPara
     glViewport(0, 0, linearW_, linearH_);
     glUseProgram(debayerProg_);
     glUniform1i(glGetUniformLocation(debayerProg_, "uFlipY"), 0);
+    glUniform1i(glGetUniformLocation(debayerProg_, "uRotDeg"), 0);
     glUniform4f(glGetUniformLocation(debayerProg_, "uTexRange"), 0.f, 1.f, 0.f, 1.f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, rawTex);
@@ -759,6 +796,44 @@ void FilmRenderer::prepareFrame(GLuint rawTex, GLuint shadingTex, const LookPara
     glUniform1f(glGetUniformLocation(debayerProg_, "uOutInvScale"), 1.0f / linearScale_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
+    runFilmAnalysisPasses(look);
+}
+
+void FilmRenderer::prepareYuvFrame(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look) {
+    if (!ready_ || !linearFbo_ || !yTex || !uTex || !vTex) return;
+
+    ++frameCounter_;
+    glBindVertexArray(vao_);
+    glDisable(GL_BLEND);
+
+    // Pass 1B: Full-range YUV420 -> sRGB -> linear sRGB + warmth bias -> linearFbo_
+    glBindFramebuffer(GL_FRAMEBUFFER, linearFbo_);
+    glViewport(0, 0, linearW_, linearH_);
+    glUseProgram(yuvLinearProg_);
+    glUniform1i(glGetUniformLocation(yuvLinearProg_, "uFlipY"), 0);
+    glUniform1i(glGetUniformLocation(yuvLinearProg_, "uRotDeg"), 0);
+    glUniform4f(glGetUniformLocation(yuvLinearProg_, "uTexRange"), 0.f, 1.f, 0.f, 1.f);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, yTex);
+    glUniform1i(glGetUniformLocation(yuvLinearProg_, "uYTex"), 0);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, uTex);
+    glUniform1i(glGetUniformLocation(yuvLinearProg_, "uUTex"), 1);
+
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, vTex);
+    glUniform1i(glGetUniformLocation(yuvLinearProg_, "uVTex"), 2);
+
+    glUniform3fv(glGetUniformLocation(yuvLinearProg_, "uWbGain"), 1, look.wbGain);
+    glUniform1f(glGetUniformLocation(yuvLinearProg_, "uOutInvScale"), 1.0f / linearScale_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    runFilmAnalysisPasses(look);
+}
+
+void FilmRenderer::runFilmAnalysisPasses(const LookParams& look) {
     if (look.filmEnabled) {
         // 2. Auto-Key exposure metering: downsample 4x4 per cell to 16x12 RGBA8
         if (look.filmAutoKeyOn) {
@@ -940,15 +1015,17 @@ bool FilmRenderer::captureStill(GLuint lutTex, int lutSize,
     outH = linearH_;
 
     if (cropAspect > 0.05f) {
-        // Compute landscape sensor crop corresponding to requested aspect
-        float target = (cropAspect >= 1.0f) ? cropAspect : (1.0f / cropAspect);
-        if (target > sensorAspect + 0.01f) {
-            float hFrac = sensorAspect / target;
+        // Compute sensor-space crop corresponding to requested aspect (rotated upright afterward).
+        float target = (linearW_ >= linearH_)
+            ? ((cropAspect >= 1.0f) ? cropAspect : (1.0f / cropAspect))
+            : ((cropAspect <= 1.0f) ? cropAspect : (1.0f / cropAspect));
+        if (target > sensorAspect + 0.005f) {
+            float hFrac = std::clamp(sensorAspect / target, 0.05f, 1.0f);
             yMin = 0.5f * (1.0f - hFrac);
             yMax = 1.0f - yMin;
             outH = std::max(64, int(std::lround(linearH_ * hFrac)) & ~1);
-        } else if (target < sensorAspect - 0.01f) {
-            float wFrac = target / sensorAspect;
+        } else if (target < sensorAspect - 0.005f) {
+            float wFrac = std::clamp(target / sensorAspect, 0.05f, 1.0f);
             xMin = 0.5f * (1.0f - wFrac);
             xMax = 1.0f - xMin;
             outW = std::max(64, int(std::lround(linearW_ * wFrac)) & ~1);

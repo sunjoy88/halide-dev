@@ -14,7 +14,7 @@ constexpr int32_t kColorFormatSurface = 0x7F000789;  // COLOR_FormatSurface
 }  // namespace
 
 bool VideoEncoder::start(const char* path, int width, int height, int fps, int bitrateBps,
-                          bool audioEnabled, const char* mime) {
+                          bool audioEnabled, const char* mime, int orientationHint) {
     audioEnabled_ = audioEnabled;
     muxerStarted_ = false;
     videoTrackAdded_ = false;
@@ -67,6 +67,12 @@ bool VideoEncoder::start(const char* path, int width, int height, int fps, int b
         LOGE("Encoder: muxer create failed");
         return false;
     }
+    int normHint = ((orientationHint % 360) + 360) % 360;
+    normHint = (((normHint + 45) / 90) % 4) * 90;
+    media_status_t hintSt = AMediaMuxer_setOrientationHint(muxer_, normHint);
+    if (hintSt != AMEDIA_OK) {
+        LOGW("Encoder: setOrientationHint(%d) returned %d", normHint, hintSt);
+    }
 
     st = AMediaCodec_start(codec_);
     if (st != AMEDIA_OK) {
@@ -74,8 +80,8 @@ bool VideoEncoder::start(const char* path, int width, int height, int fps, int b
         return false;
     }
     framesWritten_ = 0;
-    LOGI("Encoder: %s %dx%d @%dfps %.0f Mbps -> %s", mime, width, height, fps,
-         bitrateBps / 1e6, path);
+    LOGI("Encoder: %s %dx%d @%dfps rot=%d %.0f Mbps -> %s", mime, width, height, fps,
+         normHint, bitrateBps / 1e6, path);
     return true;
 }
 

@@ -48,7 +48,11 @@ class DiagnosticsTest {
         val md = DiagnosticsSanitizer.formatMarkdown(snap)
         assertTrue(md.length <= DiagnosticsSanitizer.MAX_DIAGNOSTICS_CHARS)
         assertTrue(md.contains("Halide 0.1.2"))
+        assertTrue(md.contains("format=RAW16"))
         assertTrue(md.contains("Camera paused (error 3)"))
+
+        val stdMd = DiagnosticsSanitizer.formatMarkdown(snap.copy(isRawActive = false, crashTrace = null))
+        assertTrue(stdMd.contains("format=STD_YUV"))
     }
 
     @Test

@@ -26,8 +26,11 @@ public:
     void resetFramePrepared() { preparedThisFrame_ = false; }
     bool isFramePrepared() const { return preparedThisFrame_; }
 
-    /** Render Pass 1, Auto-Key meter, and Halation blur passes for the current frame. */
+    /** Render Pass 1 (RAW16 Bayer), Auto-Key meter, and Halation blur passes for the current frame. */
     void prepareFrame(GLuint rawTex, GLuint shadingTex, const LookParams& look);
+
+    /** Render Pass 1B (Standard YUV420 -> linear sRGB), Auto-Key meter, and Halation blur passes. */
+    void prepareYuvFrame(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look);
 
     /** Draw composite output into currently bound FBO/window viewport. */
     void drawComposite(GLuint lutTex, int lutSize,
@@ -56,6 +59,7 @@ public:
 private:
     bool createFbo(int w, int h, bool wantFloat, GLuint& outFbo, GLuint& outTex, bool& outIsFloat);
     void releaseFbos();
+    void runFilmAnalysisPasses(const LookParams& look);
     GLuint compileProgram(const char* vs, const char* fs);
 
     bool ready_ = false;
@@ -71,6 +75,7 @@ private:
 
     // Programs
     GLuint debayerProg_ = 0;
+    GLuint yuvLinearProg_ = 0;
     GLuint keyProg_ = 0;
     GLuint halExtractProg_ = 0;
     GLuint blurProg_ = 0;

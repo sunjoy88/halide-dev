@@ -28,11 +28,14 @@ data class SensorInfo(
     val maxDigitalZoom: Float = 4f,
     /** LENS_INFO_AVAILABLE_APERTURES[0], f-stop. 0f if unavailable. */
     val aperture: Float = 0f,
+    /** True when the sensor provides Camera2 RAW_SENSOR (16-bit Bayer); false for Standard YUV fallback. */
+    val supportsRaw: Boolean = true,
 ) {
     val label: String
         get() = buildString {
             append(facing.lowercase().replaceFirstChar { it.uppercase() })
             append(" $id")
+            if (!supportsRaw) append(" · STD")
             if (hidden) append(" (hidden)")
             rawSizes.maxByOrNull { it.width.toLong() * it.height }?.let {
                 append(" · ${(it.width.toLong() * it.height / 1_000_000)}MP")
@@ -133,7 +136,7 @@ data class CaptureSettings(
     val grainLevel: GrainLevel = GrainLevel.STOCK,
     val halationLevel: HalationLevel = HalationLevel.STOCK,
     val filmPushEv: Float = 0f,
-    val cropAspectInCapture: Boolean = false,
+    val cropAspectInCapture: Boolean = true,
     val dateImprintEnabled: Boolean = false,
     val wbWarmthOffset: Float = 0f,
     val flashMode: FlashMode = FlashMode.OFF,

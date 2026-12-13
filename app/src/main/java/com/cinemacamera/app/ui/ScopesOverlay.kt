@@ -25,64 +25,50 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.cinemacamera.camera.TapFocusMapper
 import com.cinemacamera.domain.WaveformData
 
 /**
- * Architectural framing reticle & letterbox guides overlaid on the live viewfinder.
+ * Architectural framing reticle & rule-of-thirds grid aligned 1:1 with the
+ * actively cropped GL viewfinder viewport in both portrait and landscape.
  */
 @Composable
 fun FramingGuideOverlay(
     guideAspect: Float,
+    rawWidth: Int,
+    rawHeight: Int,
+    previewRotDeg: Int,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val viewAspect = w / h.coerceAtLeast(1f)
-        val mask = K1000Obsidian.copy(alpha = 0.95f)
+        if (w <= 0f || h <= 0f) return@Canvas
 
-        val rectLeft: Float
-        val rectTop: Float
-        val rectRight: Float
-        val rectBottom: Float
+        val vp = TapFocusMapper.computePreviewViewport(
+            surfaceW = w.toInt().coerceAtLeast(1),
+            surfaceH = h.toInt().coerceAtLeast(1),
+            rawW = rawWidth.coerceAtLeast(1),
+            rawH = rawHeight.coerceAtLeast(1),
+            previewRotDeg = previewRotDeg,
+            cropAspect = guideAspect,
+        )
+        val rectLeft = vp.x
+        val rectTop = vp.y
+        val fw = vp.width
+        val fh = vp.height
+        val rectRight = rectLeft + fw
+        val rectBottom = rectTop + fh
 
-        if (guideAspect > 0f && kotlin.math.abs(viewAspect - guideAspect) > 0.02f) {
-            if (viewAspect > guideAspect) {
-                val frameW = h * guideAspect
-                val bar = (w - frameW) / 2f
-                rectLeft = bar
-                rectTop = 0f
-                rectRight = w - bar
-                rectBottom = h
-                drawRect(mask, Offset.Zero, Size(bar, h))
-                drawRect(mask, Offset(w - bar, 0f), Size(bar, h))
-            } else {
-                val frameH = w / guideAspect
-                val bar = (h - frameH) / 2f
-                rectLeft = 0f
-                rectTop = bar
-                rectRight = w
-                rectBottom = h - bar
-                drawRect(mask, Offset.Zero, Size(w, bar))
-                drawRect(mask, Offset(0f, h - bar), Size(w, bar))
-            }
-            // Precision hairline active frame
-            drawRect(
-                color = K1000EngravedWhite.copy(alpha = 0.28f),
-                topLeft = Offset(rectLeft, rectTop),
-                size = Size(rectRight - rectLeft, rectBottom - rectTop),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-            )
-        } else {
-            rectLeft = 0f
-            rectTop = 0f
-            rectRight = w
-            rectBottom = h
-        }
+        // Precision hairline active frame matching the cropped GL viewport
+        drawRect(
+            color = K1000EngravedWhite.copy(alpha = if (guideAspect > 0.05f) 0.34f else 0.16f),
+            topLeft = Offset(rectLeft, rectTop),
+            size = Size(fw, fh),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+        )
 
         // Ultra-thin Hairline Rule-of-Thirds Grid (border-engraved-white/20)
-        val fw = rectRight - rectLeft
-        val fh = rectBottom - rectTop
         val sw = 0.85.dp.toPx()
         val ruleColor = K1000EngravedWhite.copy(alpha = 0.20f)
         drawLine(ruleColor, Offset(rectLeft + fw / 3f, rectTop), Offset(rectLeft + fw / 3f, rectBottom), strokeWidth = sw)

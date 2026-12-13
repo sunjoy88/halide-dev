@@ -52,6 +52,7 @@ struct LookParams {
     float filmLutStrength = 1.0f;
     bool  bakeFilmInVideo = true;
     float digitalZoom = 1.0f;
+    float cropAspect = 0.0f; // 0 = full open-gate sensor; >0 = target long-edge/short-edge aspect ratio
     int   previewRotDeg = 0;
 };
 
@@ -65,9 +66,9 @@ public:
     bool initContext();
     void destroyContext();
 
-    // (Re)allocate the R16UI source texture for a new sensor configuration.
+    // (Re)allocate the R16UI (RAW16) or R8 Y/U/V (YUV420) source textures for a new sensor configuration.
     bool configureSource(int rawW, int rawH, float blackLevel, float whiteLevel,
-                         int cfaPattern);
+                         int cfaPattern, int sourceFormat = 0);
 
     // Viewfinder surface. Pass nullptr to detach. Takes ownership of window.
     void setPreviewWindow(ANativeWindow* window);
@@ -103,7 +104,8 @@ public:
 
 private:
     GLuint compile(GLenum type, const char* src);
-    void applyUniforms(const LookParams& look, bool scopes, bool allowLut, int rotDeg = 0);
+    void applyUniforms(const LookParams& look, bool scopes, bool allowLut, int rotDeg = 0,
+                       float xMin = 0.f, float xMax = 1.f, float yMin = 0.f, float yMax = 1.f);
 
     EGLDisplay display_ = EGL_NO_DISPLAY;
     EGLConfig config_ = nullptr;
@@ -116,6 +118,9 @@ private:
 
     GLuint program_ = 0;
     GLuint texture_ = 0;
+    GLuint yTex_ = 0;
+    GLuint uTex_ = 0;
+    GLuint vTex_ = 0;
     GLuint vao_ = 0;
     int uLog_ = -1, uFalse_ = -1, uZebra_ = -1, uZebraHi_ = -1;
     int uPeak_ = -1, uPeakGain_ = -1, uBlack_ = -1, uInvRange_ = -1, uRange_ = -1;
@@ -132,6 +137,7 @@ private:
     int rawW_ = 0, rawH_ = 0, outW_ = 0, outH_ = 0;
     float black_ = 64.0f, white_ = 1023.0f;
     int cfa_ = 0;
+    int sourceFormat_ = 0; // 0 = RAW16, 1 = YUV420
 
     FilmRenderer film_;
 };

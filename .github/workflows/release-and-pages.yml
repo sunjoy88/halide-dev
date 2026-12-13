@@ -244,7 +244,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
         run: |
-          ARGS=(--repo "${GITHUB_REPOSITORY}" --changelog CHANGELOG.md --index docs/index.html --out-json docs/assets/releases.json)
+          ARGS=(--repo "${GITHUB_REPOSITORY}" --changelog CHANGELOG.md --index docs/index.html --changelog-page docs/changelog.html --out-json docs/assets/releases.json)
           if [ -n "${RELEASE_TAG}" ]; then
             ARGS+=(--tag "${RELEASE_TAG}")
           fi

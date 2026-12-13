@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.camera.CameraLifecyclePolicy
 import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.SensorInfo
 import com.cinemacamera.domain.VideoCodec
@@ -40,8 +41,11 @@ import kotlin.math.roundToInt
 fun LensDeck(viewModel: MainViewModel) {
     val sensors by viewModel.engine.sensors.collectAsState()
     val settings by viewModel.engine.settings.collectAsState()
+    val engineState by viewModel.engine.state.collectAsState()
     val scopes by viewModel.scopeConfig.collectAsState()
     val selectedSensor: SensorInfo? = sensors.find { it.id == settings.sensorId } ?: sensors.firstOrNull()
+    val isRaw = engineState.isRawActive && (selectedSensor?.supportsRaw != false)
+    val effectiveOutputMode = CameraLifecyclePolicy.effectiveOutputMode(settings.outputMode, isRaw)
 
     Column(
         modifier = Modifier
@@ -102,9 +106,24 @@ fun LensDeck(viewModel: MainViewModel) {
             }
         }
         SwitchRow("Sharpen", p.edgeEnhancement) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(edgeEnhancement = v)) } }
-        SwitchRow("Lens shading", p.lensShading) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(lensShading = v)) } }
-        SwitchRow("Hot pixel", p.hotPixel) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(hotPixel = v)) } }
-        SwitchRow("Identity tonemap", p.forceIdentityTonemap) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(forceIdentityTonemap = v)) } }
+        SwitchRow(
+            label = "Lens shading",
+            checked = p.lensShading,
+            enabled = isRaw,
+            subtitle = if (!isRaw) "RAW sensor required" else null,
+        ) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(lensShading = v)) } }
+        SwitchRow(
+            label = "Hot pixel",
+            checked = p.hotPixel,
+            enabled = isRaw,
+            subtitle = if (!isRaw) "RAW sensor required" else null,
+        ) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(hotPixel = v)) } }
+        SwitchRow(
+            label = "Identity tonemap",
+            checked = p.forceIdentityTonemap,
+            enabled = isRaw,
+            subtitle = if (!isRaw) "RAW sensor required" else null,
+        ) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(forceIdentityTonemap = v)) } }
         SwitchRow("Stabilization", p.videoStabilization) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(videoStabilization = v)) } }
 
         SectionLabel("Audio")
@@ -118,9 +137,14 @@ fun LensDeck(viewModel: MainViewModel) {
         val outputModes = listOf(OutputMode.VIDEO, OutputMode.CINEMA_DNG)
         ChipRow(
             items = listOf("Video MP4", "CinemaDNG"),
-            selectedIndex = outputModes.indexOf(settings.outputMode),
+            selectedIndex = outputModes.indexOf(effectiveOutputMode),
+            disabledIndices = if (isRaw) emptySet() else setOf(1),
             onSelect = { i -> viewModel.updateSettings { it.copy(outputMode = outputModes[i]) } },
         )
+        if (!isRaw) {
+            Spacer(modifier = Modifier.height(4.dp))
+            LabelText("RAW sensor required for CinemaDNG", color = TextFaint, size = 11)
+        }
         SwitchRow("Full-res encode", settings.encodeFullRes) { v -> viewModel.updateSettings { it.copy(encodeFullRes = v) } }
 
         SectionLabel("Codec")
@@ -178,7 +202,7 @@ fun LensDeck(viewModel: MainViewModel) {
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
-        val nextSuffix = if (settings.outputMode == OutputMode.CINEMA_DNG) "/ (CinemaDNG)" else ".mp4"
+        val nextSuffix = if (effectiveOutputMode == OutputMode.CINEMA_DNG) "/ (CinemaDNG)" else ".mp4"
         MonoText("next: ${slate.fileStem()}$nextSuffix", color = TextFaint, size = 11)
 
         PresetsSection(viewModel)

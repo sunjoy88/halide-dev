@@ -91,18 +91,31 @@ fun Chip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     accent: Color = FilmAmber,
+    enabled: Boolean = true,
 ) {
     val shape = RoundedCornerShape(SpecPillRadius)
-    val fill = if (selected) ElevatedSurface else CardSurface
-    val borderColor = if (selected) accent.copy(alpha = 0.85f) else HairlineRule
-    val textColor = if (selected) TextPrimary else TextDim
+    val fill = when {
+        !enabled -> CardSurface.copy(alpha = 0.45f)
+        selected -> ElevatedSurface
+        else -> CardSurface
+    }
+    val borderColor = when {
+        !enabled -> HairlineRule.copy(alpha = 0.5f)
+        selected -> accent.copy(alpha = 0.85f)
+        else -> HairlineRule
+    }
+    val textColor = when {
+        !enabled -> TextFaint.copy(alpha = 0.6f)
+        selected -> TextPrimary
+        else -> TextDim
+    }
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
             .background(fill)
             .border(1.dp, borderColor, shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -110,7 +123,7 @@ fun Chip(
             text = text,
             color = textColor,
             size = 12,
-            weight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            weight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
     }
@@ -122,6 +135,7 @@ fun ChipRow(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    disabledIndices: Set<Int> = emptySet(),
 ) {
     Row(
         modifier = modifier
@@ -131,7 +145,13 @@ fun ChipRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEachIndexed { i, label ->
-            Chip(text = label, selected = i == selectedIndex, onClick = { onSelect(i) })
+            val itemEnabled = i !in disabledIndices
+            Chip(
+                text = label,
+                selected = i == selectedIndex,
+                onClick = { if (itemEnabled) onSelect(i) },
+                enabled = itemEnabled,
+            )
         }
     }
 }
@@ -141,26 +161,41 @@ fun SwitchRow(
     label: String,
     checked: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    subtitle: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LabelText(
-            text = label,
-            color = if (checked) TextPrimary else TextDim,
-            size = 13,
-            weight = FontWeight.Medium,
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
-        )
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            LabelText(
+                text = label,
+                color = when {
+                    !enabled -> TextFaint.copy(alpha = 0.65f)
+                    checked -> TextPrimary
+                    else -> TextDim
+                },
+                size = 13,
+                weight = FontWeight.Medium,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                LabelText(
+                    text = subtitle,
+                    color = TextFaint,
+                    size = 11,
+                )
+            }
+        }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Viewfinder,
@@ -169,6 +204,12 @@ fun SwitchRow(
                 uncheckedThumbColor = TextDim,
                 uncheckedTrackColor = CardSurface,
                 uncheckedBorderColor = HairlineRule,
+                disabledCheckedThumbColor = TextFaint,
+                disabledCheckedTrackColor = CardSurface.copy(alpha = 0.45f),
+                disabledCheckedBorderColor = HairlineRule.copy(alpha = 0.45f),
+                disabledUncheckedThumbColor = TextFaint.copy(alpha = 0.6f),
+                disabledUncheckedTrackColor = CardSurface.copy(alpha = 0.45f),
+                disabledUncheckedBorderColor = HairlineRule.copy(alpha = 0.45f),
             ),
         )
     }

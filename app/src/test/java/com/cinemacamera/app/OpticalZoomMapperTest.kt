@@ -17,10 +17,12 @@ class OpticalZoomMapperTest {
         maxDigitalZoom: Float = 4f,
         rawW: Int = 4096,
         rawH: Int = 3072,
+        supportsRaw: Boolean = true,
     ) = SensorInfo(
         id = id,
         hidden = hidden,
         facing = "BACK",
+        supportsRaw = supportsRaw,
         rawSizes = listOf(RawSize(rawW, rawH)),
         fpsOptions = listOf(30),
         isoMin = 100,
@@ -97,5 +99,24 @@ class OpticalZoomMapperTest {
         val f = OpticalZoomMapper.zoomToFraction(2.0f, minZ, maxZ)
         val back = OpticalZoomMapper.fractionToZoom(f, minZ, maxZ)
         assertEquals(2.0f, back, 0.01f)
+    }
+
+    @Test
+    fun `prefers RAW sensor over YUV duplicate at matching focal length while keeping non-RAW UW and Tele stops`() {
+        val sensors = listOf(
+            makeSensor("0", hidden = false, focalMm = 6.4f, sensorW = 9.6f, sensorH = 7.2f, supportsRaw = false),
+            makeSensor("2", hidden = true, focalMm = 6.4f, sensorW = 9.6f, sensorH = 7.2f, supportsRaw = true),
+            makeSensor("3", hidden = false, focalMm = 2.1f, sensorW = 5.12f, sensorH = 3.84f, supportsRaw = false),
+            makeSensor("4", hidden = false, focalMm = 14.2f, sensorW = 6.4f, sensorH = 4.8f, supportsRaw = false),
+        )
+
+        val topo = OpticalZoomMapper.buildTopology(sensors, activeSensorId = "2")
+        assertEquals(3, topo.stops.size)
+        // UW (YUV) preserved
+        assertEquals("3", topo.stops[0].sensorId)
+        // Main deduplicated in favor of RAW physical "2" over YUV logical "0"
+        assertEquals("2", topo.stops[1].sensorId)
+        // Tele (YUV) preserved
+        assertEquals("4", topo.stops[2].sensorId)
     }
 }

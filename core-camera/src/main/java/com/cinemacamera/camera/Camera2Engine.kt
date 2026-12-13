@@ -62,7 +62,9 @@ import com.cinemacamera.domain.StreamStats
 import com.cinemacamera.domain.WaveformData
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -108,6 +110,8 @@ class Camera2Engine @Inject constructor(
     override val focusState: StateFlow<FocusPointState> = _focusState
     private val _liveExposure = MutableStateFlow(LiveExposureReadout())
     override val liveExposure: StateFlow<LiveExposureReadout> = _liveExposure
+    private val _previewRotationDeg = MutableStateFlow(90)
+    override val previewRotationDeg: StateFlow<Int> = _previewRotationDeg
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val restartLock = Mutex()
@@ -196,7 +200,7 @@ class Camera2Engine @Inject constructor(
     @Volatile private var lastDynamicBlack: Float = -1f
     @Volatile private var lastDynamicWhite: Float = -1f
     @Volatile private var lastLiveExpPushNs: Long = 0L
-    @Volatile private var deviceOrientationDeg: Int = 0
+    @Volatile private var deviceOrientationDeg: Int? = null
     @Volatile private var displayRotationDeg: Int = 0
     @Volatile private var currentFilmKey: String = "portra400"
     @Volatile private var currentFilmName: String = "Portra 400"
@@ -207,6 +211,9 @@ class Camera2Engine @Inject constructor(
     @Volatile private var lastShadingPushNs: Long = 0L
     @Volatile private var shadingUploaded: Boolean = false
     @Volatile private var intentionallyClosing: Boolean = false
+    private val blockedHiddenIds = ConcurrentHashMap.newKeySet<String>()
+    private val consecutiveRuntimeRecoveries = AtomicInteger(0)
+    private var runtimeRecoveryJob: Job? = null
     @Volatile private var manualAfOverrideMode: Boolean = false
     @Volatile private var afLockedRequested: Boolean = false
     @Volatile private var activeAfRegion: MeteringRectangle? = null
@@ -222,44 +229,50 @@ class Camera2Engine @Inject constructor(
             request: CaptureRequest,
             result: TotalCaptureResult,
         ) {
-            // Prefer SENSOR_NEUTRAL_COLOR_POINT (the authoritative RAW_SENSOR / DNG
-            // AsShotNeutral white point) over COLOR_CORRECTION_GAINS, which many HALs
-            // report in ISP/YUV space and can exaggerate R/B gains on RAW buffers.
-            val neutral = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT)
-            val neutralGain: FloatArray? = if (neutral != null && neutral.size >= 3) {
-                val rn = neutral[0].toDouble()
-                val gn = neutral[1].toDouble()
-                val bn = neutral[2].toDouble()
-                if (rn > 1e-5 && gn > 1e-5 && bn > 1e-5 &&
-                    rn.isFinite() && gn.isFinite() && bn.isFinite()
-                ) {
-                    val rg = (gn / rn).toFloat()
-                    val bg = (gn / bn).toFloat()
-                    if (rg.isFinite() && bg.isFinite()) floatArrayOf(rg, 1f, bg) else null
+            if (activeSensor?.supportsRaw != false) {
+                // Prefer SENSOR_NEUTRAL_COLOR_POINT (the authoritative RAW_SENSOR / DNG
+                // AsShotNeutral white point) over COLOR_CORRECTION_GAINS, which many HALs
+                // report in ISP/YUV space and can exaggerate R/B gains on RAW buffers.
+                val neutral = result.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT)
+                val neutralGain: FloatArray? = if (neutral != null && neutral.size >= 3) {
+                    val rn = neutral[0].toDouble()
+                    val gn = neutral[1].toDouble()
+                    val bn = neutral[2].toDouble()
+                    if (rn > 1e-5 && gn > 1e-5 && bn > 1e-5 &&
+                        rn.isFinite() && gn.isFinite() && bn.isFinite()
+                    ) {
+                        val rg = (gn / rn).toFloat()
+                        val bg = (gn / bn).toFloat()
+                        if (rg.isFinite() && bg.isFinite()) floatArrayOf(rg, 1f, bg) else null
+                    } else null
                 } else null
-            } else null
 
-            val rawGain: FloatArray = neutralGain ?: run {
-                val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)
-                if (gains != null) {
-                    val r = gains.red
-                    val g = (gains.greenEven + gains.greenOdd) / 2f
-                    val b = gains.blue
-                    if (g > 0f && r.isFinite() && g.isFinite() && b.isFinite()) {
-                        floatArrayOf(r / g, 1f, b / g)
-                    } else DEFAULT_WB_GAIN
-                } else {
-                    DEFAULT_WB_GAIN
+                val rawGain: FloatArray = neutralGain ?: run {
+                    val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)
+                    if (gains != null) {
+                        val r = gains.red
+                        val g = (gains.greenEven + gains.greenOdd) / 2f
+                        val b = gains.blue
+                        if (g > 0f && r.isFinite() && g.isFinite() && b.isFinite()) {
+                            floatArrayOf(r / g, 1f, b / g)
+                        } else DEFAULT_WB_GAIN
+                    } else {
+                        DEFAULT_WB_GAIN
+                    }
                 }
+                val gain = floatArrayOf(
+                    rawGain[0].coerceIn(0.25f, 8.0f),
+                    1f,
+                    rawGain[2].coerceIn(0.25f, 8.0f),
+                )
+                maybePushWbGain(gain)
+                maybePushSensorLevels(result)
+                maybePushShadingMap(result)
+            } else {
+                // Standard YUV frames are already white-balanced by Android's ISP;
+                // keep neutral base gain so only the user's warmth offset is applied.
+                maybePushWbGain(DEFAULT_WB_GAIN)
             }
-            val gain = floatArrayOf(
-                rawGain[0].coerceIn(0.25f, 8.0f),
-                1f,
-                rawGain[2].coerceIn(0.25f, 8.0f),
-            )
-            maybePushWbGain(gain)
-            maybePushSensorLevels(result)
-            maybePushShadingMap(result)
             maybePushLiveExposure(
                 shutterNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
                 iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
@@ -385,6 +398,10 @@ class Camera2Engine @Inject constructor(
             ensureThreadsAlive()
             // Invalidate any stale close() queued by a previous ViewModel.onCleared()
             // and cleanly stop any leftover stream if the Activity was recreated in-process.
+            runtimeRecoveryJob?.cancel()
+            runtimeRecoveryJob = null
+            consecutiveRuntimeRecoveries.set(0)
+            blockedHiddenIds.clear()
             streamGen.incrementAndGet()
             if (device != null || session != null) {
                 intentionallyClosing = true
@@ -398,14 +415,14 @@ class Camera2Engine @Inject constructor(
             allChars = sel.rawCandidates
 
             _sensors.value = sel.rawCandidates.map { (id, ch) ->
-                buildSensorInfo(id, ch, id in sel.hidden)
+                buildSensorInfo(id, ch, hidden = id in sel.hidden, supportsRaw = id in sel.rawIds)
             }
 
             val defaultSensor = _sensors.value.firstOrNull()
             if (defaultSensor == null) {
                 _state.value = EngineState(
                     EnginePhase.ERROR,
-                    message = "No RAW_SENSOR access on any visible camera — see probe notes",
+                    message = "No usable camera found on this device — see probe notes",
                 )
                 return@withLock sel.report
             }
@@ -421,22 +438,31 @@ class Camera2Engine @Inject constructor(
             )
             nativeReady = initNative(defaultSensor, size)
             pushLook()
+            pushPreviewRotation()
             // Define the WB uniform before the first CaptureResult arrives.
             // LookParams.wbGain already defaults to {1,1,1}; push explicitly here
             // to be the single obvious init point.
-            NativePipeline.setWbGain(DEFAULT_WB_GAIN)
+            NativePipeline.setWbGain(applyWbWarmth(DEFAULT_WB_GAIN))
             sel.report
         }
     }
 
-    private fun buildSensorInfo(id: String, ch: CameraCharacteristics, hidden: Boolean): SensorInfo {
+    private fun buildSensorInfo(
+        id: String,
+        ch: CameraCharacteristics,
+        hidden: Boolean,
+        supportsRaw: Boolean,
+    ): SensorInfo {
         val facing = when (ch.get(CameraCharacteristics.LENS_FACING)) {
             CameraMetadata.LENS_FACING_BACK -> "BACK"
             CameraMetadata.LENS_FACING_FRONT -> "FRONT"
             else -> "EXTERNAL"
         }
-        val fps = (ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray())
-            .filter { it.lower == it.upper }.map { it.upper }.distinct().sorted()
+        val fpsRanges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
+        val fixedFps = fpsRanges.filter { it.lower == it.upper }.map { it.upper }.distinct().sorted()
+        val fps = fixedFps.ifEmpty {
+            fpsRanges.map { it.upper }.filter { it in 24..60 }.distinct().sorted().ifEmpty { listOf(30) }
+        }
         val isoRange = ch.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
         val expRange = ch.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
         val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
@@ -444,12 +470,21 @@ class Camera2Engine @Inject constructor(
         val physicalSize = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         val zoomRange = ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
         val apertures = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)
+        val prober = CameraProber(manager)
+        val sizes = if (supportsRaw) {
+            prober.rawSizes(ch).map { RawSize(it.width, it.height) }
+        } else {
+            prober.yuvSizes(ch)
+                .filter { it.width >= 640 && it.height >= 480 && (it.width and 1) == 0 && (it.height and 1) == 0 }
+                .ifEmpty { prober.yuvSizes(ch) }
+                .map { RawSize(it.width, it.height) }
+        }
         return SensorInfo(
             id = id,
             hidden = hidden,
             facing = facing,
-            rawSizes = CameraProber(manager).rawSizes(ch).map { RawSize(it.width, it.height) },
-            fpsOptions = fps.ifEmpty { listOf(30) },
+            rawSizes = sizes,
+            fpsOptions = fps,
             isoMin = isoRange?.lower ?: 100,
             isoMax = isoRange?.upper ?: 3200,
             exposureMinNs = expRange?.lower ?: 100_000L,
@@ -467,11 +502,15 @@ class Camera2Engine @Inject constructor(
             minZoomRatio = zoomRange?.lower ?: 1f,
             maxDigitalZoom = (zoomRange?.upper ?: 4f).coerceAtLeast(1f),
             aperture = apertures?.firstOrNull() ?: 0f,
+            supportsRaw = supportsRaw,
         )
     }
 
-    /** Largest RAW size that still fits the ring comfortably (open gate, binned preferred). */
+    /** Largest capture size that still fits the ring comfortably (open gate preferred). */
     private fun defaultRawSize(s: SensorInfo): RawSize {
+        if (!s.supportsRaw) {
+            return CameraLifecyclePolicy.pickDefaultYuvSize(s.rawSizes)
+        }
         val fitting = s.rawSizes.filter { it.width.toLong() * it.height <= 4096L * 3072L }
         return fitting.maxByOrNull { it.width.toLong() * it.height }
             ?: s.rawSizes.minByOrNull { it.width.toLong() * it.height }
@@ -479,21 +518,33 @@ class Camera2Engine @Inject constructor(
     }
 
     private fun initNative(s: SensorInfo, size: RawSize): Boolean {
-        val frameBytes = size.width.toLong() * size.height * 2
-        if (frameBytes > MAX_FRAME_BYTES) {
-            _state.value = _state.value.copy(message = "RAW $size too large for the ring buffer")
+        val isRaw = s.supportsRaw
+        val frameBytes = if (isRaw) {
+            size.width.toLong() * size.height * 2L
+        } else {
+            size.width.toLong() * size.height * 3L / 2L
+        }
+        if (frameBytes > MAX_FRAME_BYTES || frameBytes <= 0L) {
+            _state.value = _state.value.copy(message = "${if (isRaw) "RAW" else "YUV"} $size too large for the ring buffer")
             return false
         }
         val slots = (512L * 1024 * 1024 / frameBytes).toInt().coerceIn(3, 8)
         lastDynamicBlack = -1f
         lastDynamicWhite = -1f
-        val ok = NativePipeline.init(size.width, size.height, slots, s.whiteLevel, s.blackLevel, s.cfaPattern)
-        Log.i(TAG, "Native: RAW $size white=${s.whiteLevel} black=${s.blackLevel} cfa=${s.cfaPattern} slots=$slots ok=$ok")
+        val fmt = if (isRaw) NativePipeline.SOURCE_FORMAT_RAW16 else NativePipeline.SOURCE_FORMAT_YUV420
+        val ok = NativePipeline.init(size.width, size.height, slots, s.whiteLevel, s.blackLevel, s.cfaPattern, fmt)
+        if (ok && !isRaw) {
+            lastWbGain = DEFAULT_WB_GAIN
+            NativePipeline.setWbGain(applyWbWarmth(DEFAULT_WB_GAIN))
+        }
+        Log.i(TAG, "Native: ${if (isRaw) "RAW16" else "YUV420"} $size white=${s.whiteLevel} black=${s.blackLevel} cfa=${s.cfaPattern} slots=$slots ok=$ok")
         return ok
     }
 
     override fun cancelPendingStart() {
         intentionallyClosing = true
+        runtimeRecoveryJob?.cancel()
+        runtimeRecoveryJob = null
         streamGen.incrementAndGet()
     }
 
@@ -505,6 +556,9 @@ class Camera2Engine @Inject constructor(
                 return@withLock
             }
             ensureThreadsAlive()
+            runtimeRecoveryJob?.cancel()
+            runtimeRecoveryJob = null
+            consecutiveRuntimeRecoveries.set(0)
             val gen = streamGen.incrementAndGet()
             intentionallyClosing = false
             previewSurface?.takeIf { it.isValid }?.let { NativePipeline.setPreviewSurface(it) }
@@ -540,17 +594,94 @@ class Camera2Engine @Inject constructor(
         }
     }
 
+    private fun refreshProbeCatalog() {
+        val sel = runCatching { CameraProber(manager).probe() }.getOrNull() ?: return
+        probeReport = sel.report
+        allChars = sel.rawCandidates
+        _sensors.value = sel.rawCandidates.map { (id, ch) ->
+            buildSensorInfo(id, ch, hidden = id in sel.hidden, supportsRaw = id in sel.rawIds)
+        }
+    }
+
+    /**
+     * When falling back from a rejected/failed camera ID (e.g. hidden physical id=2)
+     * or falling back from RAW to Standard YUV on a quirky HAL, reconcile [activeSensor],
+     * [rawSize], [_settings], and the native ring buffer so `configureSession` and the GL
+     * pipeline match the active sensor's actual format, geometry, and metadata.
+     */
+    private fun reconcileSensorForId(
+        id: String,
+        ch: CameraCharacteristics,
+        forceYuv: Boolean = false,
+    ): Boolean {
+        val report = probeReport
+        val isHidden = report != null && id !in report.logicalIds
+        val existing = _sensors.value.firstOrNull { it.id == id }
+        val sensorInfo = if (forceYuv) {
+            val yuvBuilt = buildSensorInfo(id, ch, hidden = isHidden, supportsRaw = false)
+                .takeIf { it.rawSizes.isNotEmpty() }
+                ?: return false
+            // Replace cached entry so UI reflects STD mode cleanly after runtime RAW->YUV rescue.
+            if (existing != null && existing.supportsRaw) {
+                _sensors.value = _sensors.value.map { if (it.id == id) yuvBuilt else it }
+            }
+            yuvBuilt
+        } else {
+            existing ?: run {
+                val prober = CameraProber(manager)
+                val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+                val hasRaw = caps.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW) &&
+                    prober.rawSizes(ch).isNotEmpty()
+                buildSensorInfo(id, ch, hidden = isHidden, supportsRaw = hasRaw)
+                    .takeIf { it.rawSizes.isNotEmpty() }
+            } ?: return false
+        }
+
+        val prevSensor = activeSensor
+        val prevRaw = rawSize
+        val targetSize = if (sensorInfo.rawSizes.any { it.width == prevRaw.width && it.height == prevRaw.height }) {
+            RawSize(prevRaw.width, prevRaw.height)
+        } else {
+            defaultRawSize(sensorInfo)
+        }
+        val needsNativeReinit = !nativeReady ||
+            prevSensor == null ||
+            prevSensor.id != sensorInfo.id ||
+            prevSensor.supportsRaw != sensorInfo.supportsRaw ||
+            prevRaw.width != targetSize.width ||
+            prevRaw.height != targetSize.height ||
+            prevSensor.cfaPattern != sensorInfo.cfaPattern ||
+            prevSensor.whiteLevel != sensorInfo.whiteLevel ||
+            prevSensor.blackLevel != sensorInfo.blackLevel
+
+        activeSensor = sensorInfo
+        characteristics = ch
+        rawSize = Size(targetSize.width, targetSize.height)
+        if (_settings.value.sensorId != id ||
+            _settings.value.rawWidth != targetSize.width ||
+            _settings.value.rawHeight != targetSize.height
+        ) {
+            _settings.value = _settings.value.copy(
+                sensorId = id,
+                rawWidth = targetSize.width,
+                rawHeight = targetSize.height,
+            )
+        }
+        if (needsNativeReinit) {
+            nativeReady = initNative(sensorInfo, targetSize)
+            if (!nativeReady) return false
+            pushLook()
+            pushFilmLookIfPresent(pushLut = true)
+            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+        }
+        pushPreviewRotation()
+        return true
+    }
+
     @SuppressLint("MissingPermission")
     private suspend fun openAndConfigure(gen: Long) {
-        val report = probeReport ?: return
+        var report = probeReport ?: return
         val wanted = _settings.value.sensorId ?: report.selectedCameraId
-        // Hidden physical ids may refuse to open for third-party apps on BBK
-        // builds; walk down: selected id -> logical parent -> first logical.
-        val fallbacks = buildList {
-            add(wanted)
-            report.physicalIds.entries.firstOrNull { wanted in it.value }?.let { add(it.key) }
-            report.logicalIds.firstOrNull()?.let { add(it) }
-        }.distinct()
 
         var lastErr: Throwable? = null
         val retryDelays = CameraLifecyclePolicy.OPEN_RETRY_DELAYS_MS
@@ -559,12 +690,30 @@ class Camera2Engine @Inject constructor(
                 _state.value = EngineState(EnginePhase.IDLE)
                 return
             }
+            report = probeReport ?: return
+            val fallbacks = CameraLifecyclePolicy.selectFallbackIds(
+                wantedId = wanted,
+                logicalIds = report.logicalIds,
+                physicalIdsByLogical = report.physicalIds,
+                rawSensors = _sensors.value,
+                blockedHiddenIds = blockedHiddenIds,
+            )
             for (id in fallbacks) {
                 if (intentionallyClosing || gen != streamGen.get()) {
                     _state.value = EngineState(EnginePhase.IDLE)
                     return
                 }
+                val isHiddenId = id !in report.logicalIds
                 try {
+                    val ch = runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
+                        ?: allChars[id]
+                        ?: throw IllegalArgumentException("Unable to retrieve camera characteristics for unknown device $id")
+
+                    if (!reconcileSensorForId(id, ch)) {
+                        Log.w(TAG, "Skipping fallback camera $id: no usable RAW or YUV configuration")
+                        continue
+                    }
+
                     val (dev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
                         openCamera(id)
                     }
@@ -575,22 +724,40 @@ class Camera2Engine @Inject constructor(
                     }
                     device = dev
                     deviceClosedDeferred = closedSignal
-                    characteristics = allChars[id] ?: manager.getCameraCharacteristics(id)
-                    pushPreviewRotation()
-                    withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
-                        configureSession(dev)
+                    try {
+                        withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                            configureSession(dev)
+                        }
+                    } catch (cfgErr: Exception) {
+                        if (cfgErr is CancellationException && cfgErr !is TimeoutCancellationException) throw cfgErr
+                        // Runtime RAW->YUV rescue on public cameras when RAW session config fails completely.
+                        val wasRaw = activeSensor?.supportsRaw == true
+                        if (wasRaw && !isHiddenId && CameraProber(manager).yuvSizes(ch).isNotEmpty()) {
+                            Log.w(TAG, "RAW session failed on public camera $id (${cfgErr.message}); retrying in Standard YUV mode")
+                            if (reconcileSensorForId(id, ch, forceYuv = true)) {
+                                withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                                    configureSession(dev)
+                                }
+                            } else {
+                                throw cfgErr
+                            }
+                        } else {
+                            throw cfgErr
+                        }
                     }
                     if (intentionallyClosing || gen != streamGen.get()) {
                         stopStreamInternal()
                         _state.value = EngineState(EnginePhase.IDLE)
                         return
                     }
+                    val isRawNow = activeSensor?.supportsRaw != false
                     _state.value = EngineState(
                         if (recording) EnginePhase.RECORDING else EnginePhase.STREAMING,
                         cameraId = id,
                         rawWidth = rawSize.width,
                         rawHeight = rawSize.height,
-                        message = if (id == wanted) null else "Fell back from $wanted to $id",
+                        isRawActive = isRawNow,
+                        message = if (id == wanted) null else "Switched to camera $id (sensor $wanted unavailable)",
                     )
                     startStatsJob()
                     return
@@ -610,7 +777,11 @@ class Camera2Engine @Inject constructor(
                     runCatching { dummyReader?.close() }; dummyReader = null
                 } catch (e: Exception) {
                     lastErr = e
-                    Log.w(TAG, "open/configure $id attempt=$attempt failed", e)
+                    Log.w(TAG, "open/configure $id attempt=$attempt failed (hidden=$isHiddenId)", e)
+                    if (isHiddenId && CameraLifecyclePolicy.isHiddenPhysicalIdRejection(e)) {
+                        blockedHiddenIds.add(id)
+                        Log.w(TAG, "Marking hidden physical camera $id unavailable; falling back to public camera")
+                    }
                     runCatching { session?.close() }; session = null
                     closeDevice()
                     runCatching { rawReader?.close() }; rawReader = null
@@ -621,11 +792,15 @@ class Camera2Engine @Inject constructor(
                 _state.value = EngineState(EnginePhase.IDLE)
                 return
             }
+            val err = lastErr
             if (attempt < retryDelays.size &&
-                lastErr != null &&
-                CameraLifecyclePolicy.isRetryableOpenFailure(lastErr)
+                err != null &&
+                CameraLifecyclePolicy.isRetryableOpenFailure(err)
             ) {
                 delay(retryDelays[attempt])
+                if (CameraLifecyclePolicy.shouldReprobeOnError(err)) {
+                    refreshProbeCatalog()
+                }
             } else {
                 break
             }
@@ -665,7 +840,11 @@ class Camera2Engine @Inject constructor(
                         if (cont.isActive) {
                             cont.resumeWithException(IllegalStateException("disconnected"))
                         } else if (!intentionallyClosing && device === camera) {
-                            onStreamLost("Camera disconnected — tap RETRY")
+                            onStreamLost(
+                                why = "Camera disconnected — tap RETRY",
+                                errorCode = CameraDevice.StateCallback.ERROR_CAMERA_SERVICE,
+                                failedCameraId = camera.id,
+                            )
                         }
                     }
 
@@ -675,7 +854,11 @@ class Camera2Engine @Inject constructor(
                         if (cont.isActive) {
                             cont.resumeWithException(IllegalStateException("open error $error"))
                         } else if (!intentionallyClosing && device === camera) {
-                            onStreamLost(CameraLifecyclePolicy.formatCameraError(error))
+                            onStreamLost(
+                                why = CameraLifecyclePolicy.formatCameraError(error),
+                                errorCode = error,
+                                failedCameraId = camera.id,
+                            )
                         }
                     }
                 })
@@ -685,7 +868,11 @@ class Camera2Engine @Inject constructor(
             }
         }
 
-    private fun onStreamLost(why: String) {
+    private fun onStreamLost(
+        why: String,
+        errorCode: Int? = null,
+        failedCameraId: String? = null,
+    ) {
         if (intentionallyClosing) return
         statsJob?.cancel(); statsJob = null
         afTimeoutJob?.cancel(); afTimeoutJob = null
@@ -709,14 +896,103 @@ class Camera2Engine @Inject constructor(
                 else if (wasRec) runCatching { NativePipeline.stopEncoder() }
             }
         }
+
+        // If a hidden physical camera crashed mid-stream (e.g. vivo Android 17 error 4),
+        // blacklist it for this session so recovery moves cleanly onto its public logical camera.
+        val report = probeReport
+        if (failedCameraId != null &&
+            report != null &&
+            failedCameraId !in report.logicalIds &&
+            (errorCode == CameraDevice.StateCallback.ERROR_CAMERA_DEVICE ||
+                errorCode == CameraDevice.StateCallback.ERROR_CAMERA_SERVICE)
+        ) {
+            blockedHiddenIds.add(failedCameraId)
+            Log.w(TAG, "Hidden physical camera $failedCameraId reset (error=$errorCode); switching to public fallback")
+        }
+
+        val recoverable = errorCode != null && CameraLifecyclePolicy.isRecoverableRuntimeError(errorCode)
+        val recoveryAttempt = if (recoverable) consecutiveRuntimeRecoveries.incrementAndGet() else Int.MAX_VALUE
+        if (recoverable && recoveryAttempt <= CameraLifecyclePolicy.MAX_CONSECUTIVE_RUNTIME_RECOVERIES) {
+            Log.w(TAG, "Transient camera error=$errorCode ($why); scheduling auto-recovery #$recoveryAttempt")
+            _state.value = EngineState(EnginePhase.INITIALIZING, message = "Recovering camera…")
+            runtimeRecoveryJob?.cancel()
+            val expectedGen = streamGen.get()
+            runtimeRecoveryJob = scope.launch(Dispatchers.IO) {
+                delay(CameraLifecyclePolicy.RUNTIME_RECOVERY_DELAY_MS)
+                restartLock.withLock {
+                    if (intentionallyClosing || streamGen.get() != expectedGen) return@withLock
+                    val nextGen = streamGen.incrementAndGet()
+                    if (errorCode == CameraDevice.StateCallback.ERROR_CAMERA_DEVICE ||
+                        errorCode == CameraDevice.StateCallback.ERROR_CAMERA_SERVICE
+                    ) {
+                        refreshProbeCatalog()
+                    }
+                    openAndConfigure(nextGen)
+                }
+            }
+            return
+        }
+
         _state.value = EngineState(EnginePhase.ERROR, message = why)
+    }
+
+    private fun pickDummyPrivateSize(ch: CameraCharacteristics?): Size {
+        val map = ch?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val sizes = map?.getOutputSizes(ImageFormat.PRIVATE)?.toList().orEmpty()
+        if (sizes.isEmpty()) return Size(1920, 1080)
+        // Prefer <= 1920x1080 and largest area within that cap so HAL stays in high-fps video readout.
+        val capped = sizes.filter { it.width <= 1920 && it.height <= 1080 }
+        return capped.maxByOrNull { it.width.toLong() * it.height }
+            ?: sizes.minByOrNull { it.width.toLong() * it.height }
+            ?: Size(1920, 1080)
+    }
+
+    private suspend fun createSessionForOutputs(
+        dev: CameraDevice,
+        outputs: List<OutputConfiguration>,
+    ): CameraCaptureSession = suspendCancellableCoroutine { cont ->
+        try {
+            val cfg = SessionConfiguration(
+                SessionConfiguration.SESSION_REGULAR,
+                outputs,
+                camExecutor,
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {
+                        if (cont.isActive) {
+                            cont.resume(s)
+                        } else {
+                            runCatching { s.close() }
+                        }
+                    }
+
+                    override fun onConfigureFailed(s: CameraCaptureSession) {
+                        if (cont.isActive) {
+                            cont.resumeWithException(IllegalStateException("session configure failed"))
+                        }
+                    }
+
+                    override fun onClosed(s: CameraCaptureSession) {
+                        if (cont.isActive) {
+                            cont.resumeWithException(IllegalStateException("session closed while configuring"))
+                        }
+                    }
+                },
+            )
+            dev.createCaptureSession(cfg)
+        } catch (e: Throwable) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
     }
 
     private suspend fun configureSession(dev: CameraDevice) {
         val (_, fh) = ensureThreadsAlive()
+        val isRaw = activeSensor?.supportsRaw != false
         runCatching { rawReader?.close() }
         val reader = ImageReader.newInstance(
-            rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, /*maxImages=*/6,
+            rawSize.width,
+            rawSize.height,
+            if (isRaw) ImageFormat.RAW_SENSOR else ImageFormat.YUV_420_888,
+            /*maxImages=*/if (isRaw) 6 else 4,
         )
         reader.setOnImageAvailableListener({ r ->
             val img = try {
@@ -730,8 +1006,20 @@ class Camera2Engine @Inject constructor(
                 lastTsNs = ts
                 framesCaptured.incrementAndGet()
                 if (recording && firstRecordedTsNs == 0L) firstRecordedTsNs = ts
-                val plane = img.planes[0]
-                NativePipeline.pushFrame(plane.buffer, plane.rowStride, ts)
+                if (isRaw) {
+                    val plane = img.planes[0]
+                    NativePipeline.pushFrame(plane.buffer, plane.rowStride, ts)
+                } else if (img.planes.size >= 3) {
+                    val pY = img.planes[0]
+                    val pU = img.planes[1]
+                    val pV = img.planes[2]
+                    NativePipeline.pushYuvFrame(
+                        pY.buffer, pY.rowStride, pY.pixelStride,
+                        pU.buffer, pU.rowStride, pU.pixelStride,
+                        pV.buffer, pV.rowStride, pV.pixelStride,
+                        ts,
+                    )
+                }
             } catch (_: IllegalStateException) {
                 // Image buffer invalidated during concurrent reader shutdown.
             } finally {
@@ -740,45 +1028,31 @@ class Camera2Engine @Inject constructor(
         }, fh)
         rawReader = reader
 
-        // The viewfinder renders from the RAW stream via GL, so no HAL preview
-        // stream carries pixels. A small PRIVATE stream is still CONFIGURED
-        // (never targeted by any request): without it the vivo HAL drops the
-        // sensor into a ~20fps readout mode for RAW-only sessions.
-        runCatching { dummyReader?.close() }
-        val dummy = ImageReader.newInstance(1920, 1080, ImageFormat.PRIVATE, 2)
-        dummyReader = dummy
-        session = suspendCancellableCoroutine { cont ->
-            try {
-                val cfg = SessionConfiguration(
-                    SessionConfiguration.SESSION_REGULAR,
+        runCatching { dummyReader?.close() }; dummyReader = null
+        if (isRaw) {
+            // The viewfinder renders from the RAW stream via GL, so no HAL preview
+            // stream carries pixels. A small PRIVATE stream is still CONFIGURED
+            // (never targeted by any request): without it some BBK/MTK HALs drop
+            // into a ~20fps readout mode for RAW-only sessions. If the HAL rejects
+            // the 2-surface combo, cleanly fall back to a RAW-only session.
+            val dummySize = pickDummyPrivateSize(characteristics)
+            val dummy = ImageReader.newInstance(dummySize.width, dummySize.height, ImageFormat.PRIVATE, 2)
+            dummyReader = dummy
+            session = try {
+                createSessionForOutputs(
+                    dev,
                     listOf(OutputConfiguration(reader.surface), OutputConfiguration(dummy.surface)),
-                    camExecutor,
-                    object : CameraCaptureSession.StateCallback() {
-                        override fun onConfigured(s: CameraCaptureSession) {
-                            if (cont.isActive) {
-                                cont.resume(s)
-                            } else {
-                                runCatching { s.close() }
-                            }
-                        }
-
-                        override fun onConfigureFailed(s: CameraCaptureSession) {
-                            if (cont.isActive) {
-                                cont.resumeWithException(IllegalStateException("session configure failed"))
-                            }
-                        }
-
-                        override fun onClosed(s: CameraCaptureSession) {
-                            if (cont.isActive) {
-                                cont.resumeWithException(IllegalStateException("session closed while configuring"))
-                            }
-                        }
-                    },
                 )
-                dev.createCaptureSession(cfg)
-            } catch (e: Throwable) {
-                if (cont.isActive) cont.resumeWithException(e)
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                Log.w(TAG, "RAW+PRIVATE session configure failed (${e.message}); retrying RAW-only")
+                runCatching { dummyReader?.close() }; dummyReader = null
+                createSessionForOutputs(dev, listOf(OutputConfiguration(reader.surface)))
             }
+        } else {
+            // Standard YUV fallback runs cleanly with a single YUV_420_888 target surface
+            // compatible with LEGACY, LIMITED, FULL, and LEVEL_3 hardware levels.
+            session = createSessionForOutputs(dev, listOf(OutputConfiguration(reader.surface)))
         }
         updateRepeatingNow()
     }
@@ -815,16 +1089,18 @@ class Camera2Engine @Inject constructor(
     }
 
     /**
-     * Capture request from [CaptureSettings]: Process-Zero by default with
-     * per-stage opt-in, manual exposure with hard CFR via frame duration, and
-     * manual focus / zoom hooks used by the V3 ramps.
+     * Capture request from [CaptureSettings]: Process-Zero by default on RAW
+     * sensors (or clean sRGB ISP output on Standard YUV sensors), manual
+     * exposure with hard CFR when supported, and manual focus / zoom hooks.
      */
     private fun buildRequest(dev: CameraDevice, afTrigger: Int = CaptureRequest.CONTROL_AF_TRIGGER_IDLE): CaptureRequest {
         val ch = characteristics!!
         val cfg = _settings.value
-        val raw = rawReader!!.surface
-        val b = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-        b.addTarget(raw)
+        val isRaw = activeSensor?.supportsRaw != false
+        val targetSurface = rawReader!!.surface
+        val template = if (isRaw) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW
+        val b = dev.createCaptureRequest(template)
+        b.addTarget(targetSurface)
 
         fun supports(key: CameraCharacteristics.Key<IntArray>, mode: Int) =
             ch.get(key)?.contains(mode) == true
@@ -841,58 +1117,65 @@ class Camera2Engine @Inject constructor(
         }
 
         val p = cfg.processing
-        val nrLevel = effectiveNoiseReductionLevel(cfg)
-        val nrMode = when (nrLevel) {
-            com.cinemacamera.domain.NoiseReductionLevel.OFF -> CameraMetadata.NOISE_REDUCTION_MODE_OFF
-            com.cinemacamera.domain.NoiseReductionLevel.LOW,
-            com.cinemacamera.domain.NoiseReductionLevel.MEDIUM -> CameraMetadata.NOISE_REDUCTION_MODE_FAST
-            com.cinemacamera.domain.NoiseReductionLevel.HIGH ->
-                if (supports(
-                        CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
-                        CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
-                    )
-                ) {
-                    CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
-                } else {
-                    CameraMetadata.NOISE_REDUCTION_MODE_FAST
-                }
+        if (isRaw) {
+            val nrLevel = effectiveNoiseReductionLevel(cfg)
+            val nrMode = when (nrLevel) {
+                com.cinemacamera.domain.NoiseReductionLevel.OFF -> CameraMetadata.NOISE_REDUCTION_MODE_OFF
+                com.cinemacamera.domain.NoiseReductionLevel.LOW,
+                com.cinemacamera.domain.NoiseReductionLevel.MEDIUM -> CameraMetadata.NOISE_REDUCTION_MODE_FAST
+                com.cinemacamera.domain.NoiseReductionLevel.HIGH ->
+                    if (supports(
+                            CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
+                            CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+                        )
+                    ) {
+                        CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY
+                    } else {
+                        CameraMetadata.NOISE_REDUCTION_MODE_FAST
+                    }
+            }
+            if (supports(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, nrMode)) {
+                b.set(CaptureRequest.NOISE_REDUCTION_MODE, nrMode)
+            }
+            setStage(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
+                CaptureRequest.EDGE_MODE, p.edgeEnhancement,
+                CameraMetadata.EDGE_MODE_FAST, CameraMetadata.EDGE_MODE_OFF)
+            setStage(CameraCharacteristics.SHADING_AVAILABLE_MODES,
+                CaptureRequest.SHADING_MODE, p.lensShading,
+                CameraMetadata.SHADING_MODE_FAST, CameraMetadata.SHADING_MODE_OFF)
+            setStage(CameraCharacteristics.HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES,
+                CaptureRequest.HOT_PIXEL_MODE, p.hotPixel,
+                CameraMetadata.HOT_PIXEL_MODE_FAST, CameraMetadata.HOT_PIXEL_MODE_OFF)
+            setStage(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
+                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, p.aberrationCorrection,
+                CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_FAST,
+                CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_OFF)
+            setStage(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES,
+                CaptureRequest.DISTORTION_CORRECTION_MODE, p.distortionCorrection,
+                CameraMetadata.DISTORTION_CORRECTION_MODE_FAST,
+                CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
+            if (p.forceIdentityTonemap &&
+                supports(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES,
+                    CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
+            ) {
+                b.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
+                val linear = floatArrayOf(0f, 0f, 1f, 1f)
+                b.set(CaptureRequest.TONEMAP_CURVE, TonemapCurve(linear, linear, linear))
+            }
+            if (supports(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES,
+                    CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON)) {
+                b.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE,
+                    if (p.lensShading) CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON
+                    else CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_OFF)
+            }
         }
-        if (supports(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, nrMode)) {
-            b.set(CaptureRequest.NOISE_REDUCTION_MODE, nrMode)
+        val stabMode = if (p.videoStabilization) {
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
+        } else {
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
         }
-        setStage(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
-            CaptureRequest.EDGE_MODE, p.edgeEnhancement,
-            CameraMetadata.EDGE_MODE_FAST, CameraMetadata.EDGE_MODE_OFF)
-        setStage(CameraCharacteristics.SHADING_AVAILABLE_MODES,
-            CaptureRequest.SHADING_MODE, p.lensShading,
-            CameraMetadata.SHADING_MODE_FAST, CameraMetadata.SHADING_MODE_OFF)
-        setStage(CameraCharacteristics.HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES,
-            CaptureRequest.HOT_PIXEL_MODE, p.hotPixel,
-            CameraMetadata.HOT_PIXEL_MODE_FAST, CameraMetadata.HOT_PIXEL_MODE_OFF)
-        setStage(CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
-            CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, p.aberrationCorrection,
-            CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_FAST,
-            CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_OFF)
-        setStage(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES,
-            CaptureRequest.DISTORTION_CORRECTION_MODE, p.distortionCorrection,
-            CameraMetadata.DISTORTION_CORRECTION_MODE_FAST,
-            CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
-        if (p.forceIdentityTonemap &&
-            supports(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES,
-                CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
-        ) {
-            b.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
-            val linear = floatArrayOf(0f, 0f, 1f, 1f)
-            b.set(CaptureRequest.TONEMAP_CURVE, TonemapCurve(linear, linear, linear))
-        }
-        b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-            if (p.videoStabilization) CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
-            else CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
-        if (supports(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES,
-                CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON)) {
-            b.set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE,
-                if (p.lensShading) CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_ON
-                else CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_OFF)
+        if (supports(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES, stabMode)) {
+            b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, stabMode)
         }
 
         // --- Exposure ---
@@ -942,7 +1225,13 @@ class Camera2Engine @Inject constructor(
                     },
                 )
             }
-            b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(cfg.fps, cfg.fps))
+            val availRanges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?.map { it.lower to it.upper }
+                .orEmpty()
+            val bestRange = CameraLifecyclePolicy.pickBestFpsRange(cfg.fps, availRanges)
+            if (bestRange != null) {
+                b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(bestRange.first, bestRange.second))
+            }
             val aeRange = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val aeStep = ch.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
             if (aeRange != null && aeStep != null && aeRange.upper > aeRange.lower) {
@@ -1070,6 +1359,9 @@ class Camera2Engine @Inject constructor(
             pushLook()
 
             if (needsRestart && _state.value.phase == EnginePhase.STREAMING) {
+                runtimeRecoveryJob?.cancel()
+                runtimeRecoveryJob = null
+                consecutiveRuntimeRecoveries.set(0)
                 val gen = streamGen.incrementAndGet()
                 intentionallyClosing = false
                 _state.value = EngineState(EnginePhase.INITIALIZING)
@@ -1131,6 +1423,7 @@ class Camera2Engine @Inject constructor(
             log, sc.falseColor, sc.zebras, (sc.zebraHighIre / 100f).coerceIn(0.1f, 1f),
             sc.focusPeaking, sc.peakingGain, sc.waveform,
         )
+        NativePipeline.setCropAspect(_settings.value.guideAspect)
         pushColorMatrix()
         pushProcessing()
     }
@@ -1372,7 +1665,11 @@ class Camera2Engine @Inject constructor(
                 delay(500)
                 val now = System.nanoTime()
                 val count = framesCaptured.get()
-                val fps = (count - lastCount) * 1e9f / (now - lastAt)
+                val delta = count - lastCount
+                if (delta > 0 && consecutiveRuntimeRecoveries.get() > 0) {
+                    consecutiveRuntimeRecoveries.set(0)
+                }
+                val fps = delta * 1e9f / (now - lastAt)
                 lastCount = count; lastAt = now
                 // While a DNG sequence is recording, the interesting drop/written
                 // counters come from the DNG writer pool, not the video encoder.
@@ -1403,38 +1700,45 @@ class Camera2Engine @Inject constructor(
             return
         }
         val cfg = _settings.value
-        var ow: Int
-        var oh: Int
-        if (cfg.encodeFullRes) {
-            ow = rawSize.width.and(0x7FFFFFFE)
-            oh = rawSize.height.and(0x7FFFFFFE)
-        } else {
-            ow = (rawSize.width / 2).and(0x7FFFFFFE)
-            oh = (rawSize.height / 2).and(0x7FFFFFFE)
-        }
+        val fullDims = CaptureGeometry.computeCroppedDimensions(
+            baseW = rawSize.width,
+            baseH = rawSize.height,
+            cropAspect = cfg.guideAspect,
+            align = 16,
+        )
+        val halfDims = CaptureGeometry.computeCroppedDimensions(
+            baseW = rawSize.width / 2,
+            baseH = rawSize.height / 2,
+            cropAspect = cfg.guideAspect,
+            align = 16,
+        )
+        var ow = if (cfg.encodeFullRes) fullDims.width else halfDims.width
+        var oh = if (cfg.encodeFullRes) fullDims.height else halfDims.height
+        val orientationHint = computeCurrentOutputRotationDegrees()
+        val swapDisplayDims = orientationHint == 90 || orientationHint == 270
         firstRecordedTsNs = 0L
         recordingTarget = target
-        lastEncodeWidth = ow
-        lastEncodeHeight = oh
+        lastEncodeWidth = if (swapDisplayDims) oh else ow
+        lastEncodeHeight = if (swapDisplayDims) ow else oh
         var ok = withContext(Dispatchers.IO) {
             NativePipeline.startEncoder(
                 target.videoFile.absolutePath, ow, oh, cfg.fps, cfg.bitrateMbps * 1_000_000,
-                cfg.audioEnabled, cfg.codec.mime,
+                cfg.audioEnabled, cfg.codec.mime, orientationHint,
             )
         }
         if (!ok && cfg.encodeFullRes) {
-            // Codec rejected full open-gate res; drop to half and retry.
-            ow = (rawSize.width / 2).and(0x7FFFFFFE)
-            oh = (rawSize.height / 2).and(0x7FFFFFFE)
+            // Codec rejected full cropped res; drop to half and retry.
+            ow = halfDims.width
+            oh = halfDims.height
             ok = withContext(Dispatchers.IO) {
                 NativePipeline.startEncoder(
                     target.videoFile.absolutePath, ow, oh, cfg.fps, cfg.bitrateMbps * 1_000_000,
-                    cfg.audioEnabled, cfg.codec.mime,
+                    cfg.audioEnabled, cfg.codec.mime, orientationHint,
                 )
             }
-            lastEncodeWidth = ow
-            lastEncodeHeight = oh
-            if (ok) _state.value = _state.value.copy(message = "Full-res encode unsupported; using ${ow}x$oh")
+            lastEncodeWidth = if (swapDisplayDims) oh else ow
+            lastEncodeHeight = if (swapDisplayDims) ow else oh
+            if (ok) _state.value = _state.value.copy(message = "Full-res encode unsupported; using ${lastEncodeWidth}x${lastEncodeHeight}")
         }
         if (!ok) {
             _state.value = _state.value.copy(message = "Encoder start failed")
@@ -1493,6 +1797,11 @@ class Camera2Engine @Inject constructor(
      * skips the video encoder entirely.
      */
     override fun startDngRecording(dir: File, stem: String): Boolean {
+        val sensor = activeSensor ?: return false
+        if (!sensor.supportsRaw) {
+            Log.w(TAG, "startDngRecording rejected: active sensor ${sensor.id} is in Standard YUV (non-RAW) mode")
+            return false
+        }
         if (_state.value.phase != EnginePhase.STREAMING || !nativeReady || rawSize.width <= 0 || rawSize.height <= 0) {
             Log.w(
                 TAG,
@@ -1500,7 +1809,6 @@ class Camera2Engine @Inject constructor(
             )
             return false
         }
-        val sensor = activeSensor ?: return false
         val (colorMatrix1, illuminant1) = computeDngColorMatrix1()
         val gain = lastWbGain
         val neutral = floatArrayOf(
@@ -1509,10 +1817,12 @@ class Camera2Engine @Inject constructor(
             if (gain[2] != 0f) 1f / gain[2] else 1f,
         )
         val model = "${Build.MODEL} OpenLumen"
+        val orientationTag = CaptureGeometry.rotationDegreesToTiffOrientation(computeCurrentOutputRotationDegrees())
         firstRecordedTsNs = 0L
         val ok = NativePipeline.startDngSequence(
             dir.absolutePath, stem, rawSize.width, rawSize.height, sensor.cfaPattern,
             sensor.blackLevel, sensor.whiteLevel, colorMatrix1, illuminant1, neutral, model,
+            orientationTag,
         )
         if (ok) {
             dngActive = true
@@ -1582,8 +1892,10 @@ class Camera2Engine @Inject constructor(
     }
 
     override suspend fun stopStream() {
-        // Abort any in-flight open/retry loop immediately without waiting for restartLock.
+        // Abort any in-flight open/retry/recovery loop immediately without waiting for restartLock.
         intentionallyClosing = true
+        runtimeRecoveryJob?.cancel()
+        runtimeRecoveryJob = null
         streamGen.incrementAndGet()
         withContext(Dispatchers.IO) {
             restartLock.withLock {
@@ -1607,11 +1919,11 @@ class Camera2Engine @Inject constructor(
             ?: Rect(0, 0, rawSize.width, rawSize.height)
         val sensorOrient = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val facing = ch.get(CameraCharacteristics.LENS_FACING) ?: CameraCharacteristics.LENS_FACING_BACK
-        val rot = if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
-            (sensorOrient + displayRotationDeg) % 360
-        } else {
-            (sensorOrient - displayRotationDeg + 360) % 360
-        }
+        val rot = CaptureGeometry.computePreviewRotationDegrees(
+            sensorOrientation = sensorOrient,
+            isFrontFacing = facing == CameraCharacteristics.LENS_FACING_FRONT,
+            displayRotationDeg = displayRotationDeg,
+        )
         val sensorNorm = TapFocusMapper.surfaceTapToSensorNormalized(
             tapNormX = normX,
             tapNormY = normY,
@@ -1621,6 +1933,7 @@ class Camera2Engine @Inject constructor(
             rawH = rawSize.height,
             previewRotDeg = rot,
             digitalZoomRatio = dynZoom,
+            cropAspect = _settings.value.guideAspect,
         )
         val box = TapFocusMapper.sensorNormalizedToMeteringBox(
             sensorNorm = sensorNorm,
@@ -1794,25 +2107,39 @@ class Camera2Engine @Inject constructor(
     }
 
     override fun setDeviceOrientationDegrees(degrees: Int) {
-        deviceOrientationDeg = ((degrees % 360) + 360) % 360
+        deviceOrientationDeg = CaptureGeometry.normalizeQuarterTurn(degrees)
     }
 
     override fun setDisplayRotationDegrees(degrees: Int) {
-        displayRotationDeg = ((degrees % 360) + 360) % 360
+        displayRotationDeg = CaptureGeometry.normalizeQuarterTurn(degrees)
         pushPreviewRotation()
     }
 
+    private fun computeCurrentOutputRotationDegrees(): Int {
+        val ch = characteristics
+        val sensorOrientation = ch?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        val facing = ch?.get(CameraCharacteristics.LENS_FACING) ?: CameraCharacteristics.LENS_FACING_BACK
+        return CaptureGeometry.computeOutputRotationDegrees(
+            sensorOrientation = sensorOrientation,
+            isFrontFacing = facing == CameraCharacteristics.LENS_FACING_FRONT,
+            deviceOrientationDeg = deviceOrientationDeg,
+            displayRotationDeg = displayRotationDeg,
+        )
+    }
+
     private fun pushPreviewRotation() {
-        if (!nativeReady) return
         val ch = characteristics ?: return
         val sensorOrient = ch.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
         val facing = ch.get(CameraCharacteristics.LENS_FACING) ?: CameraCharacteristics.LENS_FACING_BACK
-        val rot = if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
-            (sensorOrient + displayRotationDeg) % 360
-        } else {
-            (sensorOrient - displayRotationDeg + 360) % 360
+        val rot = CaptureGeometry.computePreviewRotationDegrees(
+            sensorOrientation = sensorOrient,
+            isFrontFacing = facing == CameraCharacteristics.LENS_FACING_FRONT,
+            displayRotationDeg = displayRotationDeg,
+        )
+        _previewRotationDeg.value = rot
+        if (nativeReady) {
+            NativePipeline.setPreviewRotation(rot)
         }
-        NativePipeline.setPreviewRotation(rot)
     }
 
     override fun setFilmLook(params: FilmLookParams, lutRgbBytes: ByteArray?) {
@@ -1878,22 +2205,26 @@ class Camera2Engine @Inject constructor(
     ): PhotoResult? = withContext(Dispatchers.IO) {
         if (rawSize.width <= 0 || rawSize.height <= 0 || device == null) return@withContext null
 
+        val effectiveDngFile = if (activeSensor?.supportsRaw == true) outDngFile else null
         val dims = IntArray(2)
-        val (cm1, illum1) = if (outDngFile != null) computeDngColorMatrix1() else (FloatArray(9) to 21)
+        val (cm1, illum1) = if (effectiveDngFile != null) computeDngColorMatrix1() else (FloatArray(9) to 21)
         val g = lastWbGain
         val neutral = floatArrayOf(
             if (g[0] > 0f) 1f / g[0] else 1f,
             1f,
             if (g[2] > 0f) 1f / g[2] else 1f,
         )
+        val rotDeg = computeCurrentOutputRotationDegrees()
+        val dngOrientationTag = CaptureGeometry.rotationDegreesToTiffOrientation(rotDeg)
         val rgba = NativePipeline.captureStill(
-            dngPath = outDngFile?.absolutePath,
+            dngPath = effectiveDngFile?.absolutePath,
             cropAspect = cropAspect,
             outDims = dims,
-            dngColorMatrix1 = if (outDngFile != null) cm1 else null,
+            dngColorMatrix1 = if (effectiveDngFile != null) cm1 else null,
             dngIlluminant1 = illum1,
-            dngNeutral = if (outDngFile != null) neutral else null,
-            dngModel = if (outDngFile != null) Build.MODEL else null,
+            dngNeutral = if (effectiveDngFile != null) neutral else null,
+            dngModel = if (effectiveDngFile != null) Build.MODEL else null,
+            dngOrientationTag = dngOrientationTag,
         ) ?: return@withContext null
 
         val capW = dims[0]
@@ -1905,13 +2236,6 @@ class Camera2Engine @Inject constructor(
 
         // Rotate upright based on sensor mounting & physical device orientation
         val ch = characteristics
-        val sensorOrientation = ch?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
-        val facing = ch?.get(CameraCharacteristics.LENS_FACING) ?: CameraCharacteristics.LENS_FACING_BACK
-        val rotDeg = if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
-            (sensorOrientation - deviceOrientationDeg + 360) % 360
-        } else {
-            (sensorOrientation + deviceOrientationDeg) % 360
-        }
         if (rotDeg != 0) {
             val matrix = Matrix().apply { postRotate(rotDeg.toFloat()) }
             val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
@@ -1995,6 +2319,8 @@ class Camera2Engine @Inject constructor(
 
     override fun close() {
         intentionallyClosing = true
+        runtimeRecoveryJob?.cancel()
+        runtimeRecoveryJob = null
         val closeGen = streamGen.incrementAndGet()
         scope.launch(Dispatchers.IO) {
             if (closeGen != streamGen.get()) return@launch

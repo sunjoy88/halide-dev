@@ -46,11 +46,13 @@ fun QuickControlsSheet(
 ) {
     val settings by viewModel.engine.settings.collectAsState()
     val sensors by viewModel.engine.sensors.collectAsState()
+    val engineState by viewModel.engine.state.collectAsState()
     val scopeConfig by viewModel.scopeConfig.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
 
     val currentSensor = sensors.firstOrNull { it.id == settings.sensorId }
         ?: sensors.firstOrNull()
+    val isRaw = engineState.isRawActive && (currentSensor?.supportsRaw != false)
     val currentAspect = AspectGuide.fromRatio(settings.guideAspect)
 
     val shape = if (isLandscape) {
@@ -99,13 +101,14 @@ fun QuickControlsSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SectionLabel("Physical RAW Sensors & 35mm Equivalent")
+            SectionLabel("Camera Sensors & 35mm Equivalent")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(sensors, key = { it.id }) { s ->
                     val eq = OpticalZoomMapper.equiv35mmFocalMm(s).roundToInt()
                     val eqSuffix = if (eq > 0) " (${eq}mm)" else ""
+                    val stdSuffix = if (s.supportsRaw) "" else " · STD"
                     Chip(
-                        text = "${s.facing.take(1)}${s.id}$eqSuffix",
+                        text = "${s.facing.take(1)}${s.id}$eqSuffix$stdSuffix",
                         selected = s.id == settings.sensorId,
                         onClick = {
                             if (!isRecording) viewModel.selectSensor(s.id)
@@ -114,27 +117,25 @@ fun QuickControlsSheet(
                 }
             }
 
-            SectionLabel("Framing & Aspect Guides")
+            SectionLabel("Aspect Ratio Crop (Viewfinder + Capture)")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(AspectGuide.entries) { aspect ->
                     Chip(
                         text = aspect.label,
                         selected = currentAspect == aspect,
                         onClick = {
-                            viewModel.updateSettings { it.copy(guideAspect = aspect.ratio) }
+                            viewModel.updateSettings {
+                                it.copy(guideAspect = aspect.ratio, cropAspectInCapture = true)
+                            }
                         },
                     )
                 }
             }
-
-            SwitchRow(
-                label = "Crop JPEG stills to aspect guide",
-                checked = settings.cropAspectInCapture,
-                onCheckedChange = { on -> viewModel.updateSettings { it.copy(cropAspectInCapture = on) } },
-            )
             SwitchRow(
                 label = "Save RAW (.DNG) alongside film JPEG",
-                checked = settings.saveDngWithPhoto,
+                checked = settings.saveDngWithPhoto && isRaw,
+                enabled = isRaw,
+                subtitle = if (!isRaw) "RAW sensor required" else null,
                 onCheckedChange = { on -> viewModel.updateSettings { it.copy(saveDngWithPhoto = on) } },
             )
 

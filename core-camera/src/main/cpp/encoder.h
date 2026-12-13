@@ -19,7 +19,7 @@ struct ANativeWindow;
 class VideoEncoder {
 public:
     bool start(const char* path, int width, int height, int fps, int bitrateBps,
-               bool audioEnabled, const char* mime);
+               bool audioEnabled, const char* mime, int orientationHint = 0);
     ANativeWindow* inputWindow() { return window_; }
 
     // Pump any pending video output packets into the muxer (or the pending

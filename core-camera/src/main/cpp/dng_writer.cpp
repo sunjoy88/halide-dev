@@ -107,7 +107,8 @@ void DngWriter::writerLoop() {
 
 void DngWriter::buildHeader(int width, int height, int cfaLayout, int blackLevel, int whiteLevel,
                              const float colorMatrix1[9], int calibrationIlluminant1,
-                             const float asShotNeutral[3], const char* cameraModel) {
+                             const float asShotNeutral[3], const char* cameraModel,
+                             int orientationTag) {
     constexpr int kNumEntries = 23;
     constexpr uint32_t kIfdOffset = 8;
     // TIFF header (8) + entry count (2) + entries (12 each) + next-IFD ptr (4).
@@ -180,7 +181,10 @@ void DngWriter::buildHeader(int width, int height, int cfaLayout, int blackLevel
     entries.push_back({271, kAscii, static_cast<uint32_t>(strlen("OpenLumen") + 1), makeOff});      // Make
     entries.push_back({272, kAscii, static_cast<uint32_t>(strlen(cameraModel) + 1), modelOff});     // Model
     entries.push_back({273, kLong, 1, stripOffset});                                     // StripOffsets
-    entries.push_back({274, kShort, 1, 1});                                              // Orientation
+    const uint32_t safeOrientation = (orientationTag == 1 || orientationTag == 3 ||
+                                      orientationTag == 6 || orientationTag == 8)
+        ? static_cast<uint32_t>(orientationTag) : 1u;
+    entries.push_back({274, kShort, 1, safeOrientation});                                // Orientation
     entries.push_back({277, kShort, 1, 1});                                              // SamplesPerPixel
     entries.push_back({278, kLong, 1, static_cast<uint32_t>(height)});                   // RowsPerStrip
     entries.push_back({279, kLong, 1, stripByteCount});                                  // StripByteCounts
@@ -219,7 +223,7 @@ void DngWriter::buildHeader(int width, int height, int cfaLayout, int blackLevel
 bool DngWriter::start(const char* dirPath, const char* stem, int width, int height, int cfaLayout,
                        int blackLevel, int whiteLevel, const float colorMatrix1[9],
                        int calibrationIlluminant1, const float asShotNeutral[3],
-                       const char* cameraModel) {
+                       const char* cameraModel, int orientationTag) {
     dir_ = dirPath;
     stem_ = stem;
     frameBytes_ = static_cast<size_t>(width) * height * 2;
@@ -249,7 +253,7 @@ bool DngWriter::start(const char* dirPath, const char* stem, int width, int heig
     shuttingDown_ = false;
 
     buildHeader(width, height, cfaLayout, blackLevel, whiteLevel, colorMatrix1,
-                calibrationIlluminant1, asShotNeutral, cameraModel);
+                calibrationIlluminant1, asShotNeutral, cameraModel, orientationTag);
 
     writers_.clear();
     for (int i = 0; i < kWriterThreads; i++) writers_.emplace_back(&DngWriter::writerLoop, this);
@@ -287,12 +291,13 @@ bool DngWriter::writeSingleFrame(const char* filePath, const uint8_t* raw16,
                                  int width, int height, int cfaLayout,
                                  int blackLevel, int whiteLevel,
                                  const float colorMatrix1[9], int calibrationIlluminant1,
-                                 const float asShotNeutral[3], const char* cameraModel) {
+                                 const float asShotNeutral[3], const char* cameraModel,
+                                 int orientationTag) {
     if (!filePath || !raw16 || width <= 0 || height <= 0) return false;
     DngWriter tmp;
     tmp.frameBytes_ = static_cast<size_t>(width) * static_cast<size_t>(height) * 2;
     tmp.buildHeader(width, height, cfaLayout, blackLevel, whiteLevel, colorMatrix1,
-                    calibrationIlluminant1, asShotNeutral, cameraModel);
+                    calibrationIlluminant1, asShotNeutral, cameraModel, orientationTag);
     FILE* f = std::fopen(filePath, "wb");
     if (!f) return false;
     bool ok = (std::fwrite(tmp.header_.data(), 1, tmp.header_.size(), f) == tmp.header_.size()) &&

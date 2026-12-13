@@ -10,6 +10,7 @@ data class EngineState(
     val cameraId: String? = null,
     val rawWidth: Int = 0,
     val rawHeight: Int = 0,
+    val isRawActive: Boolean = true,
 )
 
 /** Live pipeline statistics, published at ~2 Hz by the camera engine. */
@@ -33,6 +34,7 @@ data class ProbeReport(
     val hiddenIds: List<String> = emptyList(),
     val selectedCameraId: String = "",
     val selectedIsPhysical: Boolean = false,
+    val selectedSupportsRaw: Boolean = true,
     val hardwareLevel: String = "",
     val capabilities: List<String> = emptyList(),
     val rawSizes: List<String> = emptyList(),

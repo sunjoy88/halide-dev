@@ -18,6 +18,9 @@ object NativePipeline {
     const val WAVEFORM_COLS = 240
     const val WAVEFORM_ROWS = 128
 
+    const val SOURCE_FORMAT_RAW16 = 0
+    const val SOURCE_FORMAT_YUV420 = 1
+
     init {
         System.loadLibrary("cinemapipeline")
     }
@@ -25,7 +28,7 @@ object NativePipeline {
     /**
      * First call allocates the ring and starts the render thread. Subsequent
      * calls reconfigure for a new sensor — only valid while the camera stream
-     * is stopped.
+     * is stopped. [sourceFormat] is [SOURCE_FORMAT_RAW16] or [SOURCE_FORMAT_YUV420].
      */
     external fun init(
         width: Int,
@@ -34,10 +37,25 @@ object NativePipeline {
         whiteLevel: Int,
         blackLevel: Int,
         cfaPattern: Int,
+        sourceFormat: Int = SOURCE_FORMAT_RAW16,
     ): Boolean
 
     /** Copy one RAW16 frame into the ring. False = ring full, frame dropped. */
     external fun pushFrame(buffer: ByteBuffer, rowStrideBytes: Int, timestampNs: Long): Boolean
+
+    /** Pack one YUV_420_888 frame (Y/U/V planes) into the ring. False = ring full or invalid planes. */
+    external fun pushYuvFrame(
+        yBuffer: ByteBuffer,
+        yRowStride: Int,
+        yPixelStride: Int,
+        uBuffer: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vBuffer: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int,
+        timestampNs: Long,
+    ): Boolean
 
     /** Attach/detach the viewfinder surface (null detaches). */
     external fun setPreviewSurface(surface: Surface?)
@@ -130,6 +148,9 @@ object NativePipeline {
     /** Set GL preview clockwise rotation (0, 90, 180, 270) so viewfinder stays upright in any orientation. */
     external fun setPreviewRotation(degrees: Int)
 
+    /** Set active sensor crop aspect ratio (0 = full open gate; >0 = target ratio applied live to viewfinder). */
+    external fun setCropAspect(aspect: Float)
+
     /** Upload a cols*rows*3 RGB per-pixel gain map for lens shading correction. */
     external fun setShadingMap(rgb: FloatArray, cols: Int, rows: Int)
 
@@ -159,6 +180,7 @@ object NativePipeline {
         bitrateBps: Int,
         audioEnabled: Boolean,
         codecMime: String,
+        orientationHint: Int,
     ): Boolean
 
     /** Stop encode, finalize the MP4. Returns frames written. */
@@ -192,6 +214,7 @@ object NativePipeline {
         illuminant1: Int,
         neutral: FloatArray,
         cameraModel: String,
+        orientationTag: Int,
     ): Boolean
 
     /** Stop the DNG sequence, draining any still-queued frames. Returns frames written. */
@@ -213,6 +236,7 @@ object NativePipeline {
         dngIlluminant1: Int,
         dngNeutral: FloatArray?,
         dngModel: String?,
+        dngOrientationTag: Int,
     ): ByteArray?
 
     external fun release()

@@ -979,6 +979,7 @@ fun K1000ViewfinderTelemetryStrip(
     focusState: FocusPointState,
     onTapAfBadge: () -> Unit,
     modifier: Modifier = Modifier,
+    isRawActive: Boolean = activeSensor?.supportsRaw != false,
 ) {
     val shutterNs = when {
         !settings.exposure.auto -> settings.exposure.effectiveShutterNs(settings.fps)
@@ -1121,6 +1122,33 @@ fun K1000ViewfinderTelemetryStrip(
                     maxLines = 1,
                     softWrap = false,
                 )
+            }
+            if (!isRawActive) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(K1000SurfaceContainerHigh.copy(alpha = 0.72f))
+                        .border(
+                            width = 0.75.dp,
+                            color = K1000SecondaryChrome.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        .semantics {
+                            contentDescription = "Standard YUV camera mode, RAW unavailable"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "STD",
+                        color = K1000SecondaryChrome,
+                        fontSize = 9.sp,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

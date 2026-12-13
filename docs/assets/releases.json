@@ -8,6 +8,24 @@
       "tag": "v0.1.8",
       "title": "Live EV Compensation Fix, Centered Controls, Photo Zoom & Noise Reduction",
       "summary": "Working Real-Time Exposure Compensation (EV): Fixed live film-shader evOffset synchronization during viewfinder vertical drags and top-bezel EV slider adjustments, widened Auto-Key tracking range so hardware AE and film push/pull never cancel each other out, disengaged Auto-Key in Manual Exposure mode, and stopped tap-to-focus/unlock from resetting the active EV bias.",
+      "items": [
+        {
+          "text": "**Working Real-Time Exposure Compensation (`EV`)**: Fixed live film-shader `evOffset` synchronization during viewfinder vertical drags and top-bezel EV slider adjustments, widened Auto-Key tracking range so hardware AE and film push/pull never cancel each other out, disengaged Auto-Key in Manual Exposure mode, and stopped tap-to-focus/unlock from resetting the active EV bias.",
+          "subitems": []
+        },
+        {
+          "text": "**Centered Bottom Deck Toggles**: Fixed `RecessedGaugeWell` width expansion so the Prime Lens focal selector pill, the `PHOTO / VIDEO` mode toggle, and the top-bezel `AUTO EXP / MANUAL` pill wrap tightly and stay centered.",
+          "subitems": []
+        },
+        {
+          "text": "**Pinch-to-Zoom & Double-Tap Photo Viewer**: Added smooth pinch-to-zoom (`1×..6×`), bounded panning, double-tap zoom (`1× ↔ 2.5×`), higher-resolution inspection decode, and a tap-to-reset magnification chip to both the portrait Light Table modal and landscape inspector pane.",
+          "subitems": []
+        },
+        {
+          "text": "**Multi-Level Edge-Preserving Noise Reduction (`OFF / LOW / MED / HIGH`)**: Added a joint luma/chroma bilateral noise-reduction filter in the native OpenGL ES pipeline (paired with Camera2 `NOISE_REDUCTION_MODE`), accessible from both the expandable top EV/WB strip and the Preferences sheet with a live telemetry indicator.",
+          "subitems": []
+        }
+      ],
       "publishedAt": "",
       "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.8"
     },
@@ -15,6 +33,24 @@
       "tag": "v0.1.7",
       "title": "Pentax K1000 Classic Chrome UI & Default Continuous AF (AF-C)",
       "summary": "Continuous Autofocus (AF-C) Enabled by Default: Launches with continuous autofocus active (CONTROL_AF_MODE_CONTINUOUS_PICTURE in PHOTO mode, CONTROL_AF_MODE_CONTINUOUS_VIDEO in VIDEO mode) and resets persisted focus locks on restart. 50% Transparent Centered Telemetry Strip with Live AF-C: Displays live shutter/aperture (or FPS/shutter angle), warm-amber ISO, EV trim, and a tappable ● AF-C / AF-L / MF indicator right above the prime lens selector and…",
+      "items": [
+        {
+          "text": "**Continuous Autofocus (`AF-C`) Enabled by Default**: Launches with continuous autofocus active (`CONTROL_AF_MODE_CONTINUOUS_PICTURE` in `PHOTO` mode, `CONTROL_AF_MODE_CONTINUOUS_VIDEO` in `VIDEO` mode) and resets persisted focus locks on restart.",
+          "subitems": []
+        },
+        {
+          "text": "**50% Transparent Centered Telemetry Strip with Live `AF-C`**: Displays live shutter/aperture (or FPS/shutter angle), warm-amber ISO, EV trim, and a tappable `● AF-C` / `AF-L` / `MF` indicator right above the prime lens selector and shutter release.",
+          "subitems": []
+        },
+        {
+          "text": "**Pentax K1000 Classic Chrome Layout**:",
+          "subitems": [
+            "Brushed gunmetal-chrome top bezel with 5 borderless icon controls and expandable strips for **Aspect Ratio** (`FULL`, `4:3`, `1:1`, `16:9`), **Flash Mode** (`AUTO`, `ON`, `ALWAYS ON` torch, `OFF`), and **EV & Cold-to-Warm White Balance** (`AUTO EXP`/`MANUAL` + EV slider + gradient WB slider).",
+            "Direct-manipulation viewfinder with tap-to-focus microprism dot-grid reticle + discoverable vertical EV bar, hairline rule-of-thirds grid, 120ms mechanical mirror-slap blackout, and 0.8s `THREADING LEADER...` overlay on stock switch.",
+            "Pebble-grain black leatherette thumb-arc control deck framed by a `2dp` satin-chrome trim rail, featuring the recessed-glass prime lens detent pill, sculpted 35mm film canister selector with inline category-tabbed 5-across film drawer, brushed-chrome round shutter release, 3D stacked last-3-frames gallery button, and `PHOTO`/`VIDEO` pill toggle."
+          ]
+        }
+      ],
       "publishedAt": "",
       "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.7"
     },
@@ -22,6 +58,24 @@
       "tag": "v0.1.6",
       "title": "Deep Overexposed Highlight Purple-Tint Fix",
       "summary": "Automatic Hardware RAW Clip-Ceiling Detector: Detects per-channel RAW16 saturation plateaus below the HAL's reported SENSOR_INFO_WHITE_LEVEL (including lower headroom ceilings and bit-depth container mismatches) and locks highlight reconstruction and saved DNG white levels to the sensor's real clip rail.",
+      "items": [
+        {
+          "text": "**Automatic Hardware RAW Clip-Ceiling Detector**: Detects per-channel RAW16 saturation plateaus below the HAL's reported `SENSOR_INFO_WHITE_LEVEL` (including lower headroom ceilings and bit-depth container mismatches) and locks highlight reconstruction and saved DNG white levels to the sensor's real clip rail.",
+          "subitems": []
+        },
+        {
+          "text": "**2-Layer Highlight Reconstruction & Post-Matrix Magenta Safety Net**: Upgraded Bayer highlight recovery to quadratic unclipped-channel weighting with multi-channel convergence (`0.72..0.90` soft knee) plus a post-IDT highlight magenta guard that absorbs CMOS analog soft knees without affecting skin tones, warm lamps, blue skies, or real magenta subjects.",
+          "subitems": []
+        },
+        {
+          "text": "**Authoritative RAW White Balance Priority**: Prefers `SENSOR_NEUTRAL_COLOR_POINT` (`AsShotNeutral`) over ISP-space `COLOR_CORRECTION_GAINS` so RAW buffers receive true sensor-space white balance gains.",
+          "subitems": []
+        },
+        {
+          "text": "**CFA-Safe Spatial Denoising**: Fixed cross-channel Bayer bleeding in the film debayer denoise path so Green pixels no longer leak into Red/Blue channels when noise reduction is enabled.",
+          "subitems": []
+        }
+      ],
       "publishedAt": "",
       "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.6"
     },
@@ -29,6 +83,20 @@
       "tag": "v0.1.5",
       "title": "Kodak Aerochrome III 1443 Color Infrared LUT & Overexposed Highlight Fix",
       "summary": "Kodak Aerochrome III 1443 Film Stock (69 Stocks Total): Added a custom 33×33×33 Cineon 3D LUT (LOOK68.LUT) simulating Kodak Aerochrome III E-6 color infrared film with a Wratten #15 filter — transforming healthy foliage into luminous crimson/ruby-pink, shifting reds to golden-amber, deepening skies to cobalt-cyan, and keeping neutrals clean.",
+      "items": [
+        {
+          "text": "**Kodak Aerochrome III 1443 Film Stock (69 Stocks Total)**: Added a custom 33×33×33 Cineon 3D LUT (`LOOK68.LUT`) simulating Kodak Aerochrome III E-6 color infrared film with a Wratten #15 filter — transforming healthy foliage into luminous crimson/ruby-pink, shifting reds to golden-amber, deepening skies to cobalt-cyan, and keeping neutrals clean.",
+          "subitems": []
+        },
+        {
+          "text": "**Overexposed Highlight Reconstruction (Purple Tint Fix)**: Added per-frame dynamic sensor black/white level tracking (`SENSOR_DYNAMIC_BLACK_LEVEL` / `SENSOR_DYNAMIC_WHITE_LEVEL`) and clipped-channel highlight reconstruction in the native OpenGL ES debayer & film shaders to eliminate purple/magenta tinting in blown highlights.",
+          "subitems": []
+        },
+        {
+          "text": "**CI Release Pipeline Fix**: Automatically restores `debug.keystore` from `debug.keystore.base64` during clean GitHub Actions builds and publishes workflow APK artifacts alongside GitHub Releases.",
+          "subitems": []
+        }
+      ],
       "publishedAt": "",
       "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.5"
     },
@@ -36,6 +104,20 @@
       "tag": "v0.1.4",
       "title": "Titanium Shutter Identity, Barlow Condensed UI & Expanding Iris Splash",
       "summary": "Titanium 7-Blade Shutter Brand Identity: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and HALIDE tracked calibration lockup. Mechanical Expanding Iris Launch Splash (ShutterSplashOverlay): Added a native dark splash transition that settles briefly on the HALIDE lockup, then expands and twists its 7 articulated titanium blades smoothly outward to…",
+      "items": [
+        {
+          "text": "**Titanium 7-Blade Shutter Brand Identity**: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and `HALIDE` tracked calibration lockup.",
+          "subitems": []
+        },
+        {
+          "text": "**Mechanical Expanding Iris Launch Splash (`ShutterSplashOverlay`)**: Added a native dark splash transition that settles briefly on the `HALIDE` lockup, then expands and twists its 7 articulated titanium blades smoothly outward to reveal the live illuminated Camera2 viewfinder (`MainViewModel.splashCompleted`, `ANIMATOR_DURATION_SCALE` compliant).",
+          "subitems": []
+        },
+        {
+          "text": "**Barlow Condensed Uppercase Instrument Typography**: Unified rangefinder labels, canister stamps, optical telemetry (`tnum` `1/100S F/1.8 ISO 200 EV +2.0`), focal ladder (`15 [23] 46 100`), dials, and sheet controls on `Barlow Condensed` uppercase while keeping markdown body text readable.",
+          "subitems": []
+        }
+      ],
       "publishedAt": "",
       "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.4"
     },
@@ -43,8 +125,76 @@
       "tag": "v0.1.3",
       "title": "Brass & Anodized Obsidian Rangefinder Overhaul",
       "summary": "Machined Brass & Anodized Rangefinder UI: Replaced flat chrome with sculpted two-tier anodized hardware decks (#1C1D20 -> #151619 -> #0F1012), engraved 2dp plate seams, recessed smoked gauge wells, radial 32-notch knurled shutter button, 35mm FILM canister with sprocketed leader, and beveled DARKROOM slide frame.",
+      "items": [
+        {
+          "text": "**Machined Brass & Anodized Rangefinder UI**: Replaced flat chrome with sculpted two-tier anodized hardware decks (`#1C1D20` -> `#151619` -> `#0F1012`), engraved `2dp` plate seams, recessed smoked gauge wells, radial 32-notch knurled shutter button, 35mm `FILM` canister with sprocketed leader, and beveled `DARKROOM` slide frame.",
+          "subitems": []
+        },
+        {
+          "text": "**Top ISO / Auto (`A`) Dial & Live Camera2 Telemetry**: Direct horizontal ISO dial (`A` + hardware ISO ladder) paired with real-time aperture (`f/1.8` / `f/2.0`), shutter speed (`1/100s`), ISO (`ISO 200`), and `EV` readout bezel.",
+          "subitems": []
+        },
+        {
+          "text": "**Real Optical Focal Window**: Displays each device's physical 35mm-equivalent lenses (`15 · [24] · 50 · 100mm`) with mechanical slider lugs and drag-triggered Vernier continuous zoom.",
+          "subitems": []
+        },
+        {
+          "text": "**Clean `STILL` Finder vs `CINE` Monitoring**: Hides IRE waveform (`WFM`) by default in `STILL` for open viewfinder framing (toggleable inside Sliders), while enabling `WFM` + `48K L/R` VU meters + `A/B` focus pulls automatically in `CINE`.",
+          "subitems": []
+        },
+        {
+          "text": "**Vivo-Style Tap AF + Vertical Sun EV Drag & Translucent Sheets**: Split-circle optical reticle with double-tap `AF LOCK`, vertical drag EV compensation (`-2.0 .. +2.0 EV`), live LUT sample thumbnails in both Quick Strip and 68-stock Shelf, and smoked translucent drawers that auto-dismiss on outside tap.",
+          "subitems": []
+        },
+        {
+          "text": "**Landscape Right-Hand Grip Chassis**: Symmetrical vertical machined grip (`FILM`, focal dial, knurled shutter, mode rocker, Darkroom slide) preserving full-height wide preview real estate.",
+          "subitems": []
+        }
+      ],
       "publishedAt": "",
       "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.3"
+    },
+    {
+      "tag": "v0.1.2",
+      "title": "GitHub Issues Error Reporter & Crash Guard",
+      "summary": "Added in-app sanitized bug & feedback reporting (FeedbackSheet) opening structured GitHub Issues (sunjoy88/halide) and uncaught-crash recovery banner (CrashRecorder, DiagnosticsSanitizer). Added translucent smoked-glass overlay menus with automatic outside-tap dismissal.",
+      "items": [
+        {
+          "text": "Added in-app sanitized bug & feedback reporting (`FeedbackSheet`) opening structured GitHub Issues (`sunjoy88/halide`) and uncaught-crash recovery banner (`CrashRecorder`, `DiagnosticsSanitizer`).",
+          "subitems": []
+        },
+        {
+          "text": "Added translucent smoked-glass overlay menus with automatic outside-tap dismissal.",
+          "subitems": []
+        }
+      ],
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.2"
+    },
+    {
+      "tag": "v0.1.1",
+      "title": "Tap-to-Focus AF Lock, LUT Previews & Stream Lifecycle Fix",
+      "summary": "Added single-tap AF metering, double-tap lens focus lock (AF LOCK), and unlockFocus() control. Added GPU-graded thumbnail previews across all 68 film stocks in the Quick Strip and Film Shelf. Fixed Camera Error 3 on app switching via deterministic foreground/background lifecycle serialization (CameraLifecyclePolicy). Credited HNGSeries/mfilm-canon-film-simulation inspiration across docs and GitHub Pages.",
+      "items": [
+        {
+          "text": "Added single-tap AF metering, double-tap lens focus lock (`AF LOCK`), and `unlockFocus()` control.",
+          "subitems": []
+        },
+        {
+          "text": "Added GPU-graded thumbnail previews across all 68 film stocks in the Quick Strip and Film Shelf.",
+          "subitems": []
+        },
+        {
+          "text": "Fixed Camera Error 3 on app switching via deterministic foreground/background lifecycle serialization (`CameraLifecyclePolicy`).",
+          "subitems": []
+        },
+        {
+          "text": "Credited `HNGSeries/mfilm-canon-film-simulation` inspiration across docs and GitHub Pages.",
+          "subitems": []
+        }
+      ],
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.1"
     }
   ]
 }

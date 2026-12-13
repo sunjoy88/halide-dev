@@ -144,7 +144,8 @@ class MainViewModel @Inject constructor(
     val recentFilmKeys: StateFlow<List<String>> = filmRepo.recentKeys
     val rollState: StateFlow<RollState> = rollRepo.rollState
     val galleryItems: StateFlow<List<GalleryItem>> = rollRepo.galleryItems
-    val deviceOrientationDeg = MutableStateFlow(270)
+    val deviceOrientationDeg = MutableStateFlow(0)
+    val previewRotationDeg: StateFlow<Int> = engine.previewRotationDeg
     val isCapturingPhoto = MutableStateFlow(false)
     val lastPhotoFlashMs = MutableStateFlow(0L)
     val filmStocks: List<FilmStock> get() = filmRepo.stocks
@@ -744,12 +745,15 @@ class MainViewModel @Inject constructor(
                 val stock = filmRepo.findStock(s.filmStockKey)
                 val ts = System.currentTimeMillis()
                 val workJpeg = File(rollRepo.tempWorkDir(), "cap_$ts.jpg")
-                val dngFile = if (s.saveDngWithPhoto) {
+                val activeSensor = engine.sensors.value.find { it.id == s.sensorId }
+                    ?: engine.sensors.value.firstOrNull()
+                val isRaw = engine.state.value.isRawActive && (activeSensor?.supportsRaw != false)
+                val dngFile = if (CameraLifecyclePolicy.effectiveSaveDng(s.saveDngWithPhoto, isRaw)) {
                     File(rollRepo.dngStillsDir(), "MFILM_${ts}_${(stock?.key ?: "RAW").uppercase()}.dng")
                 } else {
                     null
                 }
-                val cropAspect = if (s.cropAspectInCapture && s.guideAspect > 0.05f) s.guideAspect else 0f
+                val cropAspect = if (s.guideAspect > 0.05f) s.guideAspect else 0f
                 val dateStamp = if (s.dateImprintEnabled) {
                     SimpleDateFormat("''yy MM dd", Locale.US).format(Date(ts))
                 } else {
@@ -1050,8 +1054,10 @@ class MainViewModel @Inject constructor(
                     recordingStartTimecode.value = startTc
                     val sensorNow = engine.sensors.value.find { it.id == settingsNow.sensorId }
                         ?: engine.sensors.value.firstOrNull()
+                    val isRawNow = stateNow.isRawActive && (sensorNow?.supportsRaw != false)
+                    val effectiveOutputMode = CameraLifecyclePolicy.effectiveOutputMode(settingsNow.outputMode, isRawNow)
 
-                    if (settingsNow.outputMode == OutputMode.CINEMA_DNG) {
+                    if (effectiveOutputMode == OutputMode.CINEMA_DNG) {
                         var stem = slate.fileStem()
                         if (File(clipsDir, stem).exists()) {
                             // Defensive: don't clobber an existing take with the same slate.
