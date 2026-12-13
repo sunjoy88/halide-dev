@@ -1,0 +1,25 @@
+# <type>(<scope>): <concise user-facing summary of what changed>
+#
+# Optional body: explain the root cause or user impact in 1-2 plain sentences.
+# This line is automatically included in release notes generated from commits.
+#
+# Types (automatically grouped in Release Changelogs):
+#   feat     -> Features Added (new capability, lens mode, film stock, UI control)
+#   fix      -> Issues Fixed (bug fix, crash fix, HAL error recovery, orientation fix)
+#   perf     -> Improvements & Changes (latency, frame rate, memory optimization)
+#   ui       -> Improvements & Changes (layout, typography, visual refinement)
+#   refactor -> Improvements & Changes (internal structure without behavior change)
+#   docs     -> Improvements & Changes (documentation or website copy)
+#   ci       -> Improvements & Changes (GitHub Actions, build, release tooling)
+#
+# Common scopes:
+#   camera, shader, encoder, photo, ui, darkroom, film, pages, ci
+#
+# Examples:
+#   feat(camera): add Standard YUV fallback for non-RAW phones and auxiliary lenses
+#   Streams YUV_420_888 through the full GPU film and LUT shader pipeline and shows
+#   a subtle STD badge while disabling DNG-only options.
+#
+#   fix(camera): recover from vivo/Android 17 error 4 and unknown physical ID errors
+#   Falls back to the public logical sensor when a hidden physical ID is rejected
+#   and selects HAL-advertised FPS ranges instead of unadvertised fixed ranges.

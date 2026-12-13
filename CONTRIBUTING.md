@@ -22,4 +22,33 @@ live in `core-camera` and grow from these reports.
 
 - Kotlin: idiomatic, coroutines/Flow, no blocking on main.
 - C++20, RAII, `LOGI/LOGW/LOGE` macros for logging.
-- Commit messages: short imperative subject, body explains the why.
+
+## Commit messages & automatic release changelogs
+
+Every tagged release automatically builds its GitHub Release notes and website changelog from `CHANGELOG.md` (when present) or directly from the commits since the previous tag via `tools/generate_release_notes.py`. Writing clear, descriptive commits ensures users see accurate **Features Added** and **Issues Fixed** entries without manual rewrites.
+
+Use Conventional Commit format with a concrete, user-facing description:
+
+```text
+<type>(<scope>): <specific imperative summary>
+
+<optional 1-2 sentence explanation of why / user-visible impact>
+```
+
+- **Types**:
+  - `feat` → listed under **Features Added**
+  - `fix` → listed under **Issues Fixed**
+  - `perf`, `ui`, `refactor`, `docs`, `ci`, `build` → listed under **Improvements & Changes**
+- **Scopes**: `camera`, `shader`, `encoder`, `photo`, `ui`, `darkroom`, `film`, `pages`, `ci`.
+- **Good examples**:
+  - `feat(camera): add Standard YUV fallback for non-RAW phones and auxiliary lenses`
+  - `fix(camera): preserve device orientation and apply selected aspect ratio crop to saved photos and videos`
+  - `fix(camera): recover automatically from vivo Android 17 error 4 and unknown physical camera IDs`
+- **Avoid vague messages** like `fix bug`, `update files`, or `wip`.
+
+Enable the repository commit template locally:
+
+```bash
+git config commit.template .gitmessage
+```
+

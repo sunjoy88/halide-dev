@@ -67,7 +67,7 @@ jobs:
               files = [f.get("filename", "") for f in data.get("files", [])]
           except Exception:
               files = []
-          watched = ("docs/", "CHANGELOG.md", "tools/sync_pages_release.py", ".github/workflows/release-and-pages.yml")
+          watched = ("docs/", "CHANGELOG.md", "tools/sync_pages_release.py", "tools/generate_release_notes.py", ".github/workflows/release-and-pages.yml")
           print("true" if any(f == w or (w.endswith("/") and f.startswith(w)) for f in files for w in watched) else "false")
           ')
             RUN_PAGES="${CHANGED}"
@@ -86,14 +86,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout repository (SHA-256 compatible)
+      - name: Checkout repository with full tag history (SHA-256 compatible)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rm -rf ./* ./.[!.]* 2>/dev/null || true
-          git -c http.extraHeader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
-            clone --branch "${GITHUB_REF_NAME}" --depth 1 \
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="${AUTH_HEADER}" \
+            clone --branch "${GITHUB_REF_NAME}" \
             "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" .
+          git -c http.extraHeader="${AUTH_HEADER}" fetch --tags --force
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -169,20 +171,16 @@ jobs:
           name: Halide-${{ env.RELEASE_TAG }}-apk
           path: release-assets/Halide-latest.apk
 
-      - name: Prepare release notes from CHANGELOG
+      - name: Prepare release notes from CHANGELOG or commits
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY'
-          import os, re
-          tag = os.environ["RELEASE_TAG"]
-          notes = f"Halide Android RAW camera & 35mm cinema studio ({tag}). Includes arm64-v8a debug APK (minSdk 33 / Android 13+) and SHA-256 checksums."
-          if os.path.exists("CHANGELOG.md"):
-              body = open("CHANGELOG.md", encoding="utf-8").read()
-              m = re.search(rf"^##\s+{re.escape(tag)}\b.*?(?=\n##\s+v|\Z)", body, flags=re.S | re.M)
-              if m:
-                  notes = m.group(0).strip() + "\n\n---\nIncludes arm64-v8a debug APK (`minSdk 33` / Android 13+) and SHA-256 checksums (`checksums-sha256.txt`)."
-          with open("release-notes.md", "w", encoding="utf-8") as f:
-              f.write(notes + "\n")
-          PY
+          python3 tools/generate_release_notes.py \
+            --tag "${RELEASE_TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --changelog CHANGELOG.md \
+            --out release-notes.md
+          cat release-notes.md
 
       - name: Upload release notes artifact for Pages sync
         uses: actions/upload-artifact@v4
@@ -222,15 +220,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository (SHA-256 compatible)
+      - name: Checkout repository with full tag history (SHA-256 compatible)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rm -rf ./* ./.[!.]* 2>/dev/null || true
           TARGET_REF="${GITHUB_REF_NAME:-main}"
-          git -c http.extraHeader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
-            clone --branch "${TARGET_REF}" --depth 1 \
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="${AUTH_HEADER}" \
+            clone --branch "${TARGET_REF}" \
             "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" .
+          git -c http.extraHeader="${AUTH_HEADER}" fetch --tags --force
 
       - name: Download release notes artifact (when built in this run)
         if: needs.release.result == 'success'

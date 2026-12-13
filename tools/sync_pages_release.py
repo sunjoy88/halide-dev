@@ -5,6 +5,11 @@ Reads CHANGELOG.md and (when running in GitHub Actions with GH_TOKEN) merges
 published GitHub Releases so every new release tag, manual release edit, or
 workflow_dispatch release automatically updates docs/index.html,
 docs/changelog.html, and docs/assets/releases.json prior to Pages deployment.
+
+When a release has no explicit CHANGELOG.md section and its GitHub Release body
+is empty or generic boilerplate, commits since the previous tag are inspected
+(via local git history or GitHub Compare API) and grouped into Features Added,
+Issues Fixed, and Improvements & Changes.
 """
 
 from __future__ import annotations
@@ -20,6 +25,17 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+# Allow importing sibling module whether executed as `python3 tools/sync_pages_release.py`
+# or imported directly by unit tests.
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from generate_release_notes import (  # noqa: E402
+    generate_notes_for_tag,
+    is_generic_release_notes,
+)
+
 
 CHANGELOG_START = "<!-- RELEASE_CHANGELOG_START -->"
 CHANGELOG_END = "<!-- RELEASE_CHANGELOG_END -->"
@@ -31,7 +47,7 @@ MAX_DISPLAY_RELEASES = 6
 
 
 def strip_markdown_to_summary(markdown_body: str, max_chars: int = 460) -> str:
-    """Convert bulleted release notes into a concise single-paragraph plain-text summary."""
+    """Convert bulleted/categorized release notes into a concise plain-text summary."""
     lines: list[str] = []
     for raw in markdown_body.splitlines():
         line = raw.strip()
@@ -46,13 +62,14 @@ def strip_markdown_to_summary(markdown_body: str, max_chars: int = 460) -> str:
         line = re.sub(r"\*\*([^*]+)\*\*", r"\1", line)
         line = re.sub(r"__([^_]+)__", r"\1", line)
         line = re.sub(r"(?<!\w)\*([^*]+)\*(?!\w)", r"\1", line)
+        line = re.sub(r"\s*\(`[0-9a-f]{6,12}`\)\s*$", "", line)
         line = line.replace("`", "")
         line = re.sub(r"\s+", " ", line).strip()
         if line:
             lines.append(line)
 
     if not lines:
-        return "Android Camera2 RAW16 and 35mm film studio release."
+        return "See the full release changelog for detailed changes and fixes."
 
     joined = " ".join(
         part if part.endswith((".", "!", "?")) else f"{part}."
@@ -93,32 +110,61 @@ def format_inline_markdown(text: str) -> str:
     return escaped
 
 
-def parse_markdown_bullets(markdown_body: str) -> list[dict[str, Any]]:
-    """Parse top-level and nested markdown bullet lines into structured note items."""
-    items: list[dict[str, Any]] = []
+def parse_markdown_sections(markdown_body: str) -> list[dict[str, Any]]:
+    """Parse markdown body into grouped sections (`### Heading` + bullet/sub-bullet items).
+
+    Returns a list of `{"heading": str, "items": [{"text": str, "subitems": list[str]}]}`.
+    Flat release bodies without `###` subheadings produce a single section with `heading=""`.
+    """
+    sections: list[dict[str, Any]] = []
+    current_heading = ""
+    current_items: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        nonlocal current_items
+        if current_items:
+            sections.append({"heading": current_heading, "items": current_items})
+            current_items = []
+
     for raw in markdown_body.splitlines():
         stripped = raw.strip()
         if not stripped or stripped.startswith("---"):
             continue
         if stripped.lower().startswith("includes arm64-v8a debug apk"):
             continue
-        if re.match(r"^#{1,6}\s+", stripped):
+        # Skip top-level release title lines (`## v0.2.1 — ...`)
+        if re.match(r"^#{1,2}\s+", stripped):
+            continue
+        sub_h = re.match(r"^#{3,6}\s+(.+)$", stripped)
+        if sub_h:
+            flush()
+            current_heading = sub_h.group(1).strip()
             continue
 
         indent = len(raw) - len(raw.lstrip(" \t"))
         bullet_match = re.match(r"^[-*+]\s+(.*)$", stripped)
         if bullet_match:
             text = bullet_match.group(1).strip()
-            if indent >= 2 and items:
-                items[-1]["subitems"].append(text)
+            if indent >= 2 and current_items:
+                current_items[-1]["subitems"].append(text)
             else:
-                items.append({"text": text, "subitems": []})
+                current_items.append({"text": text, "subitems": []})
         else:
-            if items and indent >= 2:
-                items[-1]["text"] = f"{items[-1]['text']} {stripped}".strip()
+            if current_items and indent >= 2:
+                current_items[-1]["text"] = f"{current_items[-1]['text']} {stripped}".strip()
             else:
-                items.append({"text": stripped, "subitems": []})
-    return items
+                current_items.append({"text": stripped, "subitems": []})
+
+    flush()
+    return sections
+
+
+def flatten_section_items(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Flatten categorized sections into a single item list for backwards compatibility."""
+    flat: list[dict[str, Any]] = []
+    for sec in sections:
+        flat.extend(sec.get("items") or [])
+    return flat
 
 
 def parse_changelog(changelog_path: Path) -> list[dict[str, Any]]:
@@ -135,13 +181,15 @@ def parse_changelog(changelog_path: Path) -> list[dict[str, Any]]:
         tag = m.group(1).strip()
         title = (m.group(2) or f"Halide {tag}").strip()
         body = (m.group(3) or "").strip()
+        sections = parse_markdown_sections(body)
         entries.append(
             {
                 "tag": tag,
                 "title": title,
                 "summary": strip_markdown_to_summary(body),
                 "body": body,
-                "items": parse_markdown_bullets(body),
+                "sections": sections,
+                "items": flatten_section_items(sections),
                 "source": "changelog",
             }
         )
@@ -186,13 +234,16 @@ def fetch_github_releases(repo: str, token: str | None) -> list[dict[str, Any]]:
             flags=re.IGNORECASE,
         ).strip()
         body = str(item.get("body") or "").strip()
+        generic = is_generic_release_notes(body)
+        sections = [] if generic else parse_markdown_sections(body)
         releases.append(
             {
                 "tag": tag,
                 "title": title,
-                "summary": strip_markdown_to_summary(body) if body else "",
-                "body": body,
-                "items": parse_markdown_bullets(body) if body else [],
+                "summary": "" if generic else strip_markdown_to_summary(body),
+                "body": "" if generic else body,
+                "sections": sections,
+                "items": flatten_section_items(sections),
                 "publishedAt": str(item.get("published_at") or ""),
                 "url": str(item.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}"),
                 "source": "github",
@@ -207,81 +258,101 @@ def merge_releases(
     repo: str,
     explicit_tag: str | None = None,
     explicit_notes_path: Path | None = None,
+    token: str | None = None,
+    allow_commit_enrichment: bool = True,
 ) -> list[dict[str, Any]]:
-    """Merge GitHub Releases and CHANGELOG.md into a single deduplicated ordered list."""
+    """Merge GitHub Releases and CHANGELOG.md into a single deduplicated ordered list.
+
+    Any release lacking non-generic notes is automatically enriched from commits
+    between the previous tag and that release's tag.
+    """
     changelog_by_tag = {e["tag"]: e for e in changelog_entries}
-    merged: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    def build_entry(
-        tag: str,
-        gh: dict[str, Any] | None = None,
-        cl: dict[str, Any] | None = None,
-        notes_override: str | None = None,
-    ) -> dict[str, Any]:
-        if gh and gh.get("title"):
-            title = gh["title"]
-        elif cl and cl.get("title"):
-            title = cl["title"]
-        else:
-            title = f"Halide {tag} Release"
-
-        if notes_override:
-            summary = strip_markdown_to_summary(notes_override)
-            items = parse_markdown_bullets(notes_override)
-        elif cl and cl.get("items"):
-            summary = cl["summary"]
-            items = cl["items"]
-        elif gh and gh.get("items"):
-            summary = gh["summary"]
-            items = gh["items"]
-        else:
-            summary = f"Halide Android RAW camera & 35mm film studio ({tag})."
-            items = [{"text": summary, "subitems": []}]
-
-        return {
-            "tag": tag,
-            "title": title,
-            "summary": summary,
-            "items": items,
-            "publishedAt": (gh or {}).get("publishedAt", ""),
-            "url": (gh or {}).get("url") or f"https://github.com/{repo}/releases/tag/{tag}",
-        }
+    ordered_tags: list[str] = []
+    gh_by_tag: dict[str, dict[str, Any]] = {}
 
     if explicit_tag:
-        explicit_notes = None
-        explicit_cl = changelog_by_tag.get(explicit_tag)
-        if explicit_notes_path and explicit_notes_path.is_file():
-            explicit_notes = explicit_notes_path.read_text(encoding="utf-8")
-            heading_match = re.search(
-                rf"^##\s+{re.escape(explicit_tag)}\s*[—–-]\s*([^\n]+)$",
-                explicit_notes,
-                flags=re.MULTILINE,
-            )
-            if heading_match and explicit_cl is None:
-                explicit_cl = {
-                    "tag": explicit_tag,
-                    "title": heading_match.group(1).strip(),
-                    "summary": "",
-                    "items": [],
-                }
-        gh_match = next((g for g in gh_entries if g["tag"] == explicit_tag), None)
-        merged.append(build_entry(explicit_tag, gh=gh_match, cl=explicit_cl, notes_override=explicit_notes))
-        seen.add(explicit_tag)
-
+        ordered_tags.append(explicit_tag)
     for gh in gh_entries:
-        tag = gh["tag"]
-        if tag in seen:
-            continue
-        merged.append(build_entry(tag, gh=gh, cl=changelog_by_tag.get(tag)))
-        seen.add(tag)
-
+        t = gh["tag"]
+        gh_by_tag[t] = gh
+        if t not in ordered_tags:
+            ordered_tags.append(t)
     for cl in changelog_entries:
-        tag = cl["tag"]
-        if tag in seen:
-            continue
-        merged.append(build_entry(tag, gh=None, cl=cl))
-        seen.add(tag)
+        t = cl["tag"]
+        if t not in ordered_tags:
+            ordered_tags.append(t)
+
+    merged: list[dict[str, Any]] = []
+    for idx, tag in enumerate(ordered_tags):
+        prev_tag = ordered_tags[idx + 1] if idx + 1 < len(ordered_tags) else None
+        gh = gh_by_tag.get(tag)
+        cl = changelog_by_tag.get(tag)
+
+        notes_override: str | None = None
+        override_title: str | None = None
+        if explicit_tag and tag == explicit_tag and explicit_notes_path and explicit_notes_path.is_file():
+            raw_override = explicit_notes_path.read_text(encoding="utf-8")
+            if not is_generic_release_notes(raw_override):
+                notes_override = raw_override
+                hm = re.search(
+                    rf"^##\s+{re.escape(tag)}\s*[—–-]\s*([^\n]+)$",
+                    raw_override,
+                    flags=re.MULTILINE,
+                )
+                if hm:
+                    override_title = hm.group(1).strip()
+
+        title = ""
+        if override_title:
+            title = override_title
+        elif cl and cl.get("title"):
+            title = cl["title"]
+        elif gh and gh.get("title"):
+            title = gh["title"]
+
+        sections: list[dict[str, Any]] = []
+        summary = ""
+        if notes_override:
+            sections = parse_markdown_sections(notes_override)
+            summary = strip_markdown_to_summary(notes_override)
+        elif cl and cl.get("sections"):
+            sections = cl["sections"]
+            summary = cl["summary"]
+        elif gh and gh.get("sections"):
+            sections = gh["sections"]
+            summary = gh["summary"]
+        elif allow_commit_enrichment:
+            gen_title, gen_md = generate_notes_for_tag(
+                tag=tag,
+                changelog_path=None,
+                repo=repo,
+                prev_tag=prev_tag,
+                token=token,
+                include_footer=False,
+            )
+            sections = parse_markdown_sections(gen_md)
+            summary = strip_markdown_to_summary(gen_md)
+            if not title:
+                title = gen_title
+
+        if not title:
+            title = f"Halide {tag} Updates"
+        if not sections:
+            fallback_line = f"Release {tag} updates and maintenance improvements."
+            sections = [{"heading": "Changes", "items": [{"text": fallback_line, "subitems": []}]}]
+            summary = fallback_line
+
+        merged.append(
+            {
+                "tag": tag,
+                "title": title,
+                "summary": summary,
+                "sections": sections,
+                "items": flatten_section_items(sections),
+                "publishedAt": (gh or {}).get("publishedAt", ""),
+                "url": (gh or {}).get("url") or f"https://github.com/{repo}/releases/tag/{tag}",
+            }
+        )
 
     return merged
 
@@ -340,8 +411,31 @@ def render_changelog_index_html(releases: list[dict[str, Any]]) -> str:
     )
 
 
+def render_notes_list_html(items: list[dict[str, Any]]) -> str:
+    note_lines: list[str] = []
+    for item in items:
+        main_html = format_inline_markdown(str(item.get("text") or ""))
+        subitems = item.get("subitems") or []
+        if subitems:
+            sub_html = "\n".join(
+                f"                <li>{format_inline_markdown(str(sub))}</li>"
+                for sub in subitems
+            )
+            note_lines.append(
+                "            <li>\n"
+                f"              {main_html}\n"
+                "              <ul class=\"release-subnotes\">\n"
+                f"{sub_html}\n"
+                "              </ul>\n"
+                "            </li>"
+            )
+        else:
+            note_lines.append(f"            <li>{main_html}</li>")
+    return "\n".join(note_lines)
+
+
 def render_full_changelog_html(releases: list[dict[str, Any]], repo: str) -> str:
-    """Render full per-release cards with every note item for docs/changelog.html."""
+    """Render full per-release cards with categorized sections for docs/changelog.html."""
     cards: list[str] = []
     for idx, rel in enumerate(releases):
         tag_esc = html.escape(rel["tag"])
@@ -356,27 +450,42 @@ def render_full_changelog_html(releases: list[dict[str, Any]], repo: str) -> str
         latest_badge = '            <span class="release-card__latest">Latest</span>\n' if idx == 0 else ""
         date_html = f'            <span class="release-card__date">{html.escape(date_str)}</span>\n' if date_str else ""
 
-        note_lines: list[str] = []
-        for item in rel.get("items") or []:
-            main_html = format_inline_markdown(str(item.get("text") or ""))
-            subitems = item.get("subitems") or []
-            if subitems:
-                sub_html = "\n".join(
-                    f"                <li>{format_inline_markdown(str(sub))}</li>"
-                    for sub in subitems
-                )
-                note_lines.append(
-                    f"            <li>\n"
-                    f"              {main_html}\n"
-                    f"              <ul class=\"release-subnotes\">\n"
-                    f"{sub_html}\n"
-                    f"              </ul>\n"
-                    f"            </li>"
+        sections = rel.get("sections") or [{"heading": "", "items": rel.get("items") or []}]
+        section_blocks: list[str] = []
+        for sec in sections:
+            sec_items = sec.get("items") or []
+            if not sec_items:
+                continue
+            heading = str(sec.get("heading") or "").strip()
+            notes_html = render_notes_list_html(sec_items)
+            if heading:
+                heading_cls = "release-section__title"
+                low = heading.lower()
+                if "fix" in low or "issue" in low:
+                    heading_cls += " release-section__title--fix"
+                elif "feature" in low or "added" in low:
+                    heading_cls += " release-section__title--feat"
+                section_blocks.append(
+                    "          <div class=\"release-section\">\n"
+                    f"            <h3 class=\"{heading_cls}\">{html.escape(heading)}</h3>\n"
+                    "            <ul class=\"release-notes\">\n"
+                    f"{notes_html}\n"
+                    "            </ul>\n"
+                    "          </div>"
                 )
             else:
-                note_lines.append(f"            <li>{main_html}</li>")
+                section_blocks.append(
+                    "          <ul class=\"release-notes\">\n"
+                    f"{notes_html}\n"
+                    "          </ul>"
+                )
 
-        notes_block = "\n".join(note_lines) if note_lines else f"            <li>{html.escape(rel['summary'])}</li>"
+        body_sections_html = "\n".join(section_blocks) if section_blocks else (
+            "          <ul class=\"release-notes\">\n"
+            f"            <li>{html.escape(rel['summary'])}</li>\n"
+            "          </ul>"
+        )
+
         cards.append(
             f'      <article class="release-card" id="{tag_esc}">\n'
             f'        <header class="release-card__head">\n'
@@ -388,9 +497,7 @@ def render_full_changelog_html(releases: list[dict[str, Any]], repo: str) -> str
             f'          <h2 class="release-card__title">{title_esc}</h2>\n'
             f'        </header>\n'
             f'        <div class="release-card__body">\n'
-            f'          <ul class="release-notes">\n'
-            f'{notes_block}\n'
-            f'          </ul>\n'
+            f'{body_sections_html}\n'
             f'          <footer class="release-card__foot">\n'
             f'            <div class="release-card__links">\n'
             f'              <a class="text-link" href="{apk_url}">Download {tag_esc} APK</a>\n'
@@ -504,6 +611,7 @@ def write_releases_json(json_path: Path, releases: list[dict[str, Any]], repo: s
             "tag": r["tag"],
             "title": r["title"],
             "summary": r["summary"],
+            "sections": r.get("sections", []),
             "items": r.get("items", []),
             "publishedAt": r.get("publishedAt", ""),
             "url": r.get("url", f"https://github.com/{repo}/releases/tag/{r['tag']}"),
@@ -533,10 +641,10 @@ def main() -> int:
     parser.add_argument("--offline", action="store_true", help="Skip GitHub API call and read CHANGELOG.md only")
     args = parser.parse_args()
 
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     changelog_entries = parse_changelog(Path(args.changelog))
     gh_entries: list[dict[str, Any]] = []
     if not args.offline:
-        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if token or os.environ.get("GITHUB_ACTIONS") == "true":
             gh_entries = fetch_github_releases(args.repo, token)
 
@@ -547,6 +655,8 @@ def main() -> int:
         repo=args.repo,
         explicit_tag=args.tag,
         explicit_notes_path=notes_path,
+        token=None if args.offline else token,
+        allow_commit_enrichment=not args.offline,
     )
     if not releases:
         print("No release entries found; leaving docs untouched.")
