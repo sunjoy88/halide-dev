@@ -189,8 +189,15 @@ vec3 falseColorMap(float e) {
 }
 
 void main() {
-    ivec2 cell = ivec2(vUv * uRawSize) & ivec2(~1);
-    vec3 rgb = decodeCell(cell);
+    vec2 rawPos = vUv * uRawSize * 0.5 - 0.5;
+    vec2 cellF = floor(rawPos);
+    vec2 frac = clamp(rawPos - cellF, 0.0, 1.0);
+    ivec2 cell = ivec2(cellF) * 2;
+    vec3 c00 = decodeCell(cell);
+    vec3 c10 = decodeCell(cell + ivec2(2, 0));
+    vec3 c01 = decodeCell(cell + ivec2(0, 2));
+    vec3 c11 = decodeCell(cell + ivec2(2, 2));
+    vec3 rgb = mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
     if (uDenoise > 0.0) {
         float k = clamp(uDenoise, 0.0, 1.0);
         float cL = dot(rgb, vec3(0.2126, 0.7152, 0.0722));

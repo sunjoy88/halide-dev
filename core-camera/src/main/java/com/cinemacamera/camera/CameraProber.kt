@@ -21,14 +21,16 @@ class CameraProber(private val manager: CameraManager) {
     data class Selection(
         val report: ProbeReport,
         val characteristics: CameraCharacteristics?,
-        /** Every usable camera id in ranked order (public RAW first, then public YUV fallback). */
+        /** Every usable camera id in ranked order (public RAW first, then physical RAW and YUV lenses). */
         val rawCandidates: Map<String, CameraCharacteristics> = emptyMap(),
         val hidden: Set<String> = emptySet(),
         /** Subset of [rawCandidates] keys that genuinely support Camera2 RAW_SENSOR. */
         val rawIds: Set<String> = emptySet(),
+        /** Maps advertised physical sub-camera IDs to their public logical parent camera ID. */
+        val physicalParentById: Map<String, String> = emptyMap(),
     )
 
-    fun probe(includeAdvertisedPhysical: Boolean = false): Selection {
+    fun probe(includeAdvertisedPhysical: Boolean = true): Selection {
         val notes = mutableListOf<String>()
         val logicalIds = try {
             manager.cameraIdList.toList()
@@ -38,18 +40,26 @@ class CameraProber(private val manager: CameraManager) {
         }
 
         val physicalIds = mutableMapOf<String, List<String>>()
+        val physicalParentById = mutableMapOf<String, String>()
         val allChars = mutableMapOf<String, CameraCharacteristics>()
         for (id in logicalIds) {
             runCatching {
                 val ch = manager.getCameraCharacteristics(id)
                 allChars[id] = ch
                 val phys = ch.physicalCameraIds.toList()
-                if (phys.isNotEmpty()) physicalIds[id] = phys
+                if (phys.isNotEmpty()) {
+                    physicalIds[id] = phys
+                    phys.forEach { pId ->
+                        if (pId !in logicalIds && pId !in physicalParentById) {
+                            physicalParentById[pId] = id
+                        }
+                    }
+                }
             }.onFailure { notes += "characteristics($id) failed: $it" }
         }
 
-        // Only inspect explicitly advertised physical sub-cameras when opted in;
-        // never blindly probe numeric IDs 0..63 on startup because Android 17 / vivo
+        // Inspect ONLY explicitly advertised physical sub-cameras (ch.physicalCameraIds);
+        // never blindly probe arbitrary numeric IDs 0..63 on startup because Android 17 / vivo
         // CameraService rejects unknown IDs and can transiently drop logical IDs.
         val hiddenIds = mutableListOf<String>()
         if (includeAdvertisedPhysical) {
@@ -74,7 +84,7 @@ class CameraProber(private val manager: CameraManager) {
         fun hasYuv(ch: CameraCharacteristics): Boolean =
             yuvSizes(ch).isNotEmpty()
 
-        // Rank public logical RAW-capable sensors strictly ahead of any hidden physical IDs:
+        // Rank public logical RAW-capable sensors strictly ahead of advertised physical RAW IDs:
         // public logical first, back-facing first, then largest RAW sensor area.
         val rawRanked = allChars.entries
             .filter { hasRaw(it.value) }
@@ -89,16 +99,17 @@ class CameraProber(private val manager: CameraManager) {
 
         val rawIdSet = rawRanked.mapTo(LinkedHashSet()) { it.key }
 
-        // Include public logical YUV-capable cameras that do NOT expose RAW
-        // (covers non-RAW phones as well as non-RAW ultrawide/telephoto/front lenses).
+        // Include BOTH public logical YUV cameras AND advertised physical YUV sub-cameras
+        // (covers non-RAW phones as well as non-RAW physical ultrawide/telephoto lenses like 15mm / 100mm).
         val yuvOnlyRanked = allChars.entries
-            .filter { it.key !in rawIdSet && it.key in logicalIds && hasYuv(it.value) }
+            .filter { it.key !in rawIdSet && hasYuv(it.value) }
             .sortedWith(
-                compareByDescending<Map.Entry<String, CameraCharacteristics>> {
-                    it.value.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
-                }.thenByDescending {
-                    yuvSizes(it.value).maxOfOrNull { s -> s.width.toLong() * s.height } ?: 0L
-                },
+                compareByDescending<Map.Entry<String, CameraCharacteristics>> { it.key in logicalIds }
+                    .thenByDescending {
+                        it.value.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_BACK
+                    }.thenByDescending {
+                        yuvSizes(it.value).maxOfOrNull { s -> s.width.toLong() * s.height } ?: 0L
+                    },
             )
 
         val ranked = rawRanked + yuvOnlyRanked
@@ -170,7 +181,7 @@ class CameraProber(private val manager: CameraManager) {
         Log.i(TAG, "Probe: $report")
         val allCandidates = LinkedHashMap<String, CameraCharacteristics>()
         ranked.forEach { allCandidates[it.key] = it.value }
-        return Selection(report, selected, allCandidates, hiddenIds.toSet(), rawIdSet)
+        return Selection(report, selected, allCandidates, hiddenIds.toSet(), rawIdSet, physicalParentById)
     }
 
     fun rawSizes(ch: CameraCharacteristics) =

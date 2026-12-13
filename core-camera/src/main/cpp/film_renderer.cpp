@@ -17,6 +17,7 @@ uniform int uFlipY;
 uniform int uRotDeg;
 uniform vec4 uTexRange; // xMin, xMax, yMin, yMax
 out vec2 vUv;
+out vec2 vScreenUv;
 void main() {
     vec2 pos;
     if (gl_VertexID == 0) pos = vec2(-1.0, -1.0);
@@ -25,6 +26,7 @@ void main() {
     gl_Position = vec4(pos, 0.0, 1.0);
     vec2 uv = pos * 0.5 + 0.5;
     if (uFlipY == 1) uv.y = 1.0 - uv.y;
+    vScreenUv = uv;
     vec2 zUv = vec2(mix(uTexRange.x, uTexRange.y, uv.x),
                     mix(uTexRange.z, uTexRange.w, uv.y));
     if (uRotDeg == 90) {
@@ -350,6 +352,7 @@ precision highp float;
 precision mediump sampler3D;
 
 in vec2 vUv;
+in vec2 vScreenUv;
 out vec4 fragColor;
 
 uniform sampler2D uLinearTex;
@@ -359,6 +362,7 @@ uniform sampler3D uLut;
 uniform float uLinearScale;
 uniform vec2 uLinearTexel;
 uniform vec2 uOutRes;
+uniform float uDigitalZoom;
 uniform float uSharpen;
 uniform float uDenoise;
 
@@ -460,23 +464,76 @@ float organicGrainSample(vec2 px, float gSize, float seed) {
     return n1 * 0.65 + n2 * 0.35;
 }
 
+// Fast 9-tap hardware-bilinear Catmull-Rom bicubic sampler for crisp digital zoom
+// (eliminates soft/blocky GL_LINEAR pixel stretching at 2x 46mm and pinch zoom) with
+// gentle local neighborhood clamping to prevent specular ringing halos.
+vec3 sampleLinearBicubic(vec2 uv) {
+    if (uDigitalZoom <= 1.05) {
+        return texture(uLinearTex, uv).rgb * uLinearScale;
+    }
+    vec2 texSize = 1.0 / max(uLinearTexel, vec2(1e-6));
+    vec2 samplePos = uv * texSize;
+    vec2 texPos1 = floor(samplePos - 0.5) + 0.5;
+    vec2 f = samplePos - texPos1;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+
+    vec2 w0 = f2 - 0.5 * (f3 + f);
+    vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+    vec2 w3 = 0.5 * (f3 - f2);
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+
+    vec2 w12 = w1 + w2;
+    vec2 offset12 = w2 / max(w12, vec2(1e-5));
+
+    vec2 t0  = clamp((texPos1 - 1.0) * uLinearTexel, vec2(0.0), vec2(1.0));
+    vec2 t12 = clamp((texPos1 + offset12) * uLinearTexel, vec2(0.0), vec2(1.0));
+    vec2 t3  = clamp((texPos1 + 2.0) * uLinearTexel, vec2(0.0), vec2(1.0));
+
+    vec3 c00 = texture(uLinearTex, vec2(t0.x,  t0.y)).rgb;
+    vec3 c10 = texture(uLinearTex, vec2(t12.x, t0.y)).rgb;
+    vec3 c20 = texture(uLinearTex, vec2(t3.x,  t0.y)).rgb;
+
+    vec3 c01 = texture(uLinearTex, vec2(t0.x,  t12.y)).rgb;
+    vec3 c11 = texture(uLinearTex, vec2(t12.x, t12.y)).rgb;
+    vec3 c21 = texture(uLinearTex, vec2(t3.x,  t12.y)).rgb;
+
+    vec3 c02 = texture(uLinearTex, vec2(t0.x,  t3.y)).rgb;
+    vec3 c12 = texture(uLinearTex, vec2(t12.x, t3.y)).rgb;
+    vec3 c22 = texture(uLinearTex, vec2(t3.x,  t3.y)).rgb;
+
+    vec3 row0 = c00 * w0.x + c10 * w12.x + c20 * w3.x;
+    vec3 row1 = c01 * w0.x + c11 * w12.x + c21 * w3.x;
+    vec3 row2 = c02 * w0.x + c12 * w12.x + c22 * w3.x;
+    vec3 res = row0 * w0.y + row1 * w12.y + row2 * w3.y;
+
+    // Soft anti-ringing guard against local cross extrema so high-contrast edges stay clean.
+    vec3 lo = min(c11, min(min(c10, c12), min(c01, c21)));
+    vec3 hi = max(c11, max(max(c10, c12), max(c01, c21)));
+    res = clamp(res, lo * 0.90, hi * 1.10);
+    return max(res, vec3(0.0)) * uLinearScale;
+}
+
 // Gain-aware edge-preserving bilateral denoise in exposure-normalized linear RGB
 // with 3x stronger chroma smoothing (erases high-ISO shadow color blotches while
 // preserving fine luminance edges and intentional film grain added later).
-vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength, float gainScale) {
+vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength, float gainScale, float zoomFactor) {
     float k = clamp(strength, 0.0, 1.0);
     float g = max(gainScale, 0.25);
+    float z = max(zoomFactor, 1.0);
     vec3 scaledCenter = centerRgb * g;
     float cLuma = dot(scaledCenter, vec3(0.2126, 0.7152, 0.0722));
     vec3 cChroma = scaledCenter - vec3(cLuma);
 
     // Thresholds are calibrated in exposure-normalized linear space so shadows stay
     // effectively denoised even when Auto-Key or EV push lifts a dim raw frame.
-    float sigLuma = mix(0.018, 0.075, k) * (0.45 + sqrt(max(cLuma, 0.004)) * 1.35);
+    float zoomLumaGuard = mix(1.0, 0.80, clamp((z - 1.0) * 0.5, 0.0, 1.0));
+    float sigLuma = mix(0.018, 0.075, k) * (0.45 + sqrt(max(cLuma, 0.004)) * 1.35) * zoomLumaGuard;
     float sigChroma = sigLuma * 3.0;
     float inv2L2 = 0.5 / max(sigLuma * sigLuma, 1e-6);
     float inv2C2 = 0.5 / max(sigChroma * sigChroma, 1e-6);
-    float stepMul = mix(1.1, 1.85, k);
+    // Shrink spatial step gently under digital zoom so magnified pixels don't smear into tiles.
+    float stepMul = mix(1.05, 1.65, k) * mix(1.0, 1.0 / sqrt(z), 0.75);
 
     const vec2 offs[8] = vec2[8](
         vec2(-1.0,  0.0), vec2( 1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
@@ -507,26 +564,29 @@ vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength, float gainS
         chromaW += wC;
     }
 
-    float cleanLuma = mix(cLuma, lumaAcc / lumaW, mix(0.40, 0.90, k));
+    float cleanLuma = mix(cLuma, lumaAcc / lumaW, mix(0.40, 0.86, k));
     vec3 cleanChroma = mix(cChroma, chromaAcc / chromaW, mix(0.68, 0.96, k));
     return max((vec3(cleanLuma) + cleanChroma) / g, vec3(0.0));
 }
 
 void main() {
-    vec3 rgb = texture(uLinearTex, vUv).rgb * uLinearScale;
+    vec3 rgb = sampleLinearBicubic(vUv);
 
     if (uDenoise > 0.001) {
         float effGain = (uFilmEnabled == 1) ? max(uFilmScale, 0.25) : 1.0;
-        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise, effGain);
+        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise, effGain, uDigitalZoom);
     }
 
-    if (uSharpen > 0.001) {
-        vec3 n = texture(uLinearTex, vUv + vec2(0.0, -uLinearTexel.y)).rgb * uLinearScale;
-        vec3 s = texture(uLinearTex, vUv + vec2(0.0,  uLinearTexel.y)).rgb * uLinearScale;
-        vec3 w = texture(uLinearTex, vUv + vec2(-uLinearTexel.x, 0.0)).rgb * uLinearScale;
-        vec3 e = texture(uLinearTex, vUv + vec2( uLinearTexel.x, 0.0)).rgb * uLinearScale;
+    // Subtle zoom-adaptive micro-contrast recovery keeps 2x (46mm) crops crisp without haloing.
+    float effSharpen = uSharpen + clamp((uDigitalZoom - 1.05) * 0.22, 0.0, 0.28);
+    if (effSharpen > 0.001) {
+        vec3 n = texture(uLinearTex, clamp(vUv + vec2(0.0, -uLinearTexel.y), vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+        vec3 s = texture(uLinearTex, clamp(vUv + vec2(0.0,  uLinearTexel.y), vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+        vec3 w = texture(uLinearTex, clamp(vUv + vec2(-uLinearTexel.x, 0.0), vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+        vec3 e = texture(uLinearTex, clamp(vUv + vec2( uLinearTexel.x, 0.0), vec2(0.0), vec2(1.0))).rgb * uLinearScale;
         vec3 blur = 0.25 * (n + s + w + e);
-        rgb = max(rgb + (rgb - blur) * uSharpen, vec3(0.0));
+        vec3 detail = clamp((rgb - blur) * effSharpen, -rgb * 0.35, rgb * 0.45 + vec3(0.04));
+        rgb = max(rgb + detail, vec3(0.0));
     }
 
     vec3 outc;
@@ -537,8 +597,8 @@ void main() {
             rgb = vec3(m);
         }
 
-        // Vignette + Scanner Auto-Key & EV
-        vec2 d = vUv * 2.0 - 1.0;
+        // Vignette (evaluated in output-frame UV so framing stays uniform under zoom) + Auto-Key & EV
+        vec2 d = vScreenUv * 2.0 - 1.0;
         float vig = max(0.0, 1.0 - uVignette * dot(d, d));
         vec3 c = max(rgb, vec3(0.0)) * uFilmScale * vig;
 
@@ -567,12 +627,13 @@ void main() {
             outc = baseDisplay;
         }
 
-        // Correlated midtone-weighted grain (bell = 4 * Y * (1 - Y))
+        // Correlated midtone-weighted grain evaluated in output-frame pixels so grain
+        // stays fine and natural instead of magnifying into blocks at 46mm / digital zoom.
         if (uGrain > 0.0001) {
             float Y = clamp(dot(outc, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
             float bell = 4.0 * Y * (1.0 - Y);
             float weight = uGrain * (0.25 + 1.45 * bell) * 2.2;
-            vec2 px = vUv * uOutRes;
+            vec2 px = vScreenUv * uOutRes;
             float gLuma = organicGrainSample(px, uGrainSize, uFrameSeed);
             if (uMono == 1) {
                 outc += vec3(gLuma * weight);
@@ -999,6 +1060,7 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform1f(glGetUniformLocation(compositeProg_, "uLinearScale"), linearScale_);
     glUniform2f(glGetUniformLocation(compositeProg_, "uLinearTexel"), 1.0f / linearW_, 1.0f / linearH_);
     glUniform2f(glGetUniformLocation(compositeProg_, "uOutRes"), float(outPixelW), float(outPixelH));
+    glUniform1f(glGetUniformLocation(compositeProg_, "uDigitalZoom"), std::max(look.digitalZoom, 1.0f));
     glUniform1f(glGetUniformLocation(compositeProg_, "uSharpen"), look.sharpen);
     glUniform1f(glGetUniformLocation(compositeProg_, "uDenoise"), look.denoise);
 

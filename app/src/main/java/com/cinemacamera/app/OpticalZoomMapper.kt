@@ -24,6 +24,8 @@ object OpticalZoomMapper {
         val opticalZoom: Float,
         val equivFocalMm: Int,
         val roleTag: String,
+        /** Native zoom ratio to send to [sensorId] at this stop (1.0f for physical sensors; <1.0f for logical-camera UW). */
+        val baseSensorZoom: Float = 1f,
     ) {
         val zoomLabel: String get() = formatZoomShort(opticalZoom)
     }
@@ -73,7 +75,7 @@ object OpticalZoomMapper {
                 minZoom = 1f,
                 maxZoom = 4f,
                 defaultEquivFocalMm = 24,
-                quickMarks = listOf(1f, 2f, 3f),
+                quickMarks = listOf(1f, 2f),
             )
         }
 
@@ -108,7 +110,7 @@ object OpticalZoomMapper {
             }
         }
 
-        val rawStops = buckets.map { (sensor, eq) ->
+        val baseStops = buckets.map { (sensor, eq) ->
             val ratio = eq / mainEq
             val snappedZoom = snapOpticalZoom(ratio)
             val role = when {
@@ -121,8 +123,28 @@ object OpticalZoomMapper {
                 opticalZoom = snappedZoom,
                 equivFocalMm = eq.roundToInt().coerceIn(8, 600),
                 roleTag = role,
+                baseSensorZoom = 1f,
             )
-        }.sortedBy { it.opticalZoom }
+        }.toMutableList()
+
+        // If no separate physical UW lens was exposed, but a non-RAW logical main camera
+        // natively advertises optical ultrawide via CONTROL_ZOOM_RATIO_RANGE (< 0.85x),
+        // expose that hardware optical ultrawide stop directly.
+        if (baseStops.none { it.opticalZoom < 0.85f }) {
+            val logicalUwHost = scoped.firstOrNull { !it.supportsRaw && it.minZoomRatio in 0.45f..0.84f }
+            if (logicalUwHost != null) {
+                val uwZoom = snapOpticalZoom(logicalUwHost.minZoomRatio)
+                baseStops += OpticalStop(
+                    sensorId = logicalUwHost.id,
+                    opticalZoom = uwZoom,
+                    equivFocalMm = (mainEq * logicalUwHost.minZoomRatio).roundToInt().coerceIn(8, 22),
+                    roleTag = "UW",
+                    baseSensorZoom = logicalUwHost.minZoomRatio,
+                )
+            }
+        }
+
+        val rawStops = baseStops.sortedBy { it.opticalZoom }
 
         val minZoom = rawStops.minOfOrNull { it.opticalZoom } ?: 1f
         val maxOptical = rawStops.maxOfOrNull { it.opticalZoom } ?: 1f
@@ -131,15 +153,20 @@ object OpticalZoomMapper {
         } ?: 4f
         val computedMax = maxOf(
             maxOptical * minOf(topSensorMaxDigital.coerceAtLeast(2f), 4f),
-            if (maxOptical > 1.5f) maxOptical * 2.5f else 5f,
+            if (maxOptical > 1.5f) maxOptical * 2.5f else 4f,
         ).coerceIn(2f, 12f)
 
+        // Build clean, honest quick-lens presets:
+        // - Every real optical lens (e.g. 15mm UW, 23mm Main, 100mm Tele)
+        // - One crisp 2x (46mm) mid-stop when not already an optical lens
+        // - Never synthesize a heavy 5x (115mm) digital crop pill when no optical telephoto exists.
         val quickMarks = buildList {
             rawStops.forEach { add(it.opticalZoom) }
             if (none { abs(it - 1f) < 0.08f }) add(1f)
             if (none { abs(it - 2f) < 0.15f } && computedMax >= 2f) add(2f)
-            if (computedMax >= 4.5f && none { abs(it - 5f) < 0.4f }) add(5f)
-            else if (computedMax >= 3.0f && none { abs(it - 3f) < 0.3f } && size < 4) add(3f)
+            if (maxOptical in 2.5f..3.9f && computedMax >= 5f && none { abs(it - 5f) < 0.4f }) {
+                add(5f)
+            }
         }.distinct().sorted()
 
         return ZoomTopology(
@@ -169,12 +196,16 @@ object OpticalZoomMapper {
         }
 
         if (lockedSensorId != null) {
-            val lockedStop = stops.firstOrNull { it.sensorId == lockedSensorId }
+            val lockedStop = stops.firstOrNull { it.sensorId == lockedSensorId && abs(it.baseSensorZoom - 1f) < 0.05f }
+                ?: stops.firstOrNull { it.sensorId == lockedSensorId }
                 ?: stops.minByOrNull { abs(it.opticalZoom - 1f) }
                 ?: stops.first()
+            val minLockedUi = stops.filter { it.sensorId == lockedStop.sensorId }.minOfOrNull { it.opticalZoom }
+                ?: lockedStop.opticalZoom
             val maxLockedUi = (lockedStop.opticalZoom * 6f).coerceAtMost(topology.maxZoom * 1.5f)
-            val clampedUi = targetUiZoom.coerceIn(lockedStop.opticalZoom, maxOf(lockedStop.opticalZoom, maxLockedUi))
-            val digital = (clampedUi / lockedStop.opticalZoom).coerceAtLeast(1f)
+            val clampedUi = targetUiZoom.coerceIn(minLockedUi, maxOf(minLockedUi, maxLockedUi))
+            val digital = ((clampedUi / lockedStop.opticalZoom) * lockedStop.baseSensorZoom)
+                .coerceAtLeast(minOf(1f, lockedStop.baseSensorZoom))
             return ResolvedZoom(
                 targetSensorId = lockedStop.sensorId,
                 sensorDigitalZoom = digital,
@@ -185,7 +216,8 @@ object OpticalZoomMapper {
 
         val clampedUi = targetUiZoom.coerceIn(topology.minZoom, topology.maxZoom)
         val chosen = stops.lastOrNull { it.opticalZoom <= clampedUi + SWITCH_EPSILON } ?: stops.first()
-        val digital = (clampedUi / chosen.opticalZoom).coerceAtLeast(1f)
+        val digital = ((clampedUi / chosen.opticalZoom) * chosen.baseSensorZoom)
+            .coerceAtLeast(minOf(1f, chosen.baseSensorZoom))
         return ResolvedZoom(
             targetSensorId = chosen.sensorId,
             sensorDigitalZoom = digital,

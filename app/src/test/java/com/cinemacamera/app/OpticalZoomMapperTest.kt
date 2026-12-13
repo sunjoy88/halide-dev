@@ -119,4 +119,52 @@ class OpticalZoomMapperTest {
         // Tele (YUV) preserved
         assertEquals("4", topo.stops[2].sensorId)
     }
+
+    @Test
+    fun `single rear sensor caps synthetic quick presets at 2x and never synthesizes 5x digital crop`() {
+        val singleMain = listOf(
+            makeSensor("0", hidden = false, focalMm = 6.2f, sensorW = 9.3f, sensorH = 7.0f, maxDigitalZoom = 10f),
+        )
+        val topo = OpticalZoomMapper.buildTopology(singleMain, activeSensorId = "0")
+        assertEquals(listOf(1f, 2f), topo.quickMarks)
+    }
+
+    @Test
+    fun `vivo triple-lens physical setup produces 15mm, 23mm, 46mm, and 100mm native optical presets`() {
+        // Simulates Vivo 300FE: logical main "0" (~23mm), physical UW "2" (~15mm), physical Tele "3" (~100mm)
+        val sensors = listOf(
+            makeSensor("0", hidden = false, focalMm = 6.2f, sensorW = 9.3f, sensorH = 7.0f, supportsRaw = true),
+            makeSensor("2", hidden = true, focalMm = 2.2f, sensorW = 5.12f, sensorH = 3.84f, supportsRaw = false),
+            makeSensor("3", hidden = true, focalMm = 18.5f, sensorW = 6.4f, sensorH = 4.8f, supportsRaw = false),
+        )
+        val topo = OpticalZoomMapper.buildTopology(sensors, activeSensorId = "0")
+        assertEquals(3, topo.stops.size)
+        assertEquals(4, topo.quickMarks.size)
+        assertEquals("2", topo.stops[0].sensorId)
+        assertEquals("0", topo.stops[1].sensorId)
+        assertEquals("3", topo.stops[2].sensorId)
+
+        // Selecting UW (15mm) or Tele (100mm) uses 1.0x native optical resolution with zero digital crop.
+        val uw = OpticalZoomMapper.resolveZoom(topo, topo.stops[0].opticalZoom)
+        assertEquals("2", uw.targetSensorId)
+        assertEquals(1.0f, uw.sensorDigitalZoom, 1e-3f)
+
+        val tele = OpticalZoomMapper.resolveZoom(topo, topo.stops[2].opticalZoom)
+        assertEquals("3", tele.targetSensorId)
+        assertEquals(1.0f, tele.sensorDigitalZoom, 1e-3f)
+    }
+
+    @Test
+    fun `logical YUV camera with sub-1x zoom range exposes hardware optical ultrawide stop`() {
+        val logicalYuv = listOf(
+            makeSensor("0", hidden = false, focalMm = 6.2f, sensorW = 9.3f, sensorH = 7.0f, supportsRaw = false)
+                .copy(minZoomRatio = 0.6f),
+        )
+        val topo = OpticalZoomMapper.buildTopology(logicalYuv, activeSensorId = "0")
+        assertEquals(2, topo.stops.size)
+        assertEquals(0.6f, topo.stops[0].opticalZoom, 0.05f)
+        val uwResolved = OpticalZoomMapper.resolveZoom(topo, 0.6f)
+        assertEquals("0", uwResolved.targetSensorId)
+        assertEquals(0.6f, uwResolved.sensorDigitalZoom, 0.02f)
+    }
 }

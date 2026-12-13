@@ -30,6 +30,8 @@ data class SensorInfo(
     val aperture: Float = 0f,
     /** True when the sensor provides Camera2 RAW_SENSOR (16-bit Bayer); false for Standard YUV fallback. */
     val supportsRaw: Boolean = true,
+    /** Public logical camera ID advertising this physical sub-camera (for OutputConfiguration.setPhysicalCameraId). */
+    val logicalParentId: String? = null,
 ) {
     val label: String
         get() = buildString {

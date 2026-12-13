@@ -164,9 +164,11 @@ class Camera2Engine @Inject constructor(
     }
 
     private var allChars = mapOf<String, CameraCharacteristics>()
+    private var physicalParentById = mapOf<String, String>()
     private var characteristics: CameraCharacteristics? = null
     private var probeReport: ProbeReport? = null
     @Volatile private var device: CameraDevice? = null
+    @Volatile private var activePhysicalStreamId: String? = null
     @Volatile private var deviceClosedDeferred: CompletableDeferred<Unit>? = null
     @Volatile private var session: CameraCaptureSession? = null
     @Volatile private var rawReader: ImageReader? = null
@@ -416,9 +418,16 @@ class Camera2Engine @Inject constructor(
             probeReport = sel.report
             characteristics = sel.characteristics
             allChars = sel.rawCandidates
+            physicalParentById = sel.physicalParentById
 
             _sensors.value = sel.rawCandidates.map { (id, ch) ->
-                buildSensorInfo(id, ch, hidden = id in sel.hidden, supportsRaw = id in sel.rawIds)
+                buildSensorInfo(
+                    id = id,
+                    ch = ch,
+                    hidden = id in sel.hidden,
+                    supportsRaw = id in sel.rawIds,
+                    logicalParentId = sel.physicalParentById[id],
+                )
             }
 
             val defaultSensor = _sensors.value.firstOrNull()
@@ -455,6 +464,7 @@ class Camera2Engine @Inject constructor(
         ch: CameraCharacteristics,
         hidden: Boolean,
         supportsRaw: Boolean,
+        logicalParentId: String? = physicalParentById[id],
     ): SensorInfo {
         val facing = when (ch.get(CameraCharacteristics.LENS_FACING)) {
             CameraMetadata.LENS_FACING_BACK -> "BACK"
@@ -506,7 +516,25 @@ class Camera2Engine @Inject constructor(
             maxDigitalZoom = (zoomRange?.upper ?: 4f).coerceAtLeast(1f),
             aperture = apertures?.firstOrNull() ?: 0f,
             supportsRaw = supportsRaw,
+            logicalParentId = logicalParentId,
         )
+    }
+
+    private fun currentZoomSplit(requested: Float = dynZoom): CameraLifecyclePolicy.ZoomSplit {
+        val sensor = activeSensor
+        val isRaw = sensor?.supportsRaw != false
+        val zoomRange = characteristics?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+        return CameraLifecyclePolicy.resolveZoomSplit(
+            requestedZoom = requested,
+            isRawStream = isRaw,
+            isPhysicalBoundOnLogicalParent = activePhysicalStreamId != null,
+            hardwareZoomMin = zoomRange?.lower ?: sensor?.minZoomRatio ?: 1f,
+            hardwareZoomMax = zoomRange?.upper ?: sensor?.maxDigitalZoom ?: 1f,
+        )
+    }
+
+    private fun pushDigitalZoomToNative() {
+        NativePipeline.setDigitalZoom(currentZoomSplit().gpuDigitalZoom)
     }
 
     /** Largest capture size that still fits the ring comfortably (open gate preferred). */
@@ -634,7 +662,7 @@ class Camera2Engine @Inject constructor(
             }
             pushLook()
             pushFilmLookIfPresent(pushLut = reinitializedNative)
-            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+            pushDigitalZoomToNative()
             openAndConfigure(gen)
         }
     }
@@ -643,8 +671,15 @@ class Camera2Engine @Inject constructor(
         val sel = runCatching { CameraProber(manager).probe() }.getOrNull() ?: return
         probeReport = sel.report
         allChars = sel.rawCandidates
+        physicalParentById = sel.physicalParentById
         _sensors.value = sel.rawCandidates.map { (id, ch) ->
-            buildSensorInfo(id, ch, hidden = id in sel.hidden, supportsRaw = id in sel.rawIds)
+            buildSensorInfo(
+                id = id,
+                ch = ch,
+                hidden = id in sel.hidden,
+                supportsRaw = id in sel.rawIds,
+                logicalParentId = sel.physicalParentById[id],
+            )
         }
     }
 
@@ -717,8 +752,8 @@ class Camera2Engine @Inject constructor(
             if (!nativeReady) return false
             pushLook()
             pushFilmLookIfPresent(pushLut = true)
-            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
         }
+        pushDigitalZoomToNative()
         pushPreviewRotation()
         return true
     }
@@ -775,6 +810,12 @@ class Camera2Engine @Inject constructor(
                         return
                     }
                     val isHiddenId = id !in liveIds
+                    val logicalParentId = if (isHiddenId) {
+                        physicalParentById[id]?.takeIf { it in liveIds }
+                            ?: report.physicalIds.entries.firstOrNull { id in it.value && it.key in liveIds }?.key
+                    } else {
+                        null
+                    }
                     try {
                         // Require a LIVE getCameraCharacteristics(id) response right before openCamera.
                         // Falling back to a stale cached map would immediately fail inside openCamera()
@@ -786,37 +827,98 @@ class Camera2Engine @Inject constructor(
                             continue
                         }
 
-                        val (dev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
-                            openCamera(id)
-                        }
-                        if (intentionallyClosing || gen != streamGen.get()) {
-                            runCatching { dev.close() }
-                            _state.value = EngineState(EnginePhase.IDLE)
-                            return
-                        }
-                        device = dev
-                        deviceClosedDeferred = closedSignal
-                        try {
-                            withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
-                                configureSession(dev)
-                            }
-                        } catch (cfgErr: Exception) {
-                            if (cfgErr is CancellationException && cfgErr !is TimeoutCancellationException) throw cfgErr
-                            // Runtime RAW->YUV rescue on public cameras when RAW session config fails completely.
-                            val wasRaw = activeSensor?.supportsRaw == true
-                            if (wasRaw && !isHiddenId && CameraProber(manager).yuvSizes(ch).isNotEmpty()) {
-                                Log.w(TAG, "RAW session failed on public camera $id (${cfgErr.message}); retrying in Standard YUV mode")
-                                if (reconcileSensorForId(id, ch, forceYuv = true)) {
+                        // On Android 14-17 (including Vivo HALs), directly calling openCamera(physId)
+                        // on an advertised physical sub-camera can fail with "unknown device" or error 4.
+                        // Prefer opening the public logical parent and binding OutputConfiguration with
+                        // setPhysicalCameraId(id), falling back to direct openCamera(id) if unsupported.
+                        var opened = false
+                        var physicalBindErr: Exception? = null
+                        if (isHiddenId && logicalParentId != null) {
+                            try {
+                                val (parentDev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
+                                    openCamera(logicalParentId)
+                                }
+                                if (intentionallyClosing || gen != streamGen.get()) {
+                                    runCatching { parentDev.close() }
+                                    _state.value = EngineState(EnginePhase.IDLE)
+                                    return
+                                }
+                                device = parentDev
+                                deviceClosedDeferred = closedSignal
+                                activePhysicalStreamId = id
+                                pushDigitalZoomToNative()
+                                try {
                                     withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
-                                        configureSession(dev)
+                                        configureSession(parentDev, physicalCameraId = id)
+                                    }
+                                    opened = true
+                                } catch (cfgErr: Exception) {
+                                    if (cfgErr is CancellationException && cfgErr !is TimeoutCancellationException) throw cfgErr
+                                    val wasRaw = activeSensor?.supportsRaw == true
+                                    if (wasRaw && CameraProber(manager).yuvSizes(ch).isNotEmpty()) {
+                                        Log.w(TAG, "Physical RAW stream $id on parent $logicalParentId failed (${cfgErr.message}); retrying YUV")
+                                        if (reconcileSensorForId(id, ch, forceYuv = true)) {
+                                            withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                                                configureSession(parentDev, physicalCameraId = id)
+                                            }
+                                            opened = true
+                                        } else {
+                                            throw cfgErr
+                                        }
+                                    } else {
+                                        throw cfgErr
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                                physicalBindErr = e
+                                Log.w(TAG, "Physical stream $id via logical parent $logicalParentId failed (${e.message}); trying direct open")
+                                activePhysicalStreamId = null
+                                runCatching { session?.close() }; session = null
+                                closeDevice()
+                                runCatching { rawReader?.close() }; rawReader = null
+                                runCatching { dummyReader?.close() }; dummyReader = null
+                                // Restore sensor metadata before direct open attempt if YUV rescue toggled it
+                                reconcileSensorForId(id, ch)
+                            }
+                        }
+
+                        if (!opened) {
+                            activePhysicalStreamId = null
+                            pushDigitalZoomToNative()
+                            val (dev, closedSignal) = withTimeout(CameraLifecyclePolicy.OPEN_CAMERA_TIMEOUT_MS) {
+                                openCamera(id)
+                            }
+                            if (intentionallyClosing || gen != streamGen.get()) {
+                                runCatching { dev.close() }
+                                _state.value = EngineState(EnginePhase.IDLE)
+                                return
+                            }
+                            device = dev
+                            deviceClosedDeferred = closedSignal
+                            try {
+                                withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                                    configureSession(dev, physicalCameraId = null)
+                                }
+                            } catch (cfgErr: Exception) {
+                                if (cfgErr is CancellationException && cfgErr !is TimeoutCancellationException) throw cfgErr
+                                // Runtime RAW->YUV rescue when RAW session config fails completely.
+                                val wasRaw = activeSensor?.supportsRaw == true
+                                if (wasRaw && CameraProber(manager).yuvSizes(ch).isNotEmpty()) {
+                                    Log.w(TAG, "RAW session failed on camera $id (${cfgErr.message}); retrying in Standard YUV mode")
+                                    if (reconcileSensorForId(id, ch, forceYuv = true)) {
+                                        withTimeout(CameraLifecyclePolicy.CONFIGURE_SESSION_TIMEOUT_MS) {
+                                            configureSession(dev, physicalCameraId = null)
+                                        }
+                                    } else {
+                                        throw cfgErr
                                     }
                                 } else {
-                                    throw cfgErr
+                                    throw physicalBindErr ?: cfgErr
                                 }
-                            } else {
-                                throw cfgErr
                             }
                         }
+
                         if (intentionallyClosing || gen != streamGen.get()) {
                             stopStreamInternal()
                             _state.value = EngineState(EnginePhase.IDLE)
@@ -835,6 +937,7 @@ class Camera2Engine @Inject constructor(
                         return
                     } catch (e: CancellationException) {
                         if (e !is TimeoutCancellationException) {
+                            activePhysicalStreamId = null
                             runCatching { session?.close() }; session = null
                             closeDevice()
                             runCatching { rawReader?.close() }; rawReader = null
@@ -843,6 +946,7 @@ class Camera2Engine @Inject constructor(
                         }
                         lastErr = e
                         Log.w(TAG, "open/configure $id attempt=$attempt timed out", e)
+                        activePhysicalStreamId = null
                         runCatching { session?.close() }; session = null
                         closeDevice()
                         runCatching { rawReader?.close() }; rawReader = null
@@ -854,6 +958,7 @@ class Camera2Engine @Inject constructor(
                             blockedHiddenIds.add(id)
                             Log.w(TAG, "Marking hidden physical camera $id unavailable; falling back to public camera")
                         }
+                        activePhysicalStreamId = null
                         runCatching { session?.close() }; session = null
                         closeDevice()
                         runCatching { rawReader?.close() }; rawReader = null
@@ -955,6 +1060,8 @@ class Camera2Engine @Inject constructor(
         afAutoReturnJob?.cancel(); afAutoReturnJob = null
         cancelRamps()
         stopSequence()
+        val failedPhysicalId = activePhysicalStreamId
+        activePhysicalStreamId = null
         session = null
         device = null
         deviceClosedDeferred = null
@@ -976,14 +1083,15 @@ class Camera2Engine @Inject constructor(
         // If a hidden physical camera crashed mid-stream (e.g. vivo Android 17 error 4),
         // blacklist it for this session so recovery moves cleanly onto its public logical camera.
         val report = probeReport
-        if (failedCameraId != null &&
+        val effectiveFailedId = failedPhysicalId ?: failedCameraId
+        if (effectiveFailedId != null &&
             report != null &&
-            failedCameraId !in report.logicalIds &&
+            effectiveFailedId !in report.logicalIds &&
             (errorCode == CameraDevice.StateCallback.ERROR_CAMERA_DEVICE ||
                 errorCode == CameraDevice.StateCallback.ERROR_CAMERA_SERVICE)
         ) {
-            blockedHiddenIds.add(failedCameraId)
-            Log.w(TAG, "Hidden physical camera $failedCameraId reset (error=$errorCode); switching to public fallback")
+            blockedHiddenIds.add(effectiveFailedId)
+            Log.w(TAG, "Hidden physical camera $effectiveFailedId reset (error=$errorCode); switching to public fallback")
         }
 
         val recoverable = errorCode != null && CameraLifecyclePolicy.isRecoverableRuntimeError(errorCode)
@@ -1060,7 +1168,7 @@ class Camera2Engine @Inject constructor(
         }
     }
 
-    private suspend fun configureSession(dev: CameraDevice) {
+    private suspend fun configureSession(dev: CameraDevice, physicalCameraId: String? = null) {
         val (_, fh) = ensureThreadsAlive()
         val isRaw = activeSensor?.supportsRaw != false
         runCatching { rawReader?.close() }
@@ -1104,6 +1212,10 @@ class Camera2Engine @Inject constructor(
         }, fh)
         rawReader = reader
 
+        fun makeOutput(surface: Surface): OutputConfiguration = OutputConfiguration(surface).apply {
+            if (physicalCameraId != null) setPhysicalCameraId(physicalCameraId)
+        }
+
         runCatching { dummyReader?.close() }; dummyReader = null
         if (isRaw) {
             // The viewfinder renders from the RAW stream via GL, so no HAL preview
@@ -1117,18 +1229,18 @@ class Camera2Engine @Inject constructor(
             session = try {
                 createSessionForOutputs(
                     dev,
-                    listOf(OutputConfiguration(reader.surface), OutputConfiguration(dummy.surface)),
+                    listOf(makeOutput(reader.surface), makeOutput(dummy.surface)),
                 )
             } catch (e: Exception) {
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
                 Log.w(TAG, "RAW+PRIVATE session configure failed (${e.message}); retrying RAW-only")
                 runCatching { dummyReader?.close() }; dummyReader = null
-                createSessionForOutputs(dev, listOf(OutputConfiguration(reader.surface)))
+                createSessionForOutputs(dev, listOf(makeOutput(reader.surface)))
             }
         } else {
             // Standard YUV fallback runs cleanly with a single YUV_420_888 target surface
             // compatible with LEGACY, LIMITED, FULL, and LEVEL_3 hardware levels.
-            session = createSessionForOutputs(dev, listOf(OutputConfiguration(reader.surface)))
+            session = createSessionForOutputs(dev, listOf(makeOutput(reader.surface)))
         }
         updateRepeatingNow()
     }
@@ -1375,9 +1487,14 @@ class Camera2Engine @Inject constructor(
             }
         }
 
+        // Single-source zoom routing: only send CONTROL_ZOOM_RATIO on directly opened
+        // Standard YUV streams (unlocking HAL optical/in-sensor zoom with zero GPU double-zoom).
+        // RAW16 streams and logical-parent physical streams keep CONTROL_ZOOM_RATIO at 1.0x
+        // and perform clean Catmull-Rom bicubic zoom in the GPU composite pass.
         val zoomRange = ch.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
-        if (zoomRange != null) {
-            val clampedZoom = dynZoom.coerceIn(zoomRange.lower, zoomRange.upper)
+        val zoomSplit = currentZoomSplit()
+        if (zoomRange != null && !isRaw && activePhysicalStreamId == null) {
+            val clampedZoom = zoomSplit.hardwareZoom.coerceIn(zoomRange.lower, zoomRange.upper)
             if (clampedZoom != 1f || zoomRange.lower > 1f) {
                 b.set(CaptureRequest.CONTROL_ZOOM_RATIO, clampedZoom)
             }
@@ -1454,7 +1571,7 @@ class Camera2Engine @Inject constructor(
                 // Native init resets render-thread state; resend the look/IDT.
                 pushLook()
                 pushFilmLookIfPresent()
-                NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+                pushDigitalZoomToNative()
                 pushPreviewRotation()
                 openAndConfigure(gen)
             } else {
@@ -1598,9 +1715,9 @@ class Camera2Engine @Inject constructor(
     }
 
     override fun setZoomRatio(ratio: Float) {
-        val clamped = ratio.coerceIn(0.5f, 16f)
+        val clamped = ratio.coerceIn(0.4f, 16f)
         dynZoom = clamped
-        NativePipeline.setDigitalZoom(clamped.coerceAtLeast(1f))
+        pushDigitalZoomToNative()
         val now = System.nanoTime()
         if (now - lastZoomRequestNs >= 45_000_000L) {
             lastZoomRequestNs = now
@@ -1611,7 +1728,7 @@ class Camera2Engine @Inject constructor(
     override fun startZoomRamp(fromRatio: Float, toRatio: Float, durationMs: Long) {
         runRamp(durationMs) { t ->
             dynZoom = fromRatio + (toRatio - fromRatio) * smooth(t)
-            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+            pushDigitalZoomToNative()
         } onDone { /* keep final zoom in dynZoom */ }
     }
 
@@ -1706,7 +1823,7 @@ class Camera2Engine @Inject constructor(
         values[AutoTrackKind.SHUTTER_NS]?.let { dynShutterNs = it.toLong() }
         values[AutoTrackKind.ZOOM]?.let {
             dynZoom = it.toFloat()
-            NativePipeline.setDigitalZoom(dynZoom.coerceAtLeast(1f))
+            pushDigitalZoomToNative()
         }
     }
 
@@ -1945,6 +2062,7 @@ class Camera2Engine @Inject constructor(
         afAutoReturnJob?.cancel(); afAutoReturnJob = null
         val s = session
         session = null
+        activePhysicalStreamId = null
         if (s != null) {
             runCatching { s.stopRepeating() }
             runCatching { s.abortCaptures() }

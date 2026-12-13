@@ -391,4 +391,58 @@ class CameraLifecyclePolicyTest {
         val err4 = IllegalStateException("open error 4")
         assertTrue(CameraLifecyclePolicy.shouldReprobeOnError(err4))
     }
+
+    @Test
+    fun `resolveZoomSplit prevents Camera2 and GPU double-zoom across RAW, YUV, and physical-bound streams`() {
+        // RAW16 stream: Camera2 CONTROL_ZOOM_RATIO stays at 1.0x; GPU handles 2.0x bicubic crop.
+        val raw2x = CameraLifecyclePolicy.resolveZoomSplit(
+            requestedZoom = 2.0f,
+            isRawStream = true,
+            hardwareZoomMin = 0.6f,
+            hardwareZoomMax = 10.0f,
+        )
+        assertEquals(1.0f, raw2x.hardwareZoom, 1e-4f)
+        assertEquals(2.0f, raw2x.gpuDigitalZoom, 1e-4f)
+
+        // Standard YUV stream within HAL range: hardware handles 2.0x; GPU stays at 1.0x (zero double-zoom).
+        val yuv2x = CameraLifecyclePolicy.resolveZoomSplit(
+            requestedZoom = 2.0f,
+            isRawStream = false,
+            hardwareZoomMin = 0.6f,
+            hardwareZoomMax = 10.0f,
+        )
+        assertEquals(2.0f, yuv2x.hardwareZoom, 1e-4f)
+        assertEquals(1.0f, yuv2x.gpuDigitalZoom, 1e-4f)
+
+        // Standard YUV logical ultrawide (0.6x): hardware handles 0.6x; GPU stays 1.0x.
+        val yuvUw = CameraLifecyclePolicy.resolveZoomSplit(
+            requestedZoom = 0.6f,
+            isRawStream = false,
+            hardwareZoomMin = 0.6f,
+            hardwareZoomMax = 10.0f,
+        )
+        assertEquals(0.6f, yuvUw.hardwareZoom, 1e-4f)
+        assertEquals(1.0f, yuvUw.gpuDigitalZoom, 1e-4f)
+
+        // Standard YUV past HAL upper bound: hardware saturates at max, GPU takes only residual ratio.
+        val yuvPastMax = CameraLifecyclePolicy.resolveZoomSplit(
+            requestedZoom = 12.0f,
+            isRawStream = false,
+            hardwareZoomMin = 0.6f,
+            hardwareZoomMax = 10.0f,
+        )
+        assertEquals(10.0f, yuvPastMax.hardwareZoom, 1e-4f)
+        assertEquals(1.2f, yuvPastMax.gpuDigitalZoom, 1e-4f)
+
+        // Physical sub-camera bound through logical parent: keep parent CONTROL_ZOOM_RATIO at 1.0x.
+        val physBound = CameraLifecyclePolicy.resolveZoomSplit(
+            requestedZoom = 1.5f,
+            isRawStream = false,
+            isPhysicalBoundOnLogicalParent = true,
+            hardwareZoomMin = 0.6f,
+            hardwareZoomMax = 10.0f,
+        )
+        assertEquals(1.0f, physBound.hardwareZoom, 1e-4f)
+        assertEquals(1.5f, physBound.gpuDigitalZoom, 1e-4f)
+    }
 }

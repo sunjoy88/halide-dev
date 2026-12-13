@@ -250,6 +250,43 @@ object CameraLifecyclePolicy {
         if (supportsRaw) requested else com.cinemacamera.domain.OutputMode.VIDEO
 
     /**
+     * Single-source zoom split between Camera2 `CONTROL_ZOOM_RATIO` and the GPU
+     * composite digital crop so the two never multiply together (preventing 4x-at-2x
+     * and 25x-at-5x double-zoom pixelation).
+     */
+    data class ZoomSplit(
+        val hardwareZoom: Float,
+        val gpuDigitalZoom: Float,
+    )
+
+    fun resolveZoomSplit(
+        requestedZoom: Float,
+        isRawStream: Boolean,
+        isPhysicalBoundOnLogicalParent: Boolean = false,
+        hardwareZoomMin: Float = 1f,
+        hardwareZoomMax: Float = 1f,
+    ): ZoomSplit {
+        val req = requestedZoom.coerceIn(0.4f, 16f)
+        // RAW16 sensor buffers are not cropped by CONTROL_ZOOM_RATIO (and setting it can
+        // trigger unwanted logical lens swaps or glitch exposure), while physical streams
+        // bound through a logical parent must leave parent CONTROL_ZOOM_RATIO at 1.0x.
+        if (isRawStream || isPhysicalBoundOnLogicalParent) {
+            return ZoomSplit(
+                hardwareZoom = 1f,
+                gpuDigitalZoom = req.coerceAtLeast(1f),
+            )
+        }
+        val minH = hardwareZoomMin.coerceAtLeast(0.4f)
+        val maxH = hardwareZoomMax.coerceAtLeast(minH)
+        val hw = req.coerceIn(minH, maxH)
+        val residualGpu = if (req > maxH + 0.001f) (req / maxH).coerceAtLeast(1f) else 1f
+        return ZoomSplit(
+            hardwareZoom = hw,
+            gpuDigitalZoom = residualGpu,
+        )
+    }
+
+    /**
      * Chooses a HAL-supported AE target FPS range for [targetFps] without forcing an
      * unadvertised fixed `[fps, fps]` range (which causes `ERROR_CAMERA_DEVICE = 4`
      * on several vivo/MediaTek LEVEL_3 cameras).
