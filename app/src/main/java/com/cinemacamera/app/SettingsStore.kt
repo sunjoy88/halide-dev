@@ -14,6 +14,7 @@ import com.cinemacamera.domain.NoiseReductionLevel
 import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.ProcessingToggles
 import com.cinemacamera.domain.SlateInfo
+import com.cinemacamera.domain.StabilizationMode
 import com.cinemacamera.domain.VideoCodec
 import com.cinemacamera.domain.WatermarkSettings
 import com.cinemacamera.domain.WatermarkTheme
@@ -139,6 +140,7 @@ class SettingsStore @Inject constructor(
         put("wbWarmthOffset", s.wbWarmthOffset.toDouble())
         put("flashMode", s.flashMode.name)
         put("noiseReductionLevel", s.noiseReductionLevel.name)
+        put("stabilizationMode", s.stabilizationMode.name)
         put("watermark", JSONObject().apply {
             put("enabled", s.watermark.enabled)
             put("theme", s.watermark.theme.name)
@@ -222,6 +224,12 @@ class SettingsStore @Inject constructor(
                 NoiseReductionLevel.MEDIUM
             } else {
                 defaults.noiseReductionLevel
+            },
+            stabilizationMode = if (o.has("stabilizationMode")) {
+                runCatching { StabilizationMode.valueOf(o.optString("stabilizationMode")) }
+                    .getOrDefault(defaults.stabilizationMode)
+            } else {
+                defaults.stabilizationMode
             },
             watermark = WatermarkSettings(
                 enabled = wm?.optBoolean("enabled", defaults.watermark.enabled) ?: defaults.watermark.enabled,

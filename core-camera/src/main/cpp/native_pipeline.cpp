@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -80,11 +82,198 @@ bool g_stillDone = false;
 bool g_stillOk = false;
 float g_stillCropAspect = 0.0f;
 bool g_stillWantRaw = false;
+int g_stillBurstFrames = 1;
+bool g_stillEnableHdrStack = false;
 std::vector<uint8_t> g_stillRgba;
 std::vector<uint8_t> g_stillRawCopy;
 int g_stillW = 0;
 int g_stillH = 0;
 SrcCfg g_stillRawCfg;
+
+// Per-frame gyroscope shake metadata ring (timestampNs -> angular velocity rad/s)
+// used by the lucky-frame anchor selector during burst still capture.
+struct FrameShakeEntry {
+    int64_t ts = 0;
+    float shake = 0.0f;
+};
+constexpr int kShakeRingSize = 16;
+std::mutex g_shakeM;
+FrameShakeEntry g_shakeRing[kShakeRingSize];
+int g_shakeHead = 0;
+float g_lastKnownShake = 0.0f;
+
+float lookupFrameShake(int64_t ts) {
+    std::lock_guard<std::mutex> l(g_shakeM);
+    int64_t bestDiff = INT64_MAX;
+    float bestShake = g_lastKnownShake;
+    for (int i = 0; i < kShakeRingSize; ++i) {
+        if (g_shakeRing[i].ts == 0) continue;
+        int64_t diff = std::llabs(g_shakeRing[i].ts - ts);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestShake = g_shakeRing[i].shake;
+        }
+    }
+    return bestShake;
+}
+
+constexpr int kProxyW = 96;
+constexpr int kProxyH = 72;
+
+// Extract a fast 96x72 normalized luma thumbnail from RAW16 or YUV420 for burst scoring & alignment.
+void extractLumaProxy(const uint8_t* frame, const SrcCfg& s,
+                      float effBlack, float effWhite,
+                      float outProxy[kProxyW * kProxyH]) {
+    if (!frame || s.w < 4 || s.h < 4) {
+        memset(outProxy, 0, sizeof(float) * kProxyW * kProxyH);
+        return;
+    }
+    if (s.format == RingBuffer::FORMAT_YUV420) {
+        for (int py = 0; py < kProxyH; ++py) {
+            const int y = (py * s.h) / kProxyH;
+            const uint8_t* row = frame + (size_t)y * (size_t)s.w;
+            for (int px = 0; px < kProxyW; ++px) {
+                const int x = (px * s.w) / kProxyW;
+                outProxy[py * kProxyW + px] = float(row[x]) * (1.0f / 255.0f);
+            }
+        }
+    } else {
+        const uint16_t* raw = reinterpret_cast<const uint16_t*>(frame);
+        const int gx = (s.cfa == 0 || s.cfa == 3) ? 1 : 0;
+        const float inv = 1.0f / std::max(effWhite - effBlack, 1.0f);
+        for (int py = 0; py < kProxyH; ++py) {
+            const int y = ((py * s.h) / kProxyH) & ~1;
+            const uint16_t* row = raw + (size_t)y * (size_t)s.w;
+            for (int px = 0; px < kProxyW; ++px) {
+                const int x = (((px * s.w) / kProxyW) & ~1) + gx;
+                float v = (float(row[std::min(x, s.w - 1)]) - effBlack) * inv;
+                outProxy[py * kProxyW + px] = std::clamp(v, 0.0f, 1.0f);
+            }
+        }
+    }
+}
+
+// Compute center-weighted Laplacian focus sharpness energy on the 96x72 luma proxy.
+float computeLaplacianSharpness(const float proxy[kProxyW * kProxyH]) {
+    double sum = 0.0;
+    int count = 0;
+    const int x0 = kProxyW / 5;
+    const int x1 = kProxyW - x0;
+    const int y0 = kProxyH / 5;
+    const int y1 = kProxyH - y0;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            const int idx = y * kProxyW + x;
+            const float lap = 4.0f * proxy[idx]
+                - proxy[idx - 1] - proxy[idx + 1]
+                - proxy[idx - kProxyW] - proxy[idx + kProxyW];
+            sum += double(lap * lap);
+            ++count;
+        }
+    }
+    return count > 0 ? float(sum / double(count)) : 0.0f;
+}
+
+// Coarse-to-fine 2D translational block matching (+/-6 proxy pixels = +/-6.25% FOV)
+// with parabolic sub-pixel refinement; returns UV shift to sample cur at ref coordinates.
+void estimateTranslationUv(const float refProxy[kProxyW * kProxyH],
+                           const float curProxy[kProxyW * kProxyH],
+                           float& outDxUv, float& outDyUv, float& outNormSad) {
+    constexpr int kRadius = 6;
+    constexpr int kMarginX = 12;
+    constexpr int kMarginY = 10;
+    auto evalSad = [&](int dx, int dy) -> float {
+        double sum = 0.0;
+        int n = 0;
+        for (int y = kMarginY; y < kProxyH - kMarginY; ++y) {
+            const int cy = y + dy;
+            const float* rRow = refProxy + y * kProxyW;
+            const float* cRow = curProxy + cy * kProxyW;
+            for (int x = kMarginX; x < kProxyW - kMarginX; ++x) {
+                sum += std::fabs(double(rRow[x]) - double(cRow[x + dx]));
+                ++n;
+            }
+        }
+        return n > 0 ? float(sum / double(n)) : 1.0f;
+    };
+
+    int bestDx = 0, bestDy = 0;
+    float bestSad = evalSad(0, 0);
+    // Coarse step 2 search
+    for (int dy = -kRadius; dy <= kRadius; dy += 2) {
+        for (int dx = -kRadius; dx <= kRadius; dx += 2) {
+            float sad = evalSad(dx, dy);
+            if (sad < bestSad) {
+                bestSad = sad;
+                bestDx = dx;
+                bestDy = dy;
+            }
+        }
+    }
+    // Fine 3x3 integer refinement around coarse winner
+    const int cx = bestDx;
+    const int cy = bestDy;
+    for (int dy = std::max(-kRadius, cy - 1); dy <= std::min(kRadius, cy + 1); ++dy) {
+        for (int dx = std::max(-kRadius, cx - 1); dx <= std::min(kRadius, cx + 1); ++dx) {
+            float sad = evalSad(dx, dy);
+            if (sad < bestSad) {
+                bestSad = sad;
+                bestDx = dx;
+                bestDy = dy;
+            }
+        }
+    }
+
+    // Parabolic sub-pixel refinement along X and Y
+    float subX = float(bestDx);
+    float subY = float(bestDy);
+    if (bestDx > -kRadius && bestDx < kRadius) {
+        float l = evalSad(bestDx - 1, bestDy);
+        float r = evalSad(bestDx + 1, bestDy);
+        float denom = 2.0f * (l - 2.0f * bestSad + r);
+        if (denom > 1e-5f) subX += std::clamp((l - r) / denom, -0.5f, 0.5f);
+    }
+    if (bestDy > -kRadius && bestDy < kRadius) {
+        float u = evalSad(bestDx, bestDy - 1);
+        float d = evalSad(bestDx, bestDy + 1);
+        float denom = 2.0f * (u - 2.0f * bestSad + d);
+        if (denom > 1e-5f) subY += std::clamp((u - d) / denom, -0.5f, 0.5f);
+    }
+
+    outDxUv = subX / float(kProxyW);
+    outDyUv = subY / float(kProxyH);
+    outNormSad = bestSad;
+}
+
+struct BurstFrameItem {
+    std::vector<uint8_t> bytes;
+    int64_t ts = 0;
+    float shake = 0.0f;
+    float sharpness = 0.0f;
+    float proxy[kProxyW * kProxyH];
+};
+
+int selectLuckyBurstAnchor(const std::vector<BurstFrameItem>& frames) {
+    if (frames.size() <= 1) return 0;
+    float maxShake = 0.05f;
+    float maxSharp = 1e-4f;
+    for (const auto& f : frames) {
+        if (f.shake > maxShake) maxShake = f.shake;
+        if (f.sharpness > maxSharp) maxSharp = f.sharpness;
+    }
+    int bestIdx = 0;
+    float bestScore = -1e9f;
+    for (size_t i = 0; i < frames.size(); ++i) {
+        float calmNorm = 1.0f - std::clamp(std::max(frames[i].shake, 0.0f) / maxShake, 0.0f, 1.0f);
+        float sharpNorm = std::clamp(std::max(frames[i].sharpness, 0.0f) / maxSharp, 0.0f, 1.0f);
+        float combined = calmNorm * 0.70f + sharpNorm * 0.30f;
+        if (combined > bestScore) {
+            bestScore = combined;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
+}
 
 struct PendingShading { std::vector<float> data; int cols = 0, rows = 0; };
 PendingShading g_pendingShading;
@@ -377,14 +566,19 @@ void renderLoop() {
         bool captureStillThis = false;
         float stillCrop = 0.0f;
         bool stillWantRaw = false;
+        int stillBurstFrames = 1;
+        bool stillEnableHdrStack = false;
         {
             std::lock_guard<std::mutex> l(g_cmdM);
             if (g_stillReq && !g_stillDone) {
                 captureStillThis = true;
                 stillCrop = g_stillCropAspect;
                 stillWantRaw = g_stillWantRaw;
+                stillBurstFrames = std::clamp(g_stillBurstFrames, 1, 6);
+                stillEnableHdrStack = g_stillEnableHdrStack;
             }
         }
+        bool poppedCurrentDone = false;
         // The encoder/DNG writer has priority: shed the viewfinder draw when
         // the ring starts backing up so recording never drops below sensor rate.
         const bool drawPreviewThis = g_gl.hasPreview() && (!(encodeThis || dngThis) || g_ring.count() <= 2);
@@ -411,14 +605,98 @@ void renderLoop() {
             if (captureStillThis) {
                 std::vector<uint8_t> rgba;
                 int sw = 0, sh = 0;
-                bool ok = g_gl.captureStill(look, stillCrop, rgba, sw, sh);
+                bool ok = false;
                 std::vector<uint8_t> rawCopy;
-                if (ok && stillWantRaw && g_src.format == RingBuffer::FORMAT_RAW16 &&
-                    g_src.w > 0 && g_src.h > 0) {
-                    const size_t rawBytes = static_cast<size_t>(g_src.w) * static_cast<size_t>(g_src.h) * 2;
-                    rawCopy.resize(rawBytes);
-                    memcpy(rawCopy.data(), data, rawBytes);
+
+                const size_t frameBytes = (g_src.format == RingBuffer::FORMAT_YUV420)
+                    ? (static_cast<size_t>(g_src.w) * static_cast<size_t>(g_src.h) * 3 / 2)
+                    : (static_cast<size_t>(g_src.w) * static_cast<size_t>(g_src.h) * 2);
+
+                if (stillBurstFrames > 1 && frameBytes > 0 && !encodeThis && !dngThis) {
+                    std::vector<BurstFrameItem> burst;
+                    burst.reserve(static_cast<size_t>(stillBurstFrames));
+                    const auto tStart = std::chrono::steady_clock::now();
+
+                    // Frame 0 (already popped)
+                    {
+                        BurstFrameItem item;
+                        item.bytes.resize(frameBytes);
+                        memcpy(item.bytes.data(), data, frameBytes);
+                        item.ts = ts;
+                        item.shake = lookupFrameShake(ts);
+                        extractLumaProxy(item.bytes.data(), g_src, effBlack, effWhite, item.proxy);
+                        item.sharpness = computeLaplacianSharpness(item.proxy);
+                        burst.push_back(std::move(item));
+                    }
+                    // Release slot 0 before popping subsequent burst frames so the ring never stalls.
+                    g_ring.popDone();
+                    poppedCurrentDone = true;
+
+                    while (static_cast<int>(burst.size()) < stillBurstFrames &&
+                           g_running.load(std::memory_order_acquire)) {
+                        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - tStart).count();
+                        if (elapsedMs >= 450) break;
+                        const int waitMs = std::min(120, static_cast<int>(450 - elapsedMs));
+                        uint8_t* bData = nullptr;
+                        int64_t bTs = 0;
+                        if (!g_ring.pop(&bData, &bTs, waitMs)) break;
+                        BurstFrameItem item;
+                        item.bytes.resize(frameBytes);
+                        memcpy(item.bytes.data(), bData, frameBytes);
+                        g_ring.popDone();
+                        item.ts = bTs;
+                        item.shake = lookupFrameShake(bTs);
+                        extractLumaProxy(item.bytes.data(), g_src, effBlack, effWhite, item.proxy);
+                        item.sharpness = computeLaplacianSharpness(item.proxy);
+                        burst.push_back(std::move(item));
+                    }
+
+                    const int anchorIdx = selectLuckyBurstAnchor(burst);
+                    const auto& anchor = burst[anchorIdx];
+                    if (stillWantRaw && g_src.format == RingBuffer::FORMAT_RAW16) {
+                        rawCopy = anchor.bytes;
+                    }
+
+                    if (stillEnableHdrStack && burst.size() >= 2) {
+                        g_gl.uploadFrame(anchor.bytes.data());
+                        bool stackOk = g_gl.beginBurstStack(look);
+                        int mergedCount = 1;
+                        if (stackOk) {
+                            for (size_t i = 0; i < burst.size(); ++i) {
+                                if (static_cast<int>(i) == anchorIdx) continue;
+                                float dxUv = 0.f, dyUv = 0.f, normSad = 1.f;
+                                estimateTranslationUv(anchor.proxy, burst[i].proxy, dxUv, dyUv, normSad);
+                                if (normSad < 0.22f) {
+                                    g_gl.uploadFrame(burst[i].bytes.data());
+                                    if (g_gl.accumulateBurstFrame(look, dxUv, dyUv)) {
+                                        ++mergedCount;
+                                    }
+                                }
+                            }
+                            ok = g_gl.finalizeBurstStill(look, stillCrop, rgba, sw, sh);
+                            LOGI("Burst HDR still: collected=%zu anchor=%d merged=%d ok=%d",
+                                 burst.size(), anchorIdx, mergedCount, ok ? 1 : 0);
+                        }
+                        if (!ok) {
+                            g_gl.uploadFrame(anchor.bytes.data());
+                            ok = g_gl.captureStill(look, stillCrop, rgba, sw, sh);
+                        }
+                    } else {
+                        g_gl.uploadFrame(anchor.bytes.data());
+                        ok = g_gl.captureStill(look, stillCrop, rgba, sw, sh);
+                        LOGI("Lucky-frame still: collected=%zu anchor=%d shake=%.3f ok=%d",
+                             burst.size(), anchorIdx, anchor.shake, ok ? 1 : 0);
+                    }
+                } else {
+                    ok = g_gl.captureStill(look, stillCrop, rgba, sw, sh);
+                    if (ok && stillWantRaw && g_src.format == RingBuffer::FORMAT_RAW16 &&
+                        g_src.w > 0 && g_src.h > 0) {
+                        rawCopy.resize(frameBytes);
+                        memcpy(rawCopy.data(), data, frameBytes);
+                    }
                 }
+
                 SrcCfg stillCfg = g_src;
                 stillCfg.black = effBlack;
                 const float minClipNorm = std::min(look.rawClipNorm[0],
@@ -449,10 +727,12 @@ void renderLoop() {
                 g_encoder.drain(false);
             }
         }
-        if (g_wfEnabled.load(std::memory_order_relaxed) && (frameIdx % 3 == 0)) {
-            computeWaveform(data, g_src);
+        if (!poppedCurrentDone) {
+            if (g_wfEnabled.load(std::memory_order_relaxed) && (frameIdx % 3 == 0)) {
+                computeWaveform(data, g_src);
+            }
+            g_ring.popDone();
         }
-        g_ring.popDone();
         frameIdx++;
     }
     g_gl.destroyContext();
@@ -715,6 +995,33 @@ Java_com_cinemacamera_camera_NativePipeline_setCropAspect(JNIEnv*, jobject, jflo
 }
 
 JNIEXPORT void JNICALL
+Java_com_cinemacamera_camera_NativePipeline_setStabilizationTransform(
+        JNIEnv*, jobject, jfloat shiftX, jfloat shiftY, jfloat rollRad, jfloat cropScale) {
+    std::lock_guard<std::mutex> l(g_lookM);
+    if (cropScale <= 1.001f) {
+        g_look.stabShiftX = 0.0f;
+        g_look.stabShiftY = 0.0f;
+        g_look.stabRollRad = 0.0f;
+        g_look.stabCropScale = 1.0f;
+    } else {
+        g_look.stabShiftX = std::clamp(shiftX, -0.15f, 0.15f);
+        g_look.stabShiftY = std::clamp(shiftY, -0.15f, 0.15f);
+        g_look.stabRollRad = std::clamp(rollRad, -0.15f, 0.15f);
+        g_look.stabCropScale = std::clamp(cropScale, 1.0f, 1.35f);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_cinemacamera_camera_NativePipeline_setLatestFrameShake(
+        JNIEnv*, jobject, jlong timestampNs, jfloat shakeRadPerSec) {
+    std::lock_guard<std::mutex> l(g_shakeM);
+    const float safeShake = std::isfinite(shakeRadPerSec) ? std::max(0.0f, shakeRadPerSec) : 0.0f;
+    g_shakeRing[g_shakeHead] = FrameShakeEntry{timestampNs, safeShake};
+    g_shakeHead = (g_shakeHead + 1) % kShakeRingSize;
+    g_lastKnownShake = safeShake;
+}
+
+JNIEXPORT void JNICALL
 Java_com_cinemacamera_camera_NativePipeline_setShadingMap(JNIEnv* env, jobject, jfloatArray data,
                                                           jint cols, jint rows) {
     jsize len = env->GetArrayLength(data);
@@ -872,7 +1179,7 @@ JNIEXPORT jbyteArray JNICALL
 Java_com_cinemacamera_camera_NativePipeline_captureStill(
         JNIEnv* env, jobject, jstring jdngPath, jfloat cropAspect, jintArray joutDims,
         jfloatArray jdngCm1, jint dngIllum, jfloatArray jdngNeutral, jstring jdngModel,
-        jint dngOrientationTag) {
+        jint dngOrientationTag, jint burstFrames, jboolean enableHdrStack) {
     std::lock_guard<std::mutex> apiLock(g_stillApiM);
     if (!g_running.load(std::memory_order_acquire)) return nullptr;
 
@@ -889,7 +1196,9 @@ Java_com_cinemacamera_camera_NativePipeline_captureStill(
         g_stillOk = false;
         g_stillCropAspect = cropAspect;
         g_stillWantRaw = (jdngPath != nullptr);
-        g_stillCv.wait_for(l, std::chrono::milliseconds(3000), [] {
+        g_stillBurstFrames = std::clamp(static_cast<int>(burstFrames), 1, 6);
+        g_stillEnableHdrStack = (enableHdrStack == JNI_TRUE);
+        g_stillCv.wait_for(l, std::chrono::milliseconds(3500), [] {
             return g_stillDone || !g_running.load(std::memory_order_acquire);
         });
         ok = g_stillOk;

@@ -95,6 +95,17 @@ enum class WatermarkTheme(val label: String) {
     DARK("Dark"),
 }
 
+/**
+ * Adaptive image stabilization mode spanning hardware OIS, gyro-guided shutter
+ * & low-light still burst stacking, and real-time video EIS.
+ */
+enum class StabilizationMode(val label: String, val badge: String) {
+    OFF("OFF", ""),
+    OIS("OIS", "OIS"),
+    AUTO("AUTO", "STAB"),
+    ACTIVE("ACTIVE", "STAB+"),
+}
+
 /** Selectable date formatting presets for the quartz LED date-back stamp. */
 enum class DateStampFormat(val label: String, val pattern: String) {
     DD_MM_YYYY("dd/mm/yyyy", "dd/MM/yyyy"),
@@ -160,6 +171,7 @@ data class CaptureSettings(
     val wbWarmthOffset: Float = 0f,
     val flashMode: FlashMode = FlashMode.OFF,
     val noiseReductionLevel: NoiseReductionLevel = NoiseReductionLevel.LOW,
+    val stabilizationMode: StabilizationMode = StabilizationMode.AUTO,
     val watermark: WatermarkSettings = WatermarkSettings(),
 )
 

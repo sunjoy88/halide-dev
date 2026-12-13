@@ -57,10 +57,12 @@ import com.cinemacamera.domain.ProbeReport
 import com.cinemacamera.domain.RawSize
 import com.cinemacamera.domain.RecordingResult
 import com.cinemacamera.domain.RecordingTarget
+import com.cinemacamera.domain.CaptureMode
 import com.cinemacamera.domain.ScopeConfig
 import com.cinemacamera.domain.Sequence
 import com.cinemacamera.domain.SequenceTransport
 import com.cinemacamera.domain.SensorInfo
+import com.cinemacamera.domain.StabilizationMode
 import com.cinemacamera.domain.StreamStats
 import com.cinemacamera.domain.WaveformData
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -228,6 +230,59 @@ class Camera2Engine @Inject constructor(
     private val afGeneration = AtomicLong(0)
     private val afStateLock = Any()
 
+    @Volatile private var liveMotionState: MotionState = MotionState.STEADY
+    @Volatile private var lastCaptureIso: Int = 100
+    @Volatile private var lastCaptureExposureNs: Long = 16_000_000L
+    @Volatile private var activeStabilizationConfig =
+        CameraLifecyclePolicy.StabilizationRequestConfig(null, null, false, 1f)
+
+    private val gyroMonitor = GyroStabilizerMonitor(context) { newMotion ->
+        liveMotionState = newMotion
+        if (_state.value.phase == EnginePhase.STREAMING) {
+            val cfg = _settings.value
+            val adaptiveAe = cfg.captureMode == CaptureMode.PHOTO &&
+                cfg.exposure.auto &&
+                (cfg.stabilizationMode == StabilizationMode.AUTO ||
+                    cfg.stabilizationMode == StabilizationMode.ACTIVE)
+            if (adaptiveAe) {
+                updateRepeating()
+            }
+        }
+    }
+
+    private fun syncGyroStabilizer(active: Boolean) {
+        val cfg = _settings.value
+        val ch = characteristics
+        val fl = ch?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
+        val phys = ch?.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        gyroMonitor.configure(
+            mode = cfg.stabilizationMode,
+            focalLengthMm = fl,
+            sensorWidthMm = phys?.width ?: 0f,
+            sensorHeightMm = phys?.height ?: 0f,
+        )
+        val isRaw = activeSensor?.supportsRaw != false
+        val stabCfg = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = cfg.stabilizationMode,
+            isVideoMode = cfg.captureMode == CaptureMode.VIDEO,
+            isRawStream = isRaw,
+            availableOisModes = ch?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                ?: IntArray(0),
+            availableVideoStabModes = ch?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                ?: IntArray(0),
+        )
+        activeStabilizationConfig = stabCfg
+        if (!stabCfg.useGpuGyroEis || !active) {
+            NativePipeline.setStabilizationTransform(0f, 0f, 0f, 1f)
+        }
+        if (active && cfg.stabilizationMode != StabilizationMode.OFF) {
+            gyroMonitor.start()
+        } else {
+            gyroMonitor.stop()
+            liveMotionState = MotionState.STEADY
+        }
+    }
+
     private val captureCallback = object : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureCompleted(
             session: CameraCaptureSession,
@@ -306,6 +361,8 @@ class Camera2Engine @Inject constructor(
     private fun maybePushLiveExposure(shutterNs: Long?, iso: Int?) {
         val nextShutter = shutterNs ?: 0L
         val nextIso = iso ?: 0
+        if (nextShutter > 0L) lastCaptureExposureNs = nextShutter
+        if (nextIso > 0) lastCaptureIso = nextIso
         if (nextShutter <= 0L && nextIso <= 0) return
         val now = System.nanoTime()
         val elapsedMs = (now - lastLiveExpPushNs) / 1_000_000L
@@ -933,6 +990,7 @@ class Camera2Engine @Inject constructor(
                             isRawActive = isRawNow,
                             message = if (id == wanted) null else "Switched to camera $id (sensor $wanted unavailable)",
                         )
+                        syncGyroStabilizer(active = true)
                         startStatsJob()
                         return
                     } catch (e: CancellationException) {
@@ -1055,6 +1113,9 @@ class Camera2Engine @Inject constructor(
         failedCameraId: String? = null,
     ) {
         if (intentionallyClosing) return
+        gyroMonitor.stop()
+        liveMotionState = MotionState.STEADY
+        NativePipeline.setStabilizationTransform(0f, 0f, 0f, 1f)
         statsJob?.cancel(); statsJob = null
         afTimeoutJob?.cancel(); afTimeoutJob = null
         afAutoReturnJob?.cancel(); afAutoReturnJob = null
@@ -1190,6 +1251,21 @@ class Camera2Engine @Inject constructor(
                 lastTsNs = ts
                 framesCaptured.incrementAndGet()
                 if (recording && firstRecordedTsNs == 0L) firstRecordedTsNs = ts
+                val stabMode = _settings.value.stabilizationMode
+                if (stabMode != StabilizationMode.OFF) {
+                    val shake = gyroMonitor.shakeScoreForWindow(ts, lastCaptureExposureNs)
+                    NativePipeline.setLatestFrameShake(ts, shake)
+                    val stabCfg = activeStabilizationConfig
+                    if (stabCfg.useGpuGyroEis) {
+                        val tf = gyroMonitor.currentTransform(
+                            cropScale = stabCfg.gpuCropScale,
+                            activeBoost = stabMode == StabilizationMode.ACTIVE,
+                        )
+                        NativePipeline.setStabilizationTransform(
+                            tf.shiftX, tf.shiftY, tf.rollRad, tf.cropScale,
+                        )
+                    }
+                }
                 if (isRaw) {
                     val plane = img.planes[0]
                     NativePipeline.pushFrame(plane.buffer, plane.rowStride, ts)
@@ -1358,13 +1434,24 @@ class Camera2Engine @Inject constructor(
                     else CameraMetadata.STATISTICS_LENS_SHADING_MAP_MODE_OFF)
             }
         }
-        val stabMode = if (p.videoStabilization) {
-            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
-        } else {
-            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+        val stabCfg = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = cfg.stabilizationMode,
+            isVideoMode = cfg.captureMode == CaptureMode.VIDEO,
+            isRawStream = isRaw,
+            availableOisModes = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+                ?: IntArray(0),
+            availableVideoStabModes = ch.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+                ?: IntArray(0),
+        )
+        activeStabilizationConfig = stabCfg
+        stabCfg.oisMode?.let { ois ->
+            b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, ois)
         }
-        if (supports(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES, stabMode)) {
-            b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, stabMode)
+        stabCfg.videoStabMode?.let { eis ->
+            b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, eis)
+        }
+        if (!stabCfg.useGpuGyroEis) {
+            NativePipeline.setStabilizationTransform(0f, 0f, 0f, 1f)
         }
 
         // --- Exposure ---
@@ -1417,10 +1504,18 @@ class Camera2Engine @Inject constructor(
             val availRanges = ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
                 ?.map { it.lower to it.upper }
                 .orEmpty()
+            val effectiveMotion = if (cfg.stabilizationMode == StabilizationMode.AUTO ||
+                cfg.stabilizationMode == StabilizationMode.ACTIVE
+            ) {
+                liveMotionState
+            } else {
+                MotionState.STEADY
+            }
             val bestRange = CameraLifecyclePolicy.pickBestFpsRange(
                 targetFps = cfg.fps,
                 availableRanges = availRanges,
                 allowVariableLowerBound = isPhotoAutoAe,
+                motionState = effectiveMotion,
             )
             if (bestRange != null) {
                 b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(bestRange.first, bestRange.second))
@@ -1594,6 +1689,14 @@ class Camera2Engine @Inject constructor(
                 }
                 if (old.wbWarmthOffset != applied.wbWarmthOffset) {
                     NativePipeline.setWbGain(applyWbWarmth(lastWbGain))
+                }
+                if (old.stabilizationMode != applied.stabilizationMode ||
+                    old.captureMode != applied.captureMode ||
+                    old.processing.videoStabilization != applied.processing.videoStabilization
+                ) {
+                    val isLive = _state.value.phase == EnginePhase.STREAMING ||
+                        _state.value.phase == EnginePhase.RECORDING
+                    syncGyroStabilizer(active = isLive)
                 }
                 updateRepeating()
             }
@@ -2056,6 +2159,9 @@ class Camera2Engine @Inject constructor(
     }
 
     private suspend fun stopStreamInternal() {
+        gyroMonitor.stop()
+        liveMotionState = MotionState.STEADY
+        NativePipeline.setStabilizationTransform(0f, 0f, 0f, 1f)
         cancelRamps()
         stopSequence()
         afTimeoutJob?.cancel(); afTimeoutJob = null
@@ -2415,6 +2521,12 @@ class Camera2Engine @Inject constructor(
         )
         val rotDeg = computeCurrentOutputRotationDegrees()
         val dngOrientationTag = CaptureGeometry.rotationDegreesToTiffOrientation(rotDeg)
+        val burstPlan = GyroStabilizerPolicy.resolveStillBurstPlan(
+            mode = _settings.value.stabilizationMode,
+            iso = lastCaptureIso,
+            exposureNs = lastCaptureExposureNs,
+            motionState = liveMotionState,
+        )
         val rgba = NativePipeline.captureStill(
             dngPath = effectiveDngFile?.absolutePath,
             cropAspect = cropAspect,
@@ -2424,6 +2536,8 @@ class Camera2Engine @Inject constructor(
             dngNeutral = if (effectiveDngFile != null) neutral else null,
             dngModel = if (effectiveDngFile != null) Build.MODEL else null,
             dngOrientationTag = dngOrientationTag,
+            burstFrames = burstPlan.burstFrames,
+            enableHdrStack = burstPlan.enableHdrStack,
         ) ?: return@withContext null
 
         val capW = dims[0]
@@ -2487,9 +2601,17 @@ class Camera2Engine @Inject constructor(
             exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, dateStr)
             exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, "Film: $currentFilmName ($currentFilmKey)")
             exif.setAttribute(ExifInterface.TAG_USER_COMMENT, "Halide Stock=$currentFilmName;EV=${_settings.value.filmPushEv}")
-            val iso = dynIso ?: _settings.value.exposure.iso
+            val iso = if (_settings.value.exposure.auto) {
+                lastCaptureIso
+            } else {
+                dynIso ?: _settings.value.exposure.iso
+            }
             exif.setAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS, iso.toString())
-            val shutterNs = dynShutterNs ?: _settings.value.exposure.effectiveShutterNs(_settings.value.fps)
+            val shutterNs = if (_settings.value.exposure.auto) {
+                lastCaptureExposureNs
+            } else {
+                dynShutterNs ?: _settings.value.exposure.effectiveShutterNs(_settings.value.fps)
+            }
             if (shutterNs > 0L) {
                 exif.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, (shutterNs / 1_000_000_000.0).toString())
             }
@@ -2518,6 +2640,7 @@ class Camera2Engine @Inject constructor(
 
     override fun close() {
         intentionallyClosing = true
+        gyroMonitor.stop()
         runtimeRecoveryJob?.cancel()
         runtimeRecoveryJob = null
         val closeGen = streamGen.incrementAndGet()

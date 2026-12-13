@@ -41,7 +41,8 @@ public:
                        float xMin, float xMax, float yMin, float yMax,
                        int outPixelW, int outPixelH,
                        float frameSeed,
-                       int rotDeg = 0);
+                       int rotDeg = 0,
+                       bool allowStab = true);
 
     /** Render a cropped/full-res processed RGBA8 frame into [outRgba] for still JPEG capture. */
     bool captureStill(GLuint lutTex, int lutSize,
@@ -49,6 +50,23 @@ public:
                       float cropAspect,
                       std::vector<uint8_t>& outRgba,
                       int& outW, int& outH);
+
+    /** Begin a linear HDR burst stack using the currently uploaded RAW16 or YUV anchor frame. */
+    bool beginBurstStackRaw(GLuint rawTex, GLuint shadingTex, const LookParams& look);
+    bool beginBurstStackYuv(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look);
+
+    /** Align & ghost-reject-merge an additional burst frame into the running linear HDR stack. */
+    bool accumulateBurstRaw(GLuint rawTex, GLuint shadingTex, const LookParams& look,
+                            float shiftUvX, float shiftUvY);
+    bool accumulateBurstYuv(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look,
+                            float shiftUvX, float shiftUvY);
+
+    /** Finalize the linear HDR burst stack through auto-key, halation, LUT, grain, and RGBA8 readback. */
+    bool finalizeBurstStill(GLuint lutTex, int lutSize,
+                            const LookParams& look,
+                            float cropAspect,
+                            std::vector<uint8_t>& outRgba,
+                            int& outW, int& outH);
 
     bool isReady() const { return ready_; }
     float currentFilmScale() const { return filmScale_; }
@@ -58,7 +76,13 @@ public:
 
 private:
     bool createFbo(int w, int h, bool wantFloat, GLuint& outFbo, GLuint& outTex, bool& outIsFloat);
+    bool ensureBurstFbos();
     void releaseFbos();
+    void renderLinearRaw(GLuint rawTex, GLuint shadingTex, const LookParams& look);
+    void renderLinearYuv(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look);
+    void blitTexture(GLuint srcTex, GLuint dstFbo, int w, int h);
+    bool beginBurstFromLinear();
+    bool accumulateBurstFromLinear(float shiftUvX, float shiftUvY);
     void runFilmAnalysisPasses(const LookParams& look);
     GLuint compileProgram(const char* vs, const char* fs);
 
@@ -80,6 +104,8 @@ private:
     GLuint halExtractProg_ = 0;
     GLuint blurProg_ = 0;
     GLuint compositeProg_ = 0;
+    GLuint copyProg_ = 0;
+    GLuint burstMergeProg_ = 0;
 
     // FBOs & Textures
     GLuint linearFbo_ = 0, linearTex_ = 0;
@@ -96,6 +122,13 @@ private:
 
     GLuint stillFbo_ = 0, stillTex_ = 0;
     int stillW_ = 0, stillH_ = 0;
+
+    // Lazy-allocated RGBA16F FBOs for multi-frame linear HDR burst stacking
+    GLuint burstRefFbo_ = 0, burstRefTex_ = 0;
+    GLuint burstAccFboA_ = 0, burstAccTexA_ = 0;
+    GLuint burstAccFboB_ = 0, burstAccTexB_ = 0;
+    bool burstActiveOnA_ = true;
+    float burstAccCount_ = 0.0f;
 
     // Smoothed auto-key scanner state
     float smoothedKeyEv_ = 0.0f;

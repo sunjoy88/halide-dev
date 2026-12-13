@@ -151,6 +151,12 @@ object NativePipeline {
     /** Set active sensor crop aspect ratio (0 = full open gate; >0 = target ratio applied live to viewfinder). */
     external fun setCropAspect(aspect: Float)
 
+    /** Set real-time vertex-stage GPU gyro EIS warp (shiftX, shiftY, rollRad, cropScale). */
+    external fun setStabilizationTransform(shiftX: Float, shiftY: Float, rollRad: Float, cropScale: Float)
+
+    /** Record gyroscope angular shake (rad/s) for a frame timestamp to drive lucky-frame anchor selection. */
+    external fun setLatestFrameShake(timestampNs: Long, shakeRadPerSec: Float)
+
     /** Upload a cols*rows*3 RGB per-pixel gain map for lens shading correction. */
     external fun setShadingMap(rgb: FloatArray, cols: Int, rows: Int)
 
@@ -224,9 +230,10 @@ object NativePipeline {
     external fun dngFramesDropped(): Long
 
     /**
-     * Capture the next processed frame on the GPU render thread as top-down RGBA8 bytes
-     * (dimensions written into [outDims] = [width, height]). If [dngPath] and DNG metadata are
-     * non-null, also saves the matching RAW16 sensor frame to [dngPath].
+     * Capture the next processed frame (or a lucky-frame / multi-frame linear HDR burst when
+     * [burstFrames] > 1) on the GPU render thread as top-down RGBA8 bytes (dimensions written
+     * into [outDims] = [width, height]). If [dngPath] and DNG metadata are non-null, also saves
+     * the calmest/sharpest matching RAW16 sensor frame to [dngPath].
      */
     external fun captureStill(
         dngPath: String?,
@@ -237,6 +244,8 @@ object NativePipeline {
         dngNeutral: FloatArray?,
         dngModel: String?,
         dngOrientationTag: Int,
+        burstFrames: Int = 1,
+        enableHdrStack: Boolean = false,
     ): ByteArray?
 
     external fun release()

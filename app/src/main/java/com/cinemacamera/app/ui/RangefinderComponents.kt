@@ -1086,6 +1086,18 @@ fun K1000ViewfinderTelemetryStrip(
                     softWrap = false,
                 )
             }
+            if (settings.stabilizationMode.badge.isNotEmpty()) {
+                Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+                Text(
+                    text = settings.stabilizationMode.badge,
+                    color = K1000EngravedWhite,
+                    fontSize = 10.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
             // Continuous Autofocus status pill (`● AF-C` / `AF-L` / `MF`) right above the shutter
             Row(

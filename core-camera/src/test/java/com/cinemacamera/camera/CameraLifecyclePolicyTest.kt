@@ -1,10 +1,12 @@
 package com.cinemacamera.camera
 
 import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraMetadata
 import com.cinemacamera.domain.EnginePhase
 import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.RawSize
 import com.cinemacamera.domain.SensorInfo
+import com.cinemacamera.domain.StabilizationMode
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -444,5 +446,124 @@ class CameraLifecyclePolicyTest {
         )
         assertEquals(1.0f, physBound.hardwareZoom, 1e-4f)
         assertEquals(1.5f, physBound.gpuDigitalZoom, 1e-4f)
+    }
+
+    @Test
+    fun `resolveStabilizationRequest routes OIS, Preview EIS, and RAW GPU EIS without HAL conflict`() {
+        val oisAvail = intArrayOf(
+            CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF,
+            CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON,
+        )
+        val eisAvail = intArrayOf(
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON,
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION,
+        )
+
+        // OFF disables both OIS and EIS and GPU EIS.
+        val off = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = StabilizationMode.OFF,
+            isVideoMode = true,
+            isRawStream = true,
+            availableOisModes = oisAvail,
+            availableVideoStabModes = eisAvail,
+        )
+        assertEquals(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF, off.oisMode)
+        assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF, off.videoStabMode)
+        assertFalse(off.useGpuGyroEis)
+        assertEquals(1.0f, off.gpuCropScale, 1e-4f)
+
+        // OIS mode enables hardware OIS only with zero crop.
+        val oisOnly = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = StabilizationMode.OIS,
+            isVideoMode = true,
+            isRawStream = false,
+            availableOisModes = oisAvail,
+            availableVideoStabModes = eisAvail,
+        )
+        assertEquals(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON, oisOnly.oisMode)
+        assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF, oisOnly.videoStabMode)
+        assertFalse(oisOnly.useGpuGyroEis)
+
+        // PHOTO AUTO enables hardware OIS and keeps video EIS OFF (no crop on stills).
+        val photoAuto = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = StabilizationMode.AUTO,
+            isVideoMode = false,
+            isRawStream = true,
+            availableOisModes = oisAvail,
+            availableVideoStabModes = eisAvail,
+        )
+        assertEquals(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON, photoAuto.oisMode)
+        assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF, photoAuto.videoStabMode)
+        assertFalse(photoAuto.useGpuGyroEis)
+
+        // YUV VIDEO AUTO prefers Android 13+ PREVIEW_STABILIZATION and sets explicit OIS OFF to avoid HAL conflict.
+        val yuvVideo = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = StabilizationMode.AUTO,
+            isVideoMode = true,
+            isRawStream = false,
+            availableOisModes = oisAvail,
+            availableVideoStabModes = eisAvail,
+        )
+        assertEquals(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF, yuvVideo.oisMode)
+        assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION, yuvVideo.videoStabMode)
+        assertFalse(yuvVideo.useGpuGyroEis)
+
+        // RAW16 VIDEO AUTO keeps OIS ON, HAL EIS OFF, and activates 1.10x GPU gyro EIS.
+        val rawVideoAuto = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = StabilizationMode.AUTO,
+            isVideoMode = true,
+            isRawStream = true,
+            availableOisModes = oisAvail,
+            availableVideoStabModes = eisAvail,
+        )
+        assertEquals(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON, rawVideoAuto.oisMode)
+        assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF, rawVideoAuto.videoStabMode)
+        assertTrue(rawVideoAuto.useGpuGyroEis)
+        assertEquals(1.10f, rawVideoAuto.gpuCropScale, 1e-4f)
+
+        // RAW16 VIDEO ACTIVE uses deeper 1.14x GPU gyro EIS margin.
+        val rawVideoActive = CameraLifecyclePolicy.resolveStabilizationRequest(
+            mode = StabilizationMode.ACTIVE,
+            isVideoMode = true,
+            isRawStream = true,
+            availableOisModes = oisAvail,
+            availableVideoStabModes = eisAvail,
+        )
+        assertTrue(rawVideoActive.useGpuGyroEis)
+        assertEquals(1.14f, rawVideoActive.gpuCropScale, 1e-4f)
+    }
+
+    @Test
+    fun `pickBestFpsRange adapts Photo Auto-AE shutter floor from STEADY to HANDHELD to VEHICLE`() {
+        val ranges = listOf(10 to 30, 15 to 30, 24 to 30, 30 to 30, 30 to 60)
+
+        assertEquals(
+            10 to 30,
+            CameraLifecyclePolicy.pickBestFpsRange(
+                targetFps = 30,
+                availableRanges = ranges,
+                allowVariableLowerBound = true,
+                motionState = MotionState.STEADY,
+            ),
+        )
+        assertEquals(
+            24 to 30,
+            CameraLifecyclePolicy.pickBestFpsRange(
+                targetFps = 30,
+                availableRanges = ranges,
+                allowVariableLowerBound = true,
+                motionState = MotionState.HANDHELD,
+            ),
+        )
+        assertEquals(
+            30 to 60,
+            CameraLifecyclePolicy.pickBestFpsRange(
+                targetFps = 30,
+                availableRanges = ranges,
+                allowVariableLowerBound = true,
+                motionState = MotionState.VEHICLE,
+            ),
+        )
     }
 }

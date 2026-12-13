@@ -54,6 +54,12 @@ struct LookParams {
     float digitalZoom = 1.0f;
     float cropAspect = 0.0f; // 0 = full open-gate sensor; >0 = target long-edge/short-edge aspect ratio
     int   previewRotDeg = 0;
+
+    // Clamped vertex-stage GPU gyro EIS parameters (active for RAW16 video when stabCropScale > 1.001).
+    float stabShiftX = 0.0f;
+    float stabShiftY = 0.0f;
+    float stabRollRad = 0.0f;
+    float stabCropScale = 1.0f;
 };
 
 // GLES3 debayer + look pipeline. One context owned by the render thread, a
@@ -94,6 +100,12 @@ public:
     bool captureStill(const LookParams& look, float cropAspect,
                       std::vector<uint8_t>& outRgba, int& outW, int& outH);
 
+    // Multi-frame linear HDR burst stacking (ghost-rejecting temporal merge on GPU).
+    bool beginBurstStack(const LookParams& look);
+    bool accumulateBurstFrame(const LookParams& look, float shiftUvX, float shiftUvY);
+    bool finalizeBurstStill(const LookParams& look, float cropAspect,
+                            std::vector<uint8_t>& outRgba, int& outW, int& outH);
+
     // Upload a size*size*size*3 RGB LUT as a GL_TEXTURE_3D. Render-thread only.
     bool uploadLut(const float* data, int size);
     bool uploadLutRgb8(const uint8_t* rgb8, int size);
@@ -128,7 +140,7 @@ private:
     int uWbGain_ = -1;
     int uClipNorm_ = -1;
     int uHotPixel_ = -1, uSharpen_ = -1, uDenoise_ = -1, uShading_ = -1;
-    int uTexRange_ = -1, uRotDeg_ = -1;
+    int uTexRange_ = -1, uRotDeg_ = -1, uStabParams_ = -1;
     GLuint shadingTex_ = 0; int shadingCols_ = 0, shadingRows_ = 0;
 
     GLuint lutTex_ = 0;

@@ -302,6 +302,49 @@ fun StudioSettingsSheet(
                     )
                 }
 
+                // ── Image Stabilization ──
+                SectionLabel("Image Stabilization")
+                val stabModes = com.cinemacamera.domain.StabilizationMode.entries
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    stabModes.forEach { mode ->
+                        Chip(
+                            text = mode.label,
+                            selected = settings.stabilizationMode == mode,
+                            onClick = {
+                                viewModel.updateSettings {
+                                    it.copy(
+                                        stabilizationMode = mode,
+                                        processing = it.processing.copy(
+                                            videoStabilization = mode == com.cinemacamera.domain.StabilizationMode.AUTO ||
+                                                mode == com.cinemacamera.domain.StabilizationMode.ACTIVE,
+                                        ),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                LabelText(
+                    text = when (settings.stabilizationMode) {
+                        com.cinemacamera.domain.StabilizationMode.OFF ->
+                            "Disabled — uncropped frames for tripods and Gyroflow post-stabilization."
+                        com.cinemacamera.domain.StabilizationMode.OIS ->
+                            "Hardware OIS + lucky-frame picker with zero crop."
+                        com.cinemacamera.domain.StabilizationMode.AUTO ->
+                            "OIS, gyro motion-adaptive shutter, low-light HDR burst & video EIS."
+                        com.cinemacamera.domain.StabilizationMode.ACTIVE ->
+                            "Moving-vehicle boost: faster anti-blur shutter & wider video EIS margin."
+                    },
+                    color = TextFaint,
+                    size = 11,
+                    maxLines = 2,
+                    uppercase = false,
+                )
+
                 // ── Quartz LED Date Stamp ──
                 SectionLabel("Quartz LED Date Stamp")
                 SwitchRow(

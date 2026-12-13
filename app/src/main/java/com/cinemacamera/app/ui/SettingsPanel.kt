@@ -124,7 +124,24 @@ fun LensDeck(viewModel: MainViewModel) {
             enabled = isRaw,
             subtitle = if (!isRaw) "RAW sensor required" else null,
         ) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(forceIdentityTonemap = v)) } }
-        SwitchRow("Stabilization", p.videoStabilization) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(videoStabilization = v)) } }
+        SectionLabel("Stabilization")
+        val stabModes = com.cinemacamera.domain.StabilizationMode.entries
+        ChipRow(
+            items = stabModes.map { it.label },
+            selectedIndex = stabModes.indexOf(settings.stabilizationMode).coerceAtLeast(0),
+            onSelect = { idx ->
+                val mode = stabModes[idx]
+                viewModel.updateSettings {
+                    it.copy(
+                        stabilizationMode = mode,
+                        processing = it.processing.copy(
+                            videoStabilization = mode == com.cinemacamera.domain.StabilizationMode.AUTO ||
+                                mode == com.cinemacamera.domain.StabilizationMode.ACTIVE,
+                        ),
+                    )
+                }
+            },
+        )
 
         SectionLabel("Audio")
         SwitchRow(

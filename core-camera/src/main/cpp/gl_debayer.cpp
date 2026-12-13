@@ -9,6 +9,7 @@ namespace {
 const char* kVert = R"(#version 300 es
 uniform vec4 uTexRange;
 uniform int uRotDeg;
+uniform vec4 uStabParams; // shiftX, shiftY, rollRad, cropScale
 out vec2 vUv;
 void main() {
     // Fullscreen triangle from gl_VertexID, no buffers needed.
@@ -17,8 +18,17 @@ void main() {
     vec2 uv = pos * 0.5 + 0.5;
     // Flip Y so row 0 (sensor top) lands at the top of the window.
     uv.y = 1.0 - uv.y;
-    vec2 zUv = vec2(mix(uTexRange.x, uTexRange.y, uv.x),
-                    mix(uTexRange.z, uTexRange.w, uv.y));
+    vec2 baseUv = uv;
+    if (uStabParams.w > 1.001) {
+        vec2 centered = baseUv - vec2(0.5);
+        float c = cos(uStabParams.z);
+        float s = sin(uStabParams.z);
+        vec2 rot = vec2(centered.x * c - centered.y * s,
+                        centered.x * s + centered.y * c);
+        baseUv = clamp(rot / uStabParams.w + vec2(0.5) + uStabParams.xy, vec2(0.0), vec2(1.0));
+    }
+    vec2 zUv = vec2(mix(uTexRange.x, uTexRange.y, baseUv.x),
+                    mix(uTexRange.z, uTexRange.w, baseUv.y));
     if (uRotDeg == 90) {
         vUv = vec2(zUv.y, 1.0 - zUv.x);
     } else if (uRotDeg == 180) {
@@ -363,8 +373,10 @@ bool GlDebayer::initContext() {
     uLutSize_ = glGetUniformLocation(program_, "uLutSize");
     uTexRange_ = glGetUniformLocation(program_, "uTexRange");
     uRotDeg_ = glGetUniformLocation(program_, "uRotDeg");
+    uStabParams_ = glGetUniformLocation(program_, "uStabParams");
     glUniform4f(uTexRange_, 0.f, 1.f, 0.f, 1.f);
     glUniform1i(uRotDeg_, 0);
+    glUniform4f(uStabParams_, 0.f, 0.f, 0.f, 1.f);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
     film_.init();
     LOGI("GlDebayer: context ready");
@@ -578,6 +590,11 @@ void GlDebayer::applyUniforms(const LookParams& look, bool scopes, bool allowLut
     }
     glUniform4f(uTexRange_, xMin, xMax, yMin, yMax);
     glUniform1i(uRotDeg_, rotDeg);
+    if (look.stabCropScale > 1.001f) {
+        glUniform4f(uStabParams_, look.stabShiftX, look.stabShiftY, look.stabRollRad, look.stabCropScale);
+    } else {
+        glUniform4f(uStabParams_, 0.f, 0.f, 0.f, 1.f);
+    }
 }
 
 bool GlDebayer::drawPreview(const LookParams& look) {
@@ -766,6 +783,40 @@ bool GlDebayer::captureStill(const LookParams& look, float cropAspect,
     }
     prepareFilmFrame(look);
     return film_.captureStill(lutTex_, lutSize_, look, cropAspect, outRgba, outW, outH);
+}
+
+bool GlDebayer::beginBurstStack(const LookParams& look) {
+    if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT) return false;
+    if (eglGetCurrentContext() != context_) {
+        EGLSurface surf = (previewSurface_ != EGL_NO_SURFACE) ? previewSurface_ : pbuffer_;
+        if (!eglMakeCurrent(display_, surf, surf, context_)) return false;
+    }
+    if (sourceFormat_ == 1) {
+        return film_.beginBurstStackYuv(yTex_, uTex_, vTex_, look);
+    }
+    return film_.beginBurstStackRaw(texture_, shadingTex_, look);
+}
+
+bool GlDebayer::accumulateBurstFrame(const LookParams& look, float shiftUvX, float shiftUvY) {
+    if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT) return false;
+    if (eglGetCurrentContext() != context_) {
+        EGLSurface surf = (previewSurface_ != EGL_NO_SURFACE) ? previewSurface_ : pbuffer_;
+        if (!eglMakeCurrent(display_, surf, surf, context_)) return false;
+    }
+    if (sourceFormat_ == 1) {
+        return film_.accumulateBurstYuv(yTex_, uTex_, vTex_, look, shiftUvX, shiftUvY);
+    }
+    return film_.accumulateBurstRaw(texture_, shadingTex_, look, shiftUvX, shiftUvY);
+}
+
+bool GlDebayer::finalizeBurstStill(const LookParams& look, float cropAspect,
+                                   std::vector<uint8_t>& outRgba, int& outW, int& outH) {
+    if (display_ == EGL_NO_DISPLAY || context_ == EGL_NO_CONTEXT) return false;
+    if (eglGetCurrentContext() != context_) {
+        EGLSurface surf = (previewSurface_ != EGL_NO_SURFACE) ? previewSurface_ : pbuffer_;
+        if (!eglMakeCurrent(display_, surf, surf, context_)) return false;
+    }
+    return film_.finalizeBurstStill(lutTex_, lutSize_, look, cropAspect, outRgba, outW, outH);
 }
 
 void GlDebayer::clearLut() {

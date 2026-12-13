@@ -2,8 +2,10 @@ package com.cinemacamera.camera
 
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraMetadata
 import com.cinemacamera.domain.EnginePhase
 import com.cinemacamera.domain.SensorInfo
+import com.cinemacamera.domain.StabilizationMode
 import kotlinx.coroutines.TimeoutCancellationException
 
 /**
@@ -287,28 +289,144 @@ object CameraLifecyclePolicy {
     }
 
     /**
+     * Resolved Camera2 OIS/EIS keys and GPU gyro EIS parameters for a capture request.
+     * Enforces mutual exclusion between HAL video EIS and explicit OIS on YUV video streams
+     * (per Android Camera2 contract so OEM HALs do not fight over OIS actuators), while
+     * keeping OIS explicitly ON and pairing it with GPU gyro EIS on RAW16 video streams.
+     */
+    data class StabilizationRequestConfig(
+        val oisMode: Int?,
+        val videoStabMode: Int?,
+        val useGpuGyroEis: Boolean,
+        val gpuCropScale: Float,
+    )
+
+    fun resolveStabilizationRequest(
+        mode: StabilizationMode,
+        isVideoMode: Boolean,
+        isRawStream: Boolean,
+        availableOisModes: IntArray,
+        availableVideoStabModes: IntArray,
+    ): StabilizationRequestConfig {
+        val hasOisOn = availableOisModes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
+        val hasOisOff = availableOisModes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+        val hasPreviewStab = availableVideoStabModes.contains(
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION,
+        )
+        val hasVideoStabOn = availableVideoStabModes.contains(
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON,
+        )
+        val hasVideoStabOff = availableVideoStabModes.contains(
+            CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF,
+        )
+        val oisOn = if (hasOisOn) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON else null
+        val oisOff = if (hasOisOff) CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF else null
+        val eisOff = if (hasVideoStabOff) CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF else null
+
+        return when (mode) {
+            StabilizationMode.OFF -> StabilizationRequestConfig(
+                oisMode = oisOff,
+                videoStabMode = eisOff,
+                useGpuGyroEis = false,
+                gpuCropScale = 1f,
+            )
+
+            StabilizationMode.OIS -> StabilizationRequestConfig(
+                oisMode = oisOn,
+                videoStabMode = eisOff,
+                useGpuGyroEis = false,
+                gpuCropScale = 1f,
+            )
+
+            StabilizationMode.AUTO, StabilizationMode.ACTIVE -> {
+                val gpuCrop = if (mode == StabilizationMode.ACTIVE) 1.14f else 1.10f
+                when {
+                    !isVideoMode -> StabilizationRequestConfig(
+                        oisMode = oisOn,
+                        videoStabMode = eisOff,
+                        useGpuGyroEis = false,
+                        gpuCropScale = 1f,
+                    )
+
+                    !isRawStream && hasPreviewStab -> StabilizationRequestConfig(
+                        // Android 13+ PREVIEW_STABILIZATION coordinates OIS+EIS internally across preview & encode.
+                        oisMode = oisOff,
+                        videoStabMode = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION,
+                        useGpuGyroEis = false,
+                        gpuCropScale = 1f,
+                    )
+
+                    !isRawStream && hasVideoStabOn -> StabilizationRequestConfig(
+                        oisMode = oisOff,
+                        videoStabMode = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON,
+                        useGpuGyroEis = false,
+                        gpuCropScale = 1f,
+                    )
+
+                    else -> StabilizationRequestConfig(
+                        // RAW16 video (or YUV HAL lacking EIS): hardware OIS + zero-latency GPU gyro EIS.
+                        oisMode = oisOn,
+                        videoStabMode = eisOff,
+                        useGpuGyroEis = true,
+                        gpuCropScale = gpuCrop,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
      * Chooses a HAL-supported AE target FPS range for [targetFps] without forcing an
      * unadvertised fixed `[fps, fps]` range (which causes `ERROR_CAMERA_DEVICE = 4`
      * on several vivo/MediaTek LEVEL_3 cameras).
      *
-     * When [allowVariableLowerBound] is true (Auto-Exposure PHOTO mode), prefers a
-     * variable range like `[10, 30]` or `[15, 30]` so hardware AE can use longer
-     * shutter times indoors instead of ramping ISO and injecting heavy sensor noise.
+     * When [allowVariableLowerBound] is true (Auto-Exposure PHOTO mode), adapts dynamically
+     * to live gyroscope [motionState]:
+     * - [MotionState.STEADY]: prefers variable `[8..20, targetFps]` so OIS enables slower,
+     *   low-ISO shutters indoors.
+     * - [MotionState.HANDHELD]: prefers brisker `[20..24, targetFps]` or `[targetFps, targetFps]`
+     *   to prevent handheld blur while walking.
+     * - [MotionState.VEHICLE]: prefers the highest anti-blur FPS floor (`[30, 60]`, `[30, 30]`,
+     *   or highest lower bound `>= 24`) to freeze vehicle bumps and road vibration.
      */
     fun pickBestFpsRange(
         targetFps: Int,
         availableRanges: List<Pair<Int, Int>>,
         allowVariableLowerBound: Boolean = false,
+        motionState: MotionState = MotionState.STEADY,
     ): Pair<Int, Int>? {
         if (availableRanges.isEmpty()) return null
         if (allowVariableLowerBound) {
-            // Prefer variable range matching targetFps ceiling with a low-noise shutter floor (8..20 fps).
-            val photoFriendly = availableRanges.filter { it.second == targetFps && it.first < it.second }
-            photoFriendly
-                .filter { it.first in 8..20 }
-                .minByOrNull { it.first }
-                ?.let { return it }
-            photoFriendly.minByOrNull { it.first }?.let { return it }
+            when (motionState) {
+                MotionState.STEADY -> {
+                    val photoFriendly = availableRanges.filter { it.second == targetFps && it.first < it.second }
+                    photoFriendly
+                        .filter { it.first in 8..20 }
+                        .minByOrNull { it.first }
+                        ?.let { return it }
+                    photoFriendly.minByOrNull { it.first }?.let { return it }
+                }
+
+                MotionState.HANDHELD -> {
+                    val brisk = availableRanges.filter { it.second == targetFps && it.first in 20..targetFps }
+                    brisk.filter { it.first < it.second }
+                        .maxByOrNull { it.first }
+                        ?.let { return it }
+                    brisk.firstOrNull { it.first == targetFps && it.second == targetFps }
+                        ?.let { return it }
+                }
+
+                MotionState.VEHICLE -> {
+                    // Prioritize high lower-bound FPS ranges (e.g. [30, 60] or [30, 30]) to force faster shutters.
+                    val antiBlur = availableRanges.filter { it.first >= 24 && it.second >= targetFps }
+                    antiBlur
+                        .maxWithOrNull(compareBy<Pair<Int, Int>>({ it.first }, { it.second }))
+                        ?.let { return it }
+                    availableRanges
+                        .maxWithOrNull(compareBy<Pair<Int, Int>>({ it.first }, { it.second }))
+                        ?.let { return it }
+                }
+            }
         }
         // 1. Exact fixed CFR match [targetFps, targetFps]
         availableRanges.firstOrNull { it.first == targetFps && it.second == targetFps }?.let { return it }
