@@ -1,0 +1,50 @@
+{
+  "repository": "sunjoy88/halide",
+  "latestTag": "v0.1.8",
+  "downloadUrl": "https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk",
+  "releaseUrl": "https://github.com/sunjoy88/halide/releases/tag/v0.1.8",
+  "releases": [
+    {
+      "tag": "v0.1.8",
+      "title": "Live EV Compensation Fix, Centered Controls, Photo Zoom & Noise Reduction",
+      "summary": "Working Real-Time Exposure Compensation (EV): Fixed live film-shader evOffset synchronization during viewfinder vertical drags and top-bezel EV slider adjustments, widened Auto-Key tracking range so hardware AE and film push/pull never cancel each other out, disengaged Auto-Key in Manual Exposure mode, and stopped tap-to-focus/unlock from resetting the active EV bias.",
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.8"
+    },
+    {
+      "tag": "v0.1.7",
+      "title": "Pentax K1000 Classic Chrome UI & Default Continuous AF (AF-C)",
+      "summary": "Continuous Autofocus (AF-C) Enabled by Default: Launches with continuous autofocus active (CONTROL_AF_MODE_CONTINUOUS_PICTURE in PHOTO mode, CONTROL_AF_MODE_CONTINUOUS_VIDEO in VIDEO mode) and resets persisted focus locks on restart. 50% Transparent Centered Telemetry Strip with Live AF-C: Displays live shutter/aperture (or FPS/shutter angle), warm-amber ISO, EV trim, and a tappable ● AF-C / AF-L / MF indicator right above the prime lens selector and…",
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.7"
+    },
+    {
+      "tag": "v0.1.6",
+      "title": "Deep Overexposed Highlight Purple-Tint Fix",
+      "summary": "Automatic Hardware RAW Clip-Ceiling Detector: Detects per-channel RAW16 saturation plateaus below the HAL's reported SENSOR_INFO_WHITE_LEVEL (including lower headroom ceilings and bit-depth container mismatches) and locks highlight reconstruction and saved DNG white levels to the sensor's real clip rail.",
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.6"
+    },
+    {
+      "tag": "v0.1.5",
+      "title": "Kodak Aerochrome III 1443 Color Infrared LUT & Overexposed Highlight Fix",
+      "summary": "Kodak Aerochrome III 1443 Film Stock (69 Stocks Total): Added a custom 33×33×33 Cineon 3D LUT (LOOK68.LUT) simulating Kodak Aerochrome III E-6 color infrared film with a Wratten #15 filter — transforming healthy foliage into luminous crimson/ruby-pink, shifting reds to golden-amber, deepening skies to cobalt-cyan, and keeping neutrals clean.",
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.5"
+    },
+    {
+      "tag": "v0.1.4",
+      "title": "Titanium Shutter Identity, Barlow Condensed UI & Expanding Iris Splash",
+      "summary": "Titanium 7-Blade Shutter Brand Identity: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and HALIDE tracked calibration lockup. Mechanical Expanding Iris Launch Splash (ShutterSplashOverlay): Added a native dark splash transition that settles briefly on the HALIDE lockup, then expands and twists its 7 articulated titanium blades smoothly outward to…",
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.4"
+    },
+    {
+      "tag": "v0.1.3",
+      "title": "Brass & Anodized Obsidian Rangefinder Overhaul",
+      "summary": "Machined Brass & Anodized Rangefinder UI: Replaced flat chrome with sculpted two-tier anodized hardware decks (#1C1D20 -> #151619 -> #0F1012), engraved 2dp plate seams, recessed smoked gauge wells, radial 32-notch knurled shutter button, 35mm FILM canister with sprocketed leader, and beveled DARKROOM slide frame.",
+      "publishedAt": "",
+      "url": "https://github.com/sunjoy88/halide/releases/tag/v0.1.3"
+    }
+  ]
+}

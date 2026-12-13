@@ -1167,13 +1167,13 @@ h3 {
   <section class="hero" aria-labelledby="hero-h">
     <div class="wrap hero__grid">
       <div>
-        <p class="kicker"><strong>v0.1.8</strong> &middot; Android 13+ &middot; Camera2 RAW16 &middot; OpenGL ES 3.0</p>
+        <p class="kicker"><strong data-release-tag>v0.1.8</strong> &middot; Android 13+ &middot; Camera2 RAW16 &middot; OpenGL ES 3.0</p>
         <h1 id="hero-h">RAW cinema camera and 35mm film studio for Android</h1>
         <p class="lead">
           Shoot 16-bit DNG stills and 10-bit HEVC log video through a Pentax K1000-inspired chrome and pebble-leatherette deck. Powered by 70 bundled 33-cube Cineon film stocks, real-time EV compensation, edge-preserving noise reduction, and continuous autofocus.
         </p>
         <div class="hero__cta">
-          <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download v0.1.8 APK</a>
+          <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk" data-release-cta>Download v0.1.8 APK</a>
           <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">View on GitHub</a>
         </div>
         <dl class="hero__facts">
@@ -1458,11 +1458,11 @@ h3 {
           <p class="lead">Install the prebuilt <code>arm64-v8a</code> APK directly from GitHub Releases or compile locally with Gradle and Android NDK 27.</p>
           <ul class="spec-list" style="margin-top: 24px;">
             <li>
-              <span class="spec-list__name">Latest APK release<small>v0.1.8 prebuilt Android 13+ package</small></span>
+              <span class="spec-list__name">Latest APK release<small data-release-apk-meta>v0.1.8 prebuilt Android 13+ package</small></span>
               <a class="spec-list__val" href="https://github.com/sunjoy88/halide/releases/latest">GitHub Releases &rarr;</a>
             </li>
             <li>
-              <span class="spec-list__name">Full release history<small>v0.1.8 through v0.1.1 engineering notes</small></span>
+              <span class="spec-list__name">Full release history<small data-release-history-meta>v0.1.8 through v0.1.1 engineering notes</small></span>
               <a class="spec-list__val" href="https://github.com/sunjoy88/halide/blob/main/CHANGELOG.md">CHANGELOG.md &rarr;</a>
             </li>
             <li>
@@ -1488,49 +1488,58 @@ cd halide
 adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
           </div>
           <div class="hero__cta" style="margin-top: 18px;">
-            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download v0.1.8 APK</a>
+            <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk" data-release-cta>Download v0.1.8 APK</a>
             <a class="btn btn--secondary" href="https://github.com/sunjoy88/halide">Browse repository</a>
           </div>
         </div>
       </div>
 
-      <ul class="changelog" aria-label="Recent Halide releases">
+      <!-- RELEASE_CHANGELOG_START -->
+      <ul class="changelog" aria-label="Recent Halide releases" data-release-list>
         <li>
           <div class="changelog__head">
             <span class="changelog__title">Live EV Compensation Fix, Centered Controls, Photo Zoom &amp; Noise Reduction</span>
             <span class="changelog__ver">v0.1.8 &middot; Latest</span>
           </div>
-          <p>Fixed real-time film-shader EV synchronization and Auto-Key tracking so exposure compensation works smoothly across viewfinder drag and top-bezel sliders; centered the Prime Lens and PHOTO/VIDEO pills; added pinch-to-zoom (1&times;&ndash;6&times;) and double-tap zoom in the photo viewer; and introduced 4-level edge-preserving bilateral Noise Reduction (OFF / LOW / MED / HIGH).</p>
+          <p>Working Real-Time Exposure Compensation (EV): Fixed live film-shader evOffset synchronization during viewfinder vertical drags and top-bezel EV slider adjustments, widened Auto-Key tracking range so hardware AE and film push/pull never cancel each other out, disengaged Auto-Key in Manual Exposure mode, and stopped tap-to-focus/unlock from resetting the active EV bias.</p>
         </li>
         <li>
           <div class="changelog__head">
             <span class="changelog__title">Pentax K1000 Classic Chrome UI &amp; Default Continuous AF (AF-C)</span>
             <span class="changelog__ver">v0.1.7</span>
           </div>
-          <p>Introduced the brushed gunmetal-chrome top icon bezel (Aspect, Flash/Torch, EV/WB), default Continuous Autofocus (AF-C) in the translucent bottom telemetry strip, microprism dot-grid reticle, 120ms mirror-slap blackout, pebble-grain black leatherette deck with 2dp satin chrome trim, inline 5-across 35mm film drawer, and 3D stacked last-3-frames gallery button.</p>
+          <p>Continuous Autofocus (AF-C) Enabled by Default: Launches with continuous autofocus active (CONTROL_AF_MODE_CONTINUOUS_PICTURE in PHOTO mode, CONTROL_AF_MODE_CONTINUOUS_VIDEO in VIDEO mode) and resets persisted focus locks on restart. 50% Transparent Centered Telemetry Strip with Live AF-C: Displays live shutter/aperture (or FPS/shutter angle), warm-amber ISO, EV trim, and a tappable ● AF-C / AF-L / MF indicator right above the prime lens selector and…</p>
         </li>
         <li>
           <div class="changelog__head">
             <span class="changelog__title">Deep Overexposed Highlight Purple-Tint Fix</span>
             <span class="changelog__ver">v0.1.6</span>
           </div>
-          <p>Added an automatic per-channel hardware RAW clip-ceiling detector, 2-layer highlight reconstruction with post-matrix magenta suppression, authoritative <code>SENSOR_NEUTRAL_COLOR_POINT</code> white balance priority, and CFA-safe spatial denoising.</p>
+          <p>Automatic Hardware RAW Clip-Ceiling Detector: Detects per-channel RAW16 saturation plateaus below the HAL&#x27;s reported SENSOR_INFO_WHITE_LEVEL (including lower headroom ceilings and bit-depth container mismatches) and locks highlight reconstruction and saved DNG white levels to the sensor&#x27;s real clip rail.</p>
         </li>
         <li>
           <div class="changelog__head">
-            <span class="changelog__title">Kodak Aerochrome III 1443 Infrared LUT &amp; Highlight Reconstruction</span>
+            <span class="changelog__title">Kodak Aerochrome III 1443 Color Infrared LUT &amp; Overexposed Highlight Fix</span>
             <span class="changelog__ver">v0.1.5</span>
           </div>
-          <p>Added the 69th bundled film stock—Kodak Aerochrome III 1443 E-6 color infrared (<code>LOOK68.LUT</code>)—alongside per-frame dynamic sensor black/white level tracking in the native GLES3 debayer shaders.</p>
+          <p>Kodak Aerochrome III 1443 Film Stock (69 Stocks Total): Added a custom 33×33×33 Cineon 3D LUT (LOOK68.LUT) simulating Kodak Aerochrome III E-6 color infrared film with a Wratten #15 filter — transforming healthy foliage into luminous crimson/ruby-pink, shifting reds to golden-amber, deepening skies to cobalt-cyan, and keeping neutrals clean.</p>
         </li>
         <li>
           <div class="changelog__head">
             <span class="changelog__title">Titanium Shutter Identity, Barlow Condensed UI &amp; Expanding Iris Splash</span>
             <span class="changelog__ver">v0.1.4</span>
           </div>
-          <p>Added the brushed-titanium 7-blade shutter launcher icon, unified Barlow Condensed optical typography, and the mechanical expanding iris launch transition.</p>
+          <p>Titanium 7-Blade Shutter Brand Identity: Replaced the adaptive launcher icon, legacy/round mipmaps, and GitHub Pages hero/share artwork with the machined brushed-titanium 7-blade shutter iris mark and HALIDE tracked calibration lockup. Mechanical Expanding Iris Launch Splash (ShutterSplashOverlay): Added a native dark splash transition that settles briefly on the HALIDE lockup, then expands and twists its 7 articulated titanium blades smoothly outward to…</p>
+        </li>
+        <li>
+          <div class="changelog__head">
+            <span class="changelog__title">Brass &amp; Anodized Obsidian Rangefinder Overhaul</span>
+            <span class="changelog__ver">v0.1.3</span>
+          </div>
+          <p>Machined Brass &amp; Anodized Rangefinder UI: Replaced flat chrome with sculpted two-tier anodized hardware decks (#1C1D20 -&gt; #151619 -&gt; #0F1012), engraved 2dp plate seams, recessed smoked gauge wells, radial 32-notch knurled shutter button, 35mm FILM canister with sprocketed leader, and beveled DARKROOM slide frame.</p>
         </li>
       </ul>
+      <!-- RELEASE_CHANGELOG_END -->
     </div>
   </section>
 
@@ -1572,7 +1581,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</code></pre>
   <div class="wrap">
     <div class="footer__cta">
       <div>
-        <h2>Download Halide v0.1.8</h2>
+        <h2 data-release-footer-heading>Download Halide v0.1.8</h2>
         <p class="lead">Six modular Gradle libraries for Camera2 RAW16, native OpenGL ES 3.0 film simulation, and 10-bit HEVC cinema.</p>
       </div>
       <a class="btn btn--primary" href="https://github.com/sunjoy88/halide/releases/latest/download/Halide-latest.apk">Download APK</a>
