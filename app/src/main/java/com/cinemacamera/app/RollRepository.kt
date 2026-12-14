@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 /**
  * Manages optional M-Film Roll Mode (12/24/36 exposures, optional shoot-blind/develop later)
- * and the in-app gallery index for developed photos (published to MediaStore Pictures/M-Film)
+ * and the in-app gallery index for developed photos (published to MediaStore DCIM/Halide)
  * alongside optional paired DNG stills.
  */
 @Singleton
@@ -149,7 +149,7 @@ class RollRepository @Inject constructor(
         return item
     }
 
-    /** Develop all blind pending frames: publishes to MediaStore Pictures/M-Film & advances roll. */
+    /** Develop all blind pending frames: publishes to MediaStore DCIM/Halide & advances roll. */
     fun developPendingFrames(): Int {
         val current = _galleryItems.value
         var developed = 0
@@ -207,25 +207,70 @@ class RollRepository @Inject constructor(
 
     fun pendingCount(): Int = _galleryItems.value.count { !it.isDeveloped }
 
-    private fun publishJpegToMediaStore(sourceFile: File, displayName: String): Uri? {
+    /**
+     * Exports a developed still's companion RAW `.dng` (when present) or ensures the JPEG is
+     * published to `DCIM/Halide` in MediaStore. Returns a user-facing status label on success.
+     */
+    fun exportStillToDcimHalide(item: GalleryItem): String? {
+        if (!item.isDeveloped) return null
+        val dngFile = item.dngPath?.let(::File)?.takeIf { it.exists() }
+        if (dngFile != null) {
+            val dngUri = publishFileToMediaStore(
+                sourceFile = dngFile,
+                displayName = dngFile.name,
+                mimeType = "image/x-adobe-dng",
+            )
+            if (dngUri != null) {
+                return "Exported ${dngFile.name} to DCIM/Halide"
+            }
+        }
+        val uriExists = item.uri.startsWith("content://") && runCatching {
+            context.contentResolver.openFileDescriptor(Uri.parse(item.uri), "r")?.use { true } == true
+        }.getOrDefault(false)
+        if (uriExists) {
+            return "${item.displayName} is already in DCIM/Halide"
+        }
+        val localFile = item.filePath?.let(::File)?.takeIf { it.exists() } ?: return null
+        val published = publishJpegToMediaStore(localFile, item.displayName) ?: return null
+        val updated = _galleryItems.value.map {
+            if (it.id == item.id) it.copy(uri = published.toString()) else it
+        }
+        _galleryItems.value = updated
+        saveGalleryItems(updated)
+        return "Exported ${item.displayName} to DCIM/Halide"
+    }
+
+    private fun publishJpegToMediaStore(sourceFile: File, displayName: String): Uri? =
+        publishFileToMediaStore(sourceFile, displayName, "image/jpeg")
+
+    private fun publishFileToMediaStore(
+        sourceFile: File,
+        displayName: String,
+        mimeType: String,
+    ): Uri? {
         return runCatching {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Halide")
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Halide")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return@runCatching null
-            resolver.openOutputStream(uri)?.use { out ->
-                FileInputStream(sourceFile).use { input ->
-                    input.copyTo(out, bufferSize = 64 * 1024)
-                }
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(out, bufferSize = 64 * 1024)
+                    }
+                } ?: error("openOutputStream returned null")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
             }
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
             uri
         }.getOrNull()
     }

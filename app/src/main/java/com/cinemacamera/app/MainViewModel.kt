@@ -29,6 +29,7 @@ import com.cinemacamera.app.diagnostics.FeedbackDraft
 import com.cinemacamera.app.diagnostics.GitHubIssueUrlBuilder
 import com.cinemacamera.app.diagnostics.IssueKind
 import android.os.BatteryManager
+import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
@@ -255,6 +256,9 @@ class MainViewModel @Inject constructor(
         val width: Int,
         val height: Int,
         val logProfile: String,
+        val stockKey: String,
+        val stockName: String,
+        val bakeFilmInVideo: Boolean,
         val focalLengthMm: Float,
         val sensorWidthMm: Float,
         val sensorHeightMm: Float,
@@ -858,7 +862,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val count = withContext(Dispatchers.IO) { rollRepo.developPendingFrames() }
             uiMessage.value = if (count > 0) {
-                "Developed $count frame${if (count == 1) "" else "s"} to Pictures/Halide"
+                "Developed $count frame${if (count == 1) "" else "s"} to DCIM/Halide"
             } else {
                 "Roll reset for next session"
             }
@@ -874,6 +878,14 @@ class MainViewModel @Inject constructor(
     }
     fun deleteGalleryItem(item: GalleryItem) {
         viewModelScope.launch(Dispatchers.IO) { rollRepo.deleteItem(item) }
+    }
+
+    suspend fun exportPhotoToGallery(item: GalleryItem): Boolean = withContext(Dispatchers.IO) {
+        val status = rollRepo.exportStillToDcimHalide(item)
+        withContext(Dispatchers.Main) {
+            uiMessage.value = status ?: "Unable to export ${item.displayName}"
+        }
+        status != null
     }
 
     /** Edits Roll/Scene/Take and persists immediately (mirrors [applyAndPersist]). */
@@ -1062,11 +1074,12 @@ class MainViewModel @Inject constructor(
             val tc = recordingStartTimecode.value?.let { " · TC $it" } ?: ""
             uiMessage.value = "$take: ${res.frameCount} frames, $imuSamples IMU samples$warn$tc"
 
-            // Write the slate sidecar and auto-increment the take number, but
-            // only for a take we actually started ourselves (defensive: engine
-            // could in theory report a stop we didn't initiate).
+            // Publish the finished MP4 to DCIM/Halide, write the slate sidecar, and increment take.
             active?.let { a ->
-                withContext(Dispatchers.IO) { writeSlateSidecar(a, res, imuSamples) }
+                withContext(Dispatchers.IO) {
+                    val publishedUri = publishVideoToDcimHalide(res.videoFile)
+                    writeSlateSidecar(a, res, imuSamples, publishedUri?.toString())
+                }
                 updateSlate { it.copy(take = it.take + 1) }
             }
             activeTake = null
@@ -1122,6 +1135,10 @@ class MainViewModel @Inject constructor(
                     val isRawNow = stateNow.isRawActive && (sensorNow?.supportsRaw != false)
                     val effectiveOutputMode = CameraLifecyclePolicy.effectiveOutputMode(settingsNow.outputMode, isRawNow)
 
+                    val activeStock = filmRepo.findStock(settingsNow.filmStockKey)
+                    val activeStockKey = activeStock?.key ?: settingsNow.filmStockKey
+                    val activeStockName = activeStock?.name ?: settingsNow.filmStockKey
+
                     if (effectiveOutputMode == OutputMode.CINEMA_DNG) {
                         var stem = slate.fileStem()
                         if (File(clipsDir, stem).exists()) {
@@ -1146,6 +1163,9 @@ class MainViewModel @Inject constructor(
                             width = stateNow.rawWidth,
                             height = stateNow.rawHeight,
                             logProfile = settingsNow.logProfile.name,
+                            stockKey = activeStockKey,
+                            stockName = activeStockName,
+                            bakeFilmInVideo = settingsNow.bakeFilmInVideo,
                             focalLengthMm = sensorNow?.focalLengthMm ?: 0f,
                             sensorWidthMm = sensorNow?.sensorWidthMm ?: 0f,
                             sensorHeightMm = sensorNow?.sensorHeightMm ?: 0f,
@@ -1188,6 +1208,9 @@ class MainViewModel @Inject constructor(
                             width = stateNow.rawWidth,
                             height = stateNow.rawHeight,
                             logProfile = settingsNow.logProfile.name,
+                            stockKey = activeStockKey,
+                            stockName = activeStockName,
+                            bakeFilmInVideo = settingsNow.bakeFilmInVideo,
                             focalLengthMm = sensorNow?.focalLengthMm ?: 0f,
                             sensorWidthMm = sensorNow?.sensorWidthMm ?: 0f,
                             sensorHeightMm = sensorNow?.sensorHeightMm ?: 0f,
@@ -1228,7 +1251,12 @@ class MainViewModel @Inject constructor(
     }
 
     /** Writes `<stem>.json` next to the clip: slate + basic clip info captured at record-stop. */
-    private fun writeSlateSidecar(active: ActiveTake, res: RecordingResult, imuSamples: Long) {
+    private fun writeSlateSidecar(
+        active: ActiveTake,
+        res: RecordingResult,
+        imuSamples: Long,
+        mediaStoreUri: String? = null,
+    ) {
         runCatching {
             val json = JSONObject().apply {
                 put("roll", active.slate.roll)
@@ -1244,6 +1272,12 @@ class MainViewModel @Inject constructor(
                 put("resolution", "${encW}x${encH}")
                 put("rawResolution", "${active.width}x${active.height}")
                 put("logProfile", active.logProfile)
+                put("stockKey", active.stockKey)
+                put("stockName", active.stockName)
+                put("bakeFilmInVideo", active.bakeFilmInVideo)
+                if (!mediaStoreUri.isNullOrBlank()) {
+                    put("mediaStoreUri", mediaStoreUri)
+                }
                 put("durationMs", res.durationMs)
                 put("frameCount", res.frameCount)
                 put("imuSampleCount", imuSamples)
@@ -1269,6 +1303,9 @@ class MainViewModel @Inject constructor(
                 put("fps", active.fps)
                 put("resolution", "${active.width}x${active.height}")
                 put("logProfile", active.logProfile)
+                put("stockKey", active.stockKey)
+                put("stockName", active.stockName)
+                put("bakeFilmInVideo", active.bakeFilmInVideo)
                 put("frames", framesWritten)
                 put("imuSampleCount", imuSamples)
                 put("camera", buildCameraJson(active))
@@ -1302,44 +1339,79 @@ class MainViewModel @Inject constructor(
     /** Directory recorded clips (mp4 + gcsv) land in. Exposed for the CLIPS panel. */
     fun clipsDirectory(): File = clipsDir()
 
-    /**
-     * Stream-copies a clip into the public gallery (Movies/CinemaCamera) via a
-     * proper MediaStore insert (IS_PENDING handshake). The original stays put.
-     * Returns true on success; also surfaces the result via [uiMessage].
-     */
-    suspend fun exportClipToGallery(videoFile: File): Boolean = withContext(Dispatchers.IO) {
+    private fun publishVideoToDcimHalide(videoFile: File): Uri? = runCatching {
+        if (!videoFile.exists() || videoFile.length() <= 0L) return@runCatching null
         val resolver = context.contentResolver
-        val result = runCatching {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, videoFile.name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/CinemaCamera")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("MediaStore insert returned null")
-            try {
-                resolver.openOutputStream(uri)?.use { out ->
-                    videoFile.inputStream().use { it.copyTo(out) }
-                } ?: error("openOutputStream returned null")
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
-            } catch (e: Exception) {
-                resolver.delete(uri, null, null) // don't leave a pending ghost entry
-                throw e
-            }
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, videoFile.name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/Halide")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
         }
-        withContext(Dispatchers.Main) {
-            result.onSuccess {
-                uiMessage.value = "Exported ${videoFile.name} to Movies/CinemaCamera"
-            }.onFailure { e ->
-                Log.w("MainViewModel", "Export failed for ${videoFile.name}", e)
-                uiMessage.value = "Export failed: ${e.message}"
-            }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: error("MediaStore insert returned null")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                videoFile.inputStream().use { it.copyTo(out) }
+            } ?: error("openOutputStream returned null")
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            uri
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
         }
-        result.isSuccess
+    }.onFailure { e ->
+        Log.w("MainViewModel", "Failed to publish ${videoFile.name} to DCIM/Halide", e)
+    }.getOrNull()
+
+    private fun readSidecarMediaStoreUri(videoFile: File): String? {
+        val jsonFile = File(videoFile.parentFile, videoFile.nameWithoutExtension + ".json")
+        if (!jsonFile.exists()) return null
+        return runCatching {
+            JSONObject(jsonFile.readText()).optString("mediaStoreUri", "").takeIf { it.isNotBlank() }
+        }.getOrNull()
     }
 
-    /** Returns the persisted CinemaDNG export tree URI (Movies or Movies/Halide) if still valid. */
+    private fun updateSidecarMediaStoreUri(videoFile: File, mediaStoreUri: String) {
+        val jsonFile = File(videoFile.parentFile, videoFile.nameWithoutExtension + ".json")
+        runCatching {
+            val json = if (jsonFile.exists()) JSONObject(jsonFile.readText()) else JSONObject()
+            json.put("mediaStoreUri", mediaStoreUri)
+            jsonFile.writeText(json.toString(2))
+        }
+    }
+
+    /**
+     * Stream-copies a clip into the public gallery (`DCIM/Halide`) via a
+     * proper MediaStore insert (`IS_PENDING` handshake). Skips duplicating if
+     * the sidecar already points to a live MediaStore entry.
+     */
+    suspend fun exportClipToGallery(videoFile: File): Boolean = withContext(Dispatchers.IO) {
+        val existingUri = readSidecarMediaStoreUri(videoFile)
+        val alreadyPublished = existingUri != null && runCatching {
+            context.contentResolver.openFileDescriptor(Uri.parse(existingUri), "r")?.use { true } == true
+        }.getOrDefault(false)
+        if (alreadyPublished) {
+            withContext(Dispatchers.Main) {
+                uiMessage.value = "${videoFile.name} is already in DCIM/Halide"
+            }
+            return@withContext true
+        }
+        val uri = publishVideoToDcimHalide(videoFile)
+        if (uri != null) {
+            updateSidecarMediaStoreUri(videoFile, uri.toString())
+        }
+        withContext(Dispatchers.Main) {
+            if (uri != null) {
+                uiMessage.value = "Exported ${videoFile.name} to DCIM/Halide"
+            } else {
+                uiMessage.value = "Export failed for ${videoFile.name}"
+            }
+        }
+        uri != null
+    }
+
+    /** Returns the persisted CinemaDNG export tree URI if still valid. */
     fun validDngExportTreeUri(): Uri? {
         val raw = settingsStore.loadDngExportTreeUri() ?: return null
         val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
@@ -1350,7 +1422,7 @@ class MainViewModel @Inject constructor(
         return uri
     }
 
-    /** Persists user-granted SAF tree permission for exporting CinemaDNG sequences to Movies/Halide. */
+    /** Persists user-granted SAF tree permission for exporting CinemaDNG sequences to CinemaDNG/. */
     fun saveDngExportTreeUri(treeUri: Uri): Boolean {
         return runCatching {
             CinemaDngExporter.persistTreePermission(context, treeUri)
@@ -1363,7 +1435,7 @@ class MainViewModel @Inject constructor(
 
     /**
      * Copies a CinemaDNG take folder (all .dng frames + .gcsv + .json sidecars) into
-     * `Movies/Halide/<take-name>/` via the persisted SAF tree URI. Originals stay put.
+     * `CinemaDNG/<take-name>/` via the persisted SAF tree URI. Originals stay put.
      */
     suspend fun exportDngClip(
         takeDir: File,
@@ -1394,8 +1466,11 @@ class MainViewModel @Inject constructor(
         result.isSuccess
     }
 
-    /** Deletes a take's mp4 + gcsv + json sidecar (if present) and refreshes the clips listing. */
+    /** Deletes a take's mp4 + gcsv + json sidecar and its MediaStore DCIM/Halide entry (if present). */
     fun deleteClip(videoFile: File) {
+        readSidecarMediaStoreUri(videoFile)?.let { uriStr ->
+            runCatching { context.contentResolver.delete(Uri.parse(uriStr), null, null) }
+        }
         videoFile.delete()
         File(videoFile.parentFile, videoFile.nameWithoutExtension + ".gcsv").delete()
         File(videoFile.parentFile, videoFile.nameWithoutExtension + ".json").delete()

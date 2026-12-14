@@ -93,7 +93,7 @@ fun ClipsDeck(viewModel: MainViewModel) {
         pendingDngExportDir = null
         if (uri == null) {
             if (pending != null) {
-                viewModel.uiMessage.value = "Select Movies folder to export to Movies/Halide/${pending.name}"
+                viewModel.uiMessage.value = "Select a folder to export to CinemaDNG/${pending.name}"
             }
             return@rememberLauncherForActivityResult
         }
@@ -108,8 +108,8 @@ fun ClipsDeck(viewModel: MainViewModel) {
             launchDngCopy(dir, existingUri)
         } else {
             pendingDngExportDir = dir
-            viewModel.uiMessage.value = "Choose Movies folder — sequence saves to Movies/Halide/${dir.name}"
-            dngTreePicker.launch(CinemaDngExporter.initialMoviesUri())
+            viewModel.uiMessage.value = "Choose destination — sequence saves to CinemaDNG/${dir.name}"
+            dngTreePicker.launch(CinemaDngExporter.initialCinemaDngUri())
         }
     }
 

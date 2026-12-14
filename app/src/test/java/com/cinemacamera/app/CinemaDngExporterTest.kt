@@ -10,24 +10,34 @@ import org.junit.Test
 class CinemaDngExporterTest {
 
     @Test
-    fun `nests under Halide unless tree already targets Halide`() {
-        assertTrue(CinemaDngExporter.shouldNestUnderHalide("primary:Movies"))
-        assertTrue(CinemaDngExporter.shouldNestUnderHalide("primary:Movies/"))
-        assertTrue(CinemaDngExporter.shouldNestUnderHalide("primary:DCIM"))
-        assertFalse(CinemaDngExporter.shouldNestUnderHalide("primary:Movies/Halide"))
-        assertFalse(CinemaDngExporter.shouldNestUnderHalide("primary:Movies/halide/"))
-        assertFalse(CinemaDngExporter.shouldNestUnderHalide("primary:Halide"))
+    fun `nests under CinemaDNG unless tree already targets CinemaDNG`() {
+        assertTrue(CinemaDngExporter.shouldNestUnderCinemaDng("primary:DCIM"))
+        assertTrue(CinemaDngExporter.shouldNestUnderCinemaDng("primary:DCIM/Halide"))
+        assertTrue(CinemaDngExporter.shouldNestUnderCinemaDng("primary:DCIM/Halide/"))
+        assertTrue(CinemaDngExporter.shouldNestUnderCinemaDng("primary:Movies"))
+        assertFalse(CinemaDngExporter.shouldNestUnderCinemaDng("primary:CinemaDNG"))
+        assertFalse(CinemaDngExporter.shouldNestUnderCinemaDng("primary:DCIM/CinemaDNG"))
+        assertFalse(CinemaDngExporter.shouldNestUnderCinemaDng("primary:DCIM/Halide/CinemaDNG"))
+        assertFalse(CinemaDngExporter.shouldNestUnderCinemaDng("primary:DCIM/cinemadng/"))
     }
 
     @Test
-    fun `formats destination path cleanly for Movies and Movies_Halide`() {
+    fun `formats destination path cleanly for DCIM, Halide, and CinemaDNG trees`() {
         assertEquals(
-            "Movies/Halide/A001_S01_T01",
-            CinemaDngExporter.formatDestinationLabel("primary:Movies", "A001_S01_T01"),
+            "DCIM/CinemaDNG/A001_S01_T01",
+            CinemaDngExporter.formatDestinationLabel("primary:DCIM", "A001_S01_T01"),
         )
         assertEquals(
-            "Movies/Halide/A001_S01_T01",
-            CinemaDngExporter.formatDestinationLabel("primary:Movies/Halide", "A001_S01_T01"),
+            "DCIM/Halide/CinemaDNG/A001_S01_T01",
+            CinemaDngExporter.formatDestinationLabel("primary:DCIM/Halide", "A001_S01_T01"),
+        )
+        assertEquals(
+            "DCIM/Halide/CinemaDNG/A001_S01_T01",
+            CinemaDngExporter.formatDestinationLabel("primary:DCIM/Halide/CinemaDNG", "A001_S01_T01"),
+        )
+        assertEquals(
+            "CinemaDNG/A001_S01_T01",
+            CinemaDngExporter.formatDestinationLabel("primary:CinemaDNG", "A001_S01_T01"),
         )
     }
 

@@ -21,20 +21,23 @@ data class DngExportResult(
 )
 
 /**
- * Exports a CinemaDNG take folder (`.dng` frames + `.gcsv` + `.json`) into
- * `Movies/Halide/<take>` via Storage Access Framework (`DocumentsContract`).
+ * Exports a CinemaDNG take folder (`.dng` frames + `.gcsv` + `.json`) into a dedicated
+ * `CinemaDNG/<take>` folder via Storage Access Framework (`DocumentsContract`).
  *
- * Scoped Storage on Android 10+ rejects writing `.dng`/`.gcsv`/`.json` into
- * `Movies/` through `MediaStore.Files`, so we persist a one-time folder grant
- * to `Movies` (or `Movies/Halide`) and stream-copy the sequence cleanly.
+ * Scoped Storage on Android 10+ rejects writing arbitrary `.dng`/`.gcsv`/`.json` sequences
+ * through `MediaStore.Files`, so we persist a one-time folder grant (hinting `DCIM` or a
+ * user-chosen `CinemaDNG` folder) and stream-copy the sequence cleanly.
  */
 object CinemaDngExporter {
 
-    /** Initial picker location hinting Android's Files UI to open `Movies/`. */
-    fun initialMoviesUri(): Uri =
-        Uri.parse("content://com.android.externalstorage.documents/document/primary%3AMovies")
+    /** Initial picker location hinting Android's Files UI to open `DCIM/`. */
+    fun initialCinemaDngUri(): Uri =
+        Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADCIM")
 
-    private const val HALIDE_FOLDER_NAME = "Halide"
+    /** Backwards-compatible alias pointing to the updated initial picker URI. */
+    fun initialMoviesUri(): Uri = initialCinemaDngUri()
+
+    const val CINEMA_DNG_FOLDER_NAME = "CinemaDNG"
     private const val COPY_BUFFER_BYTES = 256 * 1024
 
     /** Returns true if we still hold persisted read+write access and the tree root is readable. */
@@ -97,21 +100,21 @@ object CinemaDngExporter {
     }
 
     /**
-     * Avoid double-nesting `Halide/Halide/<take>` if the user selected
-     * `Movies/Halide` directly instead of `Movies`.
+     * Avoid double-nesting `CinemaDNG/CinemaDNG/<take>` if the user selected
+     * `CinemaDNG` (or `DCIM/CinemaDNG` / `DCIM/Halide/CinemaDNG`) directly.
      */
-    fun shouldNestUnderHalide(treeDocId: String): Boolean {
+    fun shouldNestUnderCinemaDng(treeDocId: String): Boolean {
         val normalized = treeDocId.trimEnd('/', '\\')
         val lastSegment = normalized.substringAfterLast('/').substringAfterLast(':')
-        return !lastSegment.equals(HALIDE_FOLDER_NAME, ignoreCase = true)
+        return !lastSegment.equals(CINEMA_DNG_FOLDER_NAME, ignoreCase = true)
     }
 
     /** Formats a human-readable relative destination path for toast/status display. */
     fun formatDestinationLabel(treeDocId: String, takeFolderName: String): String {
         val cleaned = treeDocId.substringAfter(':', treeDocId).trim('/')
         val base = when {
-            cleaned.isEmpty() -> HALIDE_FOLDER_NAME
-            shouldNestUnderHalide(treeDocId) -> "$cleaned/$HALIDE_FOLDER_NAME"
+            cleaned.isEmpty() -> CINEMA_DNG_FOLDER_NAME
+            shouldNestUnderCinemaDng(treeDocId) -> "$cleaned/$CINEMA_DNG_FOLDER_NAME"
             else -> cleaned
         }
         return "$base/$takeFolderName"
@@ -119,8 +122,8 @@ object CinemaDngExporter {
 
     /**
      * Copies every `.dng`, `.gcsv`, and `.json` file from [takeDir] into
-     * `<treeUri>/Halide/<takeName>/` (or `<treeUri>/<takeName>/` when [treeUri]
-     * already points to `Halide`). Runs synchronously — call on `Dispatchers.IO`.
+     * `<treeUri>/CinemaDNG/<takeName>/` (or `<treeUri>/<takeName>/` when [treeUri]
+     * already points to `CinemaDNG`). Runs synchronously — call on `Dispatchers.IO`.
      */
     fun exportTake(
         context: Context,
@@ -133,21 +136,21 @@ object CinemaDngExporter {
 
         val resolver = context.contentResolver
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-        val halideDocId = if (shouldNestUnderHalide(rootDocId)) {
-            findOrCreateDirectory(resolver, treeUri, rootDocId, HALIDE_FOLDER_NAME)
+        val cinemaDngDocId = if (shouldNestUnderCinemaDng(rootDocId)) {
+            findOrCreateDirectory(resolver, treeUri, rootDocId, CINEMA_DNG_FOLDER_NAME)
         } else {
             rootDocId
         }
 
         val desiredTakeName = takeDir.name
-        val existingTake = findChildDirectory(resolver, treeUri, halideDocId, desiredTakeName)
+        val existingTake = findChildDirectory(resolver, treeUri, cinemaDngDocId, desiredTakeName)
         val finalTakeName = if (existingTake == null) {
             desiredTakeName
         } else {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             "${desiredTakeName}_$stamp"
         }
-        val takeDocId = createDirectory(resolver, treeUri, halideDocId, finalTakeName)
+        val takeDocId = createDirectory(resolver, treeUri, cinemaDngDocId, finalTakeName)
         val takeDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, takeDocId)
 
         val buffer = ByteArray(COPY_BUFFER_BYTES)
