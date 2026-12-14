@@ -110,7 +110,6 @@ import com.cinemacamera.domain.FlashMode
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.NoiseReductionLevel
-import com.cinemacamera.domain.RollState
 import com.cinemacamera.domain.SensorInfo
 import java.io.File
 import java.util.Locale
@@ -154,7 +153,6 @@ fun CameraScreen(viewModel: MainViewModel) {
     val recordingStartedAtMs by viewModel.recordingStartedAtMs.collectAsState()
     val scopeConfig by viewModel.scopeConfig.collectAsState()
     val waveform by viewModel.waveform.collectAsState()
-    val rollState by viewModel.rollState.collectAsState()
     val galleryItems by viewModel.galleryItems.collectAsState()
     val filmFavorites by viewModel.filmFavorites.collectAsState()
     val isCapturingPhoto by viewModel.isCapturingPhoto.collectAsState()
@@ -183,8 +181,8 @@ fun CameraScreen(viewModel: MainViewModel) {
     val activeSensor = remember(sensors, settings.sensorId) {
         sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
     }
-    val recentDevelopedItems = remember(galleryItems, rollState.blindDevelopMode) {
-        galleryItems.filter { it.isDeveloped || !rollState.blindDevelopMode }.take(3)
+    val recentDevelopedItems = remember(galleryItems) {
+        galleryItems.take(3)
     }
     val stackedThumbs by produceState<List<Bitmap?>>(
         initialValue = emptyList(),
@@ -396,7 +394,6 @@ fun CameraScreen(viewModel: MainViewModel) {
                     settings = settings,
                     activeStock = activeStock,
                     filmDrawerOpen = filmDrawerOpen,
-                    rollState = rollState,
                     stackedThumbs = stackedThumbs,
                     zoomTopology = zoomTopology,
                     uiZoomRatio = uiZoomRatio,
@@ -516,7 +513,6 @@ fun CameraScreen(viewModel: MainViewModel) {
                         settings = settings,
                         activeStock = activeStock,
                         filmDrawerOpen = filmDrawerOpen,
-                        rollState = rollState,
                         stackedThumbs = stackedThumbs,
                         zoomTopology = zoomTopology,
                         uiZoomRatio = uiZoomRatio,
@@ -579,16 +575,11 @@ fun CameraScreen(viewModel: MainViewModel) {
         )
 
         feedbackDraft?.let { draft ->
-            DismissibleTranslucentOverlay(onDismiss = { viewModel.dismissFeedbackSheet() }) {
-                FeedbackSheet(
-                    draft = draft,
-                    viewModel = viewModel,
-                    isLandscape = isLandscape,
-                    onDismiss = { viewModel.dismissFeedbackSheet() },
-                    modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.76f, landscapeWidthFraction = 0.56f)
-                        .consumeSheetTaps(),
-                )
-            }
+            FeedbackSheet(
+                draft = draft,
+                viewModel = viewModel,
+                onDismiss = { viewModel.dismissFeedbackSheet() },
+            )
         }
 
         ShutterSplashOverlay(
@@ -1366,7 +1357,6 @@ private fun K1000PortraitThumbDeck(
     settings: CaptureSettings,
     activeStock: FilmStock?,
     filmDrawerOpen: Boolean,
-    rollState: RollState,
     stackedThumbs: List<Bitmap?>,
     zoomTopology: com.cinemacamera.app.OpticalZoomMapper.ZoomTopology,
     uiZoomRatio: Float,
@@ -1421,7 +1411,6 @@ private fun K1000PortraitThumbDeck(
                     K1000FilmCanisterButton(
                         settings = settings,
                         activeStock = activeStock,
-                        rollState = rollState,
                         expanded = filmDrawerOpen,
                         onClick = onToggleFilmDrawer,
                         buttonSize = 76.dp,
@@ -1447,7 +1436,6 @@ private fun K1000PortraitThumbDeck(
                 ) {
                     K1000StackedGalleryButton(
                         thumbs = stackedThumbs,
-                        rollState = rollState,
                         onClick = onOpenGallery,
                         buttonSize = 76.dp,
                     )
@@ -1476,7 +1464,6 @@ private fun K1000LandscapeThumbGrip(
     settings: CaptureSettings,
     activeStock: FilmStock?,
     filmDrawerOpen: Boolean,
-    rollState: RollState,
     stackedThumbs: List<Bitmap?>,
     zoomTopology: com.cinemacamera.app.OpticalZoomMapper.ZoomTopology,
     uiZoomRatio: Float,
@@ -1515,7 +1502,6 @@ private fun K1000LandscapeThumbGrip(
             K1000FilmCanisterButton(
                 settings = settings,
                 activeStock = activeStock,
-                rollState = rollState,
                 expanded = filmDrawerOpen,
                 onClick = onToggleFilmDrawer,
                 buttonSize = sideBtnSize,
@@ -1549,7 +1535,6 @@ private fun K1000LandscapeThumbGrip(
 
             K1000StackedGalleryButton(
                 thumbs = stackedThumbs,
-                rollState = rollState,
                 onClick = onOpenGallery,
                 buttonSize = sideBtnSize,
             )
@@ -2215,15 +2200,11 @@ private fun SheetHostOverlay(
                     .consumeSheetTaps(),
             )
         }
-        ActiveSheet.STUDIO_SETTINGS -> DismissibleTranslucentOverlay(onDismiss = onDismiss) {
-            StudioSettingsSheet(
-                viewModel = viewModel,
-                isLandscape = isLandscape,
-                onDismiss = onDismiss,
-                modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.72f, landscapeWidthFraction = 0.56f)
-                    .consumeSheetTaps(),
-            )
-        }
+        ActiveSheet.STUDIO_SETTINGS -> StudioSettingsSheet(
+            viewModel = viewModel,
+            isLandscape = isLandscape,
+            onDismiss = onDismiss,
+        )
         ActiveSheet.GALLERY -> GalleryScreen(
             viewModel = viewModel,
             onDismiss = onDismiss,

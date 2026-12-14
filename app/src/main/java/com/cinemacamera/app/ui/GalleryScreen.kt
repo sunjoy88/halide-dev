@@ -105,7 +105,6 @@ fun GalleryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val photoItems by viewModel.galleryItems.collectAsState()
-    val rollState by viewModel.rollState.collectAsState()
     val captureSettings by viewModel.engine.settings.collectAsState()
 
     var clipsRefreshToken by remember { mutableIntStateOf(0) }
@@ -196,12 +195,7 @@ fun GalleryScreen(
                     for (item in nonDngTargets) {
                         when (item.kind) {
                             DarkroomMediaKind.PHOTO -> {
-                                val photo = item.photoItem
-                                if (photo != null && photo.isDeveloped) {
-                                    viewModel.exportPhotoToGallery(photo)
-                                } else {
-                                    viewModel.uiMessage.value = "Develop roll before exporting latent frames"
-                                }
+                                item.photoItem?.let { viewModel.exportPhotoToGallery(it) }
                             }
                             DarkroomMediaKind.VIDEO_MP4 -> {
                                 item.videoFile?.let { viewModel.exportClipToGallery(it) }
@@ -239,11 +233,7 @@ fun GalleryScreen(
         when (item.kind) {
             DarkroomMediaKind.PHOTO -> {
                 val photo = item.photoItem ?: return
-                if (!photo.isDeveloped) {
-                    viewModel.uiMessage.value = "Develop roll before sharing latent frames"
-                } else {
-                    sharePhotoTarget = photo
-                }
+                sharePhotoTarget = photo
             }
             DarkroomMediaKind.VIDEO_MP4 -> {
                 val vf = item.videoFile ?: return
@@ -304,8 +294,6 @@ fun GalleryScreen(
         }
     }
 
-    val pendingRollCount = remember(photoItems) { photoItems.count { !it.isVideo && !it.isDeveloped } }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -337,8 +325,7 @@ fun GalleryScreen(
                         mediaItems.filter { it.id in selectedGridIds }
                     }
                     val shareableSingle = selectedItems.singleOrNull()?.let {
-                        (it.kind == DarkroomMediaKind.PHOTO && it.isDeveloped) ||
-                            it.kind == DarkroomMediaKind.VIDEO_MP4
+                        it.kind == DarkroomMediaKind.PHOTO || it.kind == DarkroomMediaKind.VIDEO_MP4
                     } == true
 
                     DarkroomTopBar(
@@ -368,17 +355,6 @@ fun GalleryScreen(
                             }
                         },
                     )
-
-                    if (rollState.enabled || pendingRollCount > 0) {
-                        RollDevelopBanner(
-                            rollNumber = rollState.rollNumber,
-                            frameCount = rollState.frameCount,
-                            capacity = rollState.capacity,
-                            pendingCount = pendingRollCount,
-                            onDevelop = { viewModel.developCurrentRoll() },
-                            onNewRoll = { viewModel.startFreshRoll() },
-                        )
-                    }
 
                     if (mediaLoaded && mediaItems.isEmpty()) {
                         Box(
@@ -514,7 +490,7 @@ fun GalleryScreen(
                     ) {
                         val current = activeItem ?: return@produceState
                         value = current.initialTelemetry
-                        if (current.kind == DarkroomMediaKind.PHOTO && current.isDeveloped) {
+                        if (current.kind == DarkroomMediaKind.PHOTO) {
                             value = withContext(Dispatchers.IO) {
                                 DarkroomMediaLoader.loadTelemetry(context, current, activeStock)
                             }
@@ -548,7 +524,7 @@ fun GalleryScreen(
                     )
 
                     if (activeItem != null) {
-                        val canShare = (activeItem.kind == DarkroomMediaKind.PHOTO && activeItem.isDeveloped) ||
+                        val canShare = activeItem.kind == DarkroomMediaKind.PHOTO ||
                             activeItem.kind == DarkroomMediaKind.VIDEO_MP4
 
                         if (isLandscape) {
@@ -563,7 +539,6 @@ fun GalleryScreen(
                                         onToggleOverlay = { showTelemetryOverlay = !showTelemetryOverlay },
                                         onPrev = { if (activeIndex > 0) selectIndex(activeIndex - 1) },
                                         onNext = { if (activeIndex < mediaItems.lastIndex) selectIndex(activeIndex + 1) },
-                                        onDevelopRoll = { viewModel.developCurrentRoll() },
                                         modifier = Modifier.weight(1f).fillMaxWidth(),
                                     )
                                     DarkroomActionBar(
@@ -612,7 +587,6 @@ fun GalleryScreen(
                                     onToggleOverlay = { showTelemetryOverlay = !showTelemetryOverlay },
                                     onPrev = { if (activeIndex > 0) selectIndex(activeIndex - 1) },
                                     onNext = { if (activeIndex < mediaItems.lastIndex) selectIndex(activeIndex + 1) },
-                                    onDevelopRoll = { viewModel.developCurrentRoll() },
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                 )
                                 DarkroomActionBar(
@@ -680,7 +654,7 @@ private fun UnifiedContactSheetCard(
     onLongClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val bmp by produceState<Bitmap?>(initialValue = null, item.id, item.isDeveloped) {
+    val bmp by produceState<Bitmap?>(initialValue = null, item.id) {
         value = withContext(Dispatchers.IO) {
             DarkroomMediaLoader.loadBitmap(context, item, maxDim = 420, useCache = true)
         }
@@ -711,18 +685,7 @@ private fun UnifiedContactSheetCard(
                 .background(Color(0xFF0E1013)),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.isDeveloped) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = MFilmIcons.FilmRoll,
-                        contentDescription = "Undeveloped frame",
-                        tint = K1000WarmAmber,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    MonoText("LATENT", color = K1000WarmAmber, size = 9, weight = FontWeight.Bold)
-                }
-            } else if (bmp != null) {
+            if (bmp != null) {
                 Image(
                     bitmap = bmp!!.asImageBitmap(),
                     contentDescription = item.stockName,
@@ -858,7 +821,6 @@ private fun ExpandedHeroStage(
     onToggleOverlay: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onDevelopRoll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -871,52 +833,23 @@ private fun ExpandedHeroStage(
     ) {
         when (item.kind) {
             DarkroomMediaKind.PHOTO -> {
-                if (!item.isDeveloped) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable(onClick = onToggleOverlay),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = MFilmIcons.FilmRoll,
-                                contentDescription = null,
-                                tint = K1000WarmAmber,
-                                modifier = Modifier.size(34.dp),
-                            )
-                            LabelText("Latent exposure pending development", color = K1000WarmAmber, size = 13, weight = FontWeight.SemiBold)
-                            MicroTab(
-                                icon = MFilmIcons.Check,
-                                label = "DEVELOP ROLL",
-                                selected = true,
-                                accent = K1000WarmAmber,
-                                onClick = onDevelopRoll,
-                            )
-                        }
+                val fullBmp by produceState<Bitmap?>(initialValue = null, item.id) {
+                    value = withContext(Dispatchers.IO) {
+                        DarkroomMediaLoader.loadBitmap(context, item, maxDim = 2560, useCache = false)
                     }
+                }
+                if (fullBmp != null) {
+                    ZoomablePhotoViewer(
+                        itemKey = item.id,
+                        bitmap = fullBmp!!,
+                        contentDescription = item.stockName,
+                        onTap = onToggleOverlay,
+                        onSwipeLeft = onNext,
+                        onSwipeRight = onPrev,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 } else {
-                    val fullBmp by produceState<Bitmap?>(initialValue = null, item.id) {
-                        value = withContext(Dispatchers.IO) {
-                            DarkroomMediaLoader.loadBitmap(context, item, maxDim = 2560, useCache = false)
-                        }
-                    }
-                    if (fullBmp != null) {
-                        ZoomablePhotoViewer(
-                            itemKey = item.id,
-                            bitmap = fullBmp!!,
-                            contentDescription = item.stockName,
-                            onTap = onToggleOverlay,
-                            onSwipeLeft = onNext,
-                            onSwipeRight = onPrev,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        MonoText("LOADING FRAME...", color = TextFaint, size = 11)
-                    }
+                    MonoText("LOADING FRAME...", color = TextFaint, size = 11)
                 }
             }
 
@@ -1039,48 +972,6 @@ private fun ExpandedHeroStage(
             telemetry = telemetry,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-    }
-}
-
-@Composable
-private fun RollDevelopBanner(
-    rollNumber: Int,
-    frameCount: Int,
-    capacity: Int,
-    pendingCount: Int,
-    onDevelop: () -> Unit,
-    onNewRoll: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF181B20))
-            .border(1.dp, HairlineRule)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            MonoText("ANALOG ROLL #$rollNumber", color = K1000WarmAmber, size = 10, weight = FontWeight.Bold)
-            MonoText("$frameCount/$capacity EXPOSED · $pendingCount UNDEVELOPED", color = TextDim, size = 11)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (pendingCount > 0) {
-                MicroTab(
-                    icon = MFilmIcons.Check,
-                    label = "DEVELOP",
-                    selected = true,
-                    accent = K1000WarmAmber,
-                    onClick = onDevelop,
-                )
-            }
-            MicroTab(
-                icon = MFilmIcons.FilmRoll,
-                label = "NEW ROLL",
-                selected = false,
-                onClick = onNewRoll,
-            )
-        }
     }
 }
 

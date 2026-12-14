@@ -91,7 +91,6 @@ import com.cinemacamera.domain.FilmCategory
 import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.LiveExposureReadout
-import com.cinemacamera.domain.RollState
 import com.cinemacamera.domain.SensorInfo
 import java.util.Locale
 import kotlin.math.abs
@@ -409,7 +408,6 @@ fun K1000PrimeLensPill(
 fun K1000FilmCanisterButton(
     settings: CaptureSettings,
     activeStock: FilmStock?,
-    rollState: RollState,
     expanded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -603,28 +601,6 @@ fun K1000FilmCanisterButton(
                     )
                 }
             }
-
-            // Optional roll counter pip in top-right when Roll Mode is active
-            if (rollState.enabled) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(K1000Obsidian.copy(alpha = 0.88f))
-                        .border(0.75.dp, K1000WarmAmber, RoundedCornerShape(3.dp))
-                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
-                ) {
-                    Text(
-                        text = String.format(Locale.US, "%02d", rollState.frameCount),
-                        color = K1000WarmAmber,
-                        fontSize = 7.5.sp,
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                }
-            }
         }
     }
 }
@@ -776,7 +752,6 @@ fun K1000ChromeShutterButton(
 @Composable
 fun K1000StackedGalleryButton(
     thumbs: List<Bitmap?>,
-    rollState: RollState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     buttonSize: Dp = 76.dp,
@@ -837,27 +812,6 @@ fun K1000StackedGalleryButton(
                 cameraDistance = 12f * density
             },
         )
-
-        if (rollState.enabled && rollState.frameCount > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(2.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(K1000Obsidian.copy(alpha = 0.90f))
-                    .border(0.75.dp, K1000WarmAmber, RoundedCornerShape(3.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-                Text(
-                    text = String.format(Locale.US, "%02d", rollState.frameCount),
-                    color = K1000WarmAmber,
-                    fontSize = 8.sp,
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                )
-            }
-        }
     }
 }
 

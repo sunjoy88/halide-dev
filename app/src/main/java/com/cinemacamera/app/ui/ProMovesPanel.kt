@@ -32,7 +32,10 @@ import com.cinemacamera.domain.SequenceTransport
 
 /** MOVE deck tab — focus pulls, ramps, and the sequence builder. */
 @Composable
-fun MovesDeck(viewModel: MainViewModel) {
+fun MovesDeck(
+    viewModel: MainViewModel,
+    scrollable: Boolean = true,
+) {
     val sensors by viewModel.engine.sensors.collectAsState()
     val settings by viewModel.engine.settings.collectAsState()
     val focusA by viewModel.focusA.collectAsState()
@@ -41,9 +44,13 @@ fun MovesDeck(viewModel: MainViewModel) {
     val moves = viewModel.proMoves
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+        modifier = if (scrollable) {
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        } else {
+            Modifier.fillMaxWidth()
+        },
     ) {
     // --- FOCUS PULL --------------------------------------------------------
     SectionLabel("Focus pull")

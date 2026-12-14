@@ -12,17 +12,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,13 +38,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.diagnostics.AppUpdateChecker
 import com.cinemacamera.app.diagnostics.FeedbackCategory
 import com.cinemacamera.app.diagnostics.FeedbackDraft
+import com.cinemacamera.app.diagnostics.FeedbackEmailBuilder
 import com.cinemacamera.app.diagnostics.IssueKind
 
 /**
- * In-app Error Reporter & User Feedback deck building sanitized diagnostics and
- * launching structured GitHub Issues on `sunjoy88/halide`.
+ * Full-screen brand-neutral composer for:
+ * - **Report Bug**: Captures live sanitized Camera2 diagnostics (with live app version) and opens a structured GitHub Issue.
+ * - **Send Feedback**: Composes a direct prefilled email draft to `sunjoyxinide@gmail.com` with clipboard copy fallback.
  */
 @Composable
 fun FeedbackSheet(
@@ -51,82 +55,110 @@ fun FeedbackSheet(
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    isLandscape: Boolean = false,
 ) {
     val context = LocalContext.current
-    var showDiagnosticsPreview by remember { mutableStateOf(draft.fromCrashReport || draft.kind == IssueKind.BUG_REPORT) }
-
-    val shape = if (isLandscape) {
-        RoundedCornerShape(topStart = SheetTopRadius, bottomStart = SheetTopRadius)
-    } else {
-        RoundedCornerShape(topStart = SheetTopRadius, topEnd = SheetTopRadius)
+    var showDiagnosticsPreview by remember(draft.kind, draft.fromCrashReport) {
+        mutableStateOf(draft.fromCrashReport || draft.kind == IssueKind.BUG_REPORT)
     }
-    val insetSides = if (isLandscape) {
-        WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom
-    } else {
-        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+    val versionBadge = remember(viewModel.appVersionName, viewModel.appVersionCode) {
+        "${AppUpdateChecker.formatDisplayTag(viewModel.appVersionName)} (${viewModel.appVersionCode})"
     }
 
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(DeckFill)
-            .border(1.dp, DeckBorder, shape)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(insetSides))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .fillMaxSize()
+            .background(K1000Obsidian)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MonoText(
-                text = "GITHUB ISSUES · FEEDBACK & DIAGNOSTICS",
-                color = BrassHighlight,
-                size = 11,
-                weight = FontWeight.Bold,
-            )
-            IconSquareButton(
-                icon = MFilmIcons.Close,
-                contentDescription = "Close Feedback Sheet",
-                onClick = onDismiss,
-                size = 48.dp,
-            )
-        }
-
-        MachinedSeamDivider(modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MicroTab(
-                icon = MFilmIcons.Refresh,
-                label = "BUG REPORT",
-                selected = draft.kind == IssueKind.BUG_REPORT,
-                accent = FilmVermilion,
-                onClick = { viewModel.updateFeedbackDraft { it.copy(kind = IssueKind.BUG_REPORT) } },
-                modifier = Modifier.weight(1f),
-            )
-            MicroTab(
-                icon = MFilmIcons.FilmRoll,
-                label = "FEEDBACK",
-                selected = draft.kind == IssueKind.FEEDBACK,
-                accent = FilmAmber,
-                onClick = { viewModel.updateFeedbackDraft { it.copy(kind = IssueKind.FEEDBACK) } },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
+        DarkroomTopBar(
+            onBack = onDismiss,
+            backContentDescription = "Back",
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(end = 10.dp),
+                ) {
+                    MonoText(
+                        text = if (draft.kind == IssueKind.BUG_REPORT) "REPORT BUG" else "SEND FEEDBACK",
+                        color = K1000EngravedWhite,
+                        size = 12,
+                        weight = FontWeight.Bold,
+                    )
+                    MonoText(
+                        text = versionBadge,
+                        color = K1000WarmAmber,
+                        size = 10,
+                        weight = FontWeight.SemiBold,
+                    )
+                }
+            },
+        )
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                MicroTab(
+                    icon = MFilmIcons.AlertTriangle,
+                    label = "REPORT BUG",
+                    selected = draft.kind == IssueKind.BUG_REPORT,
+                    accent = K1000SafelightRed,
+                    onClick = { viewModel.updateFeedbackDraft { it.copy(kind = IssueKind.BUG_REPORT) } },
+                    modifier = Modifier.weight(1f),
+                )
+                MicroTab(
+                    icon = MFilmIcons.Mail,
+                    label = "SEND FEEDBACK",
+                    selected = draft.kind == IssueKind.FEEDBACK,
+                    accent = K1000WarmAmber,
+                    onClick = { viewModel.updateFeedbackDraft { it.copy(kind = IssueKind.FEEDBACK) } },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
             if (draft.kind == IssueKind.FEEDBACK) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFF1A1D22))
+                        .border(1.dp, Color(0xFF2E333C), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = MFilmIcons.Mail,
+                        contentDescription = null,
+                        tint = K1000WarmAmber,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        MonoText(
+                            text = "DIRECT EMAIL RECIPIENT",
+                            color = TextFaint,
+                            size = 9,
+                            weight = FontWeight.Bold,
+                        )
+                        MonoText(
+                            text = FeedbackEmailBuilder.FEEDBACK_RECIPIENT,
+                            color = K1000EngravedWhite,
+                            size = 11,
+                            weight = FontWeight.SemiBold,
+                            uppercase = false,
+                        )
+                    }
+                }
+
                 SectionLabel("Topic")
                 Row(
                     modifier = Modifier
@@ -162,11 +194,11 @@ fun FeedbackSheet(
                 placeholder = if (draft.kind == IssueKind.BUG_REPORT) {
                     "Describe what occurred, active mode, and lens..."
                 } else {
-                    "Share UX notes, requested film stocks, or lens details..."
+                    "Share UX notes, requested film stocks, or feature ideas..."
                 },
                 singleLine = false,
-                maxLines = 5,
-                modifier = Modifier.defaultMinSize(minHeight = 76.dp),
+                maxLines = 6,
+                modifier = Modifier.defaultMinSize(minHeight = 96.dp),
             )
 
             if (draft.kind == IssueKind.BUG_REPORT) {
@@ -177,41 +209,35 @@ fun FeedbackSheet(
                     placeholder = "1. Open mode... 2. Switch app / tap...",
                     singleLine = false,
                     maxLines = 4,
-                    modifier = Modifier.defaultMinSize(minHeight = 68.dp),
+                    modifier = Modifier.defaultMinSize(minHeight = 76.dp),
                 )
             }
 
-            SectionLabel("Telemetry (Zero PII)")
+            SectionLabel("Diagnostics (Zero PII)")
             SwitchRow(
                 label = "Include sanitized device & Camera2 diagnostics",
                 checked = draft.includeDiagnostics,
                 onCheckedChange = { on -> viewModel.updateFeedbackDraft { it.copy(includeDiagnostics = on) } },
             )
             if (draft.includeDiagnostics && draft.diagnosticsMarkdown.isNotBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MonoText(
-                        text = if (showDiagnosticsPreview) "HIDE DIAGNOSTICS PREVIEW" else "INSPECT DIAGNOSTICS PAYLOAD",
-                        color = FilmAmber,
-                        size = 10,
-                        weight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { showDiagnosticsPreview = !showDiagnosticsPreview }
-                            .padding(vertical = 4.dp),
-                    )
-                }
+                MonoText(
+                    text = if (showDiagnosticsPreview) "HIDE DIAGNOSTICS PREVIEW" else "INSPECT DIAGNOSTICS PAYLOAD",
+                    color = K1000WarmAmber,
+                    size = 10,
+                    weight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable { showDiagnosticsPreview = !showDiagnosticsPreview }
+                        .padding(vertical = 4.dp),
+                )
                 if (showDiagnosticsPreview) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(SpecCellRadius))
-                            .background(Color(0xAA0A0B0D))
-                            .border(1.dp, HairlineRule, RoundedCornerShape(SpecCellRadius))
-                            .padding(10.dp),
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF0E1013))
+                            .border(1.dp, Color(0xFF2E333C), RoundedCornerShape(4.dp))
+                            .padding(12.dp),
                     ) {
                         MonoText(
                             text = draft.diagnosticsMarkdown,
@@ -223,42 +249,78 @@ fun FeedbackSheet(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Thumb-reachable bottom action bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF121417)),
         ) {
-            Chip(
-                text = "COPY NOTES",
-                selected = false,
-                onClick = { viewModel.copyIssueMarkdown(draft) },
-                modifier = Modifier.weight(1f),
-            )
             Box(
                 modifier = Modifier
-                    .weight(1.4f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(SpecPillRadius))
-                    .background(FilmAmber)
-                    .clickable(role = Role.Button) {
-                        val url = viewModel.buildFeedbackIssueUrlAndCopy(draft)
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                },
-                            )
-                        }.onFailure {
-                            viewModel.uiMessage.value = "Copied issue notes — open github.com/sunjoy88/halide/issues"
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0xFF2B3038)),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                MonoText("OPEN GITHUB ISSUE", color = Color.Black, size = 11, weight = FontWeight.Bold)
+                Chip(
+                    text = "COPY NOTES",
+                    selected = false,
+                    onClick = { viewModel.copyIssueMarkdown(draft) },
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1.5f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(K1000WarmAmber)
+                        .clickable(role = Role.Button) {
+                            if (draft.kind == IssueKind.FEEDBACK) {
+                                val payload = viewModel.buildFeedbackEmailAndCopy(draft)
+                                runCatching {
+                                    val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                        data = Uri.parse(payload.mailtoUri)
+                                        putExtra(Intent.EXTRA_EMAIL, arrayOf(payload.recipient))
+                                        putExtra(Intent.EXTRA_SUBJECT, payload.subject)
+                                        putExtra(Intent.EXTRA_TEXT, payload.body)
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(emailIntent)
+                                }.onFailure {
+                                    viewModel.uiMessage.value = "No email app found — feedback copied for ${payload.recipient}"
+                                }
+                            } else {
+                                val url = viewModel.buildFeedbackIssueUrlAndCopy(draft)
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        },
+                                    )
+                                }.onFailure {
+                                    viewModel.uiMessage.value = "Copied bug report notes to clipboard"
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MonoText(
+                        text = if (draft.kind == IssueKind.FEEDBACK) "OPEN EMAIL DRAFT" else "OPEN GITHUB ISSUE",
+                        color = Color.Black,
+                        size = 11,
+                        weight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }

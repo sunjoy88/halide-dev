@@ -12,12 +12,22 @@ android {
     namespace = "com.cinemacamera"
     compileSdk = 36
 
+    val appVersionName = (project.findProperty("appVersionName") as? String)
+        ?.trim()
+        ?.removePrefix("v")
+        ?.ifBlank { null }
+        ?: "0.2.6"
+    val appVersionCode = (project.findProperty("appVersionCode") as? String)
+        ?.trim()
+        ?.toIntOrNull()
+        ?: 206
+
     defaultConfig {
         applicationId = "com.cinemacamera.rahklk"
         minSdk = 33
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.1.8"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     // Optional shared debug keystore: restore from debug.keystore.base64 when present,

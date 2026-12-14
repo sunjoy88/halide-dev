@@ -157,10 +157,32 @@ jobs:
           fi
           ls -lh debug.keystore
 
+      - name: Compute release version from git tag
+        env:
+          PLANNED_TAG: ${{ needs.plan.outputs.release_tag }}
+        run: |
+          RAW_TAG="$(printf '%s' "${PLANNED_TAG:-${GITHUB_REF_NAME}}" | tr -d '[:space:]')"
+          CLEAN_VER="${RAW_TAG#v}"
+          if printf '%s' "${CLEAN_VER}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            MAJOR="$(printf '%s' "${CLEAN_VER}" | cut -d. -f1)"
+            MINOR="$(printf '%s' "${CLEAN_VER}" | cut -d. -f2)"
+            PATCH="$(printf '%s' "${CLEAN_VER}" | cut -d. -f3)"
+            VER_CODE="$((10#${MAJOR} * 10000 + 10#${MINOR} * 100 + 10#${PATCH}))"
+            echo "APP_VERSION_NAME=${CLEAN_VER}" >> "${GITHUB_ENV}"
+            echo "APP_VERSION_CODE=${VER_CODE}" >> "${GITHUB_ENV}"
+            echo "Synced release version: v${CLEAN_VER} (${VER_CODE})"
+          else
+            echo "Tag '${RAW_TAG}' is not strict X.Y.Z semver; using Gradle default version."
+          fi
+
       - name: Run unit tests and build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+          GRADLE_ARGS=(testDebugUnitTest assembleDebug --no-daemon)
+          if [ -n "${APP_VERSION_NAME:-}" ] && [ -n "${APP_VERSION_CODE:-}" ]; then
+            GRADLE_ARGS+=(-PappVersionName="${APP_VERSION_NAME}" -PappVersionCode="${APP_VERSION_CODE}")
+          fi
+          ./gradlew "${GRADLE_ARGS[@]}"
 
       - name: Package release assets
         env:
@@ -218,20 +240,15 @@ jobs:
               --notes-file release-notes.md
           fi
 
-  deploy-pages:
-    name: Sync Release & Deploy GitHub Pages
+  build-pages:
+    name: Sync Release & Build Pages Artifact
     needs: [plan, release]
     if: always() && needs.plan.outputs.run_pages == 'true' && (needs.release.result == 'success' || needs.release.result == 'skipped')
     permissions:
       contents: read
       pages: write
-      id-token: write
-    concurrency:
-      group: "pages"
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      can_deploy: ${{ steps.pages_check.outputs.can_deploy }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository with full tag history (SHA-256 compatible)
@@ -266,6 +283,8 @@ jobs:
             ARGS+=(--notes-file release-notes.md)
           fi
           python3 tools/sync_pages_release.py "${ARGS[@]}"
+          test -f docs/index.html
+          ls -la docs
 
       - name: Check GitHub Pages availability
         id: pages_check
@@ -314,11 +333,29 @@ jobs:
 
       - name: Upload docs artifact
         if: steps.pages_check.outputs.can_deploy == 'true'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
+          name: github-pages
           path: "./docs"
+          include-hidden-files: true
 
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: [build-pages]
+    if: needs.build-pages.outputs.can_deploy == 'true'
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        if: steps.pages_check.outputs.can_deploy == 'true'
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages

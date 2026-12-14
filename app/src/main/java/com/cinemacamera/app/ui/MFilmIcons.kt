@@ -722,4 +722,71 @@ object MFilmIcons {
             }
         }
     }
+
+    /** Lucide `<Mail />` */
+    val Mail: ImageVector by lazy {
+        strokeIcon("Mail") {
+            strokePath {
+                roundedRect(2f, 4f, 20f, 16f, 2f)
+                moveTo(22f, 7f)
+                lineTo(13.03f, 12.7f)
+                arcTo(1.94f, 1.94f, 0f, false, true, 10.97f, 12.7f)
+                lineTo(2f, 7f)
+            }
+        }
+    }
+
+    /** Lucide `<Info />` */
+    val Info: ImageVector by lazy {
+        strokeIcon("Info") {
+            strokePath {
+                circle(12f, 12f, 10f)
+                moveTo(12f, 16f)
+                lineTo(12f, 12f)
+                moveTo(12f, 8f)
+                lineTo(12.01f, 8f)
+            }
+        }
+    }
+
+    /** Lucide `<AlertTriangle />` for Bug Reports */
+    val AlertTriangle: ImageVector by lazy {
+        strokeIcon("AlertTriangle") {
+            strokePath {
+                moveTo(10.29f, 3.86f)
+                lineTo(1.82f, 18f)
+                arcTo(2f, 2f, 0f, false, false, 3.53f, 21f)
+                lineTo(20.47f, 21f)
+                arcTo(2f, 2f, 0f, false, false, 22.18f, 18f)
+                lineTo(13.71f, 3.86f)
+                arcTo(2f, 2f, 0f, false, false, 10.29f, 3.86f)
+                close()
+                moveTo(12f, 9f)
+                lineTo(12f, 13f)
+                moveTo(12f, 17f)
+                lineTo(12.01f, 17f)
+            }
+        }
+    }
+
+    /** Lucide `<ExternalLink />` */
+    val ExternalLink: ImageVector by lazy {
+        strokeIcon("ExternalLink") {
+            strokePath {
+                moveTo(15f, 3f)
+                lineTo(21f, 3f)
+                lineTo(21f, 9f)
+                moveTo(10f, 14f)
+                lineTo(21f, 3f)
+                moveTo(18f, 13f)
+                lineTo(18f, 19f)
+                arcTo(2f, 2f, 0f, false, true, 16f, 21f)
+                lineTo(5f, 21f)
+                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+                lineTo(3f, 8f)
+                arcTo(2f, 2f, 0f, false, true, 5f, 6f)
+                lineTo(11f, 6f)
+            }
+        }
+    }
 }

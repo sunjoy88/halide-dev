@@ -882,7 +882,7 @@ private fun FilmstripThumbTile(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val bmp by produceState<Bitmap?>(initialValue = null, item.id, item.isDeveloped) {
+    val bmp by produceState<Bitmap?>(initialValue = null, item.id) {
         value = withContext(Dispatchers.IO) {
             DarkroomMediaLoader.loadBitmap(context, item, maxDim = 320, useCache = true)
         }
@@ -900,17 +900,7 @@ private fun FilmstripThumbTile(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (!item.isDeveloped) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = MFilmIcons.FilmRoll,
-                    contentDescription = "Undeveloped latent frame",
-                    tint = K1000WarmAmber,
-                    modifier = Modifier.size(18.dp),
-                )
-                MonoText("LATENT", color = K1000WarmAmber, size = 8, weight = FontWeight.Bold)
-            }
-        } else if (bmp != null) {
+        if (bmp != null) {
             Image(
                 bitmap = bmp!!.asImageBitmap(),
                 contentDescription = item.stockName,

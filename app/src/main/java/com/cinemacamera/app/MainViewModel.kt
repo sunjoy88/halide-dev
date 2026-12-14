@@ -11,7 +11,6 @@ import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.LiveExposureReadout
-import com.cinemacamera.domain.RollState
 
 import android.Manifest
 import android.content.ClipData
@@ -22,12 +21,16 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import com.cinemacamera.app.diagnostics.AppUpdateChecker
 import com.cinemacamera.app.diagnostics.CrashRecord
 import com.cinemacamera.app.diagnostics.CrashRecorder
 import com.cinemacamera.app.diagnostics.DiagnosticsSanitizer
 import com.cinemacamera.app.diagnostics.FeedbackDraft
+import com.cinemacamera.app.diagnostics.FeedbackEmailBuilder
+import com.cinemacamera.app.diagnostics.FeedbackEmailPayload
 import com.cinemacamera.app.diagnostics.GitHubIssueUrlBuilder
 import com.cinemacamera.app.diagnostics.IssueKind
+import com.cinemacamera.app.diagnostics.UpdateCheckState
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.PowerManager
@@ -157,7 +160,6 @@ class MainViewModel @Inject constructor(
 
     val filmFavorites: StateFlow<Set<String>> = filmRepo.favorites
     val recentFilmKeys: StateFlow<List<String>> = filmRepo.recentKeys
-    val rollState: StateFlow<RollState> = rollRepo.rollState
     val galleryItems: StateFlow<List<GalleryItem>> = rollRepo.galleryItems
     val deviceOrientationDeg = MutableStateFlow(0)
     val previewRotationDeg: StateFlow<Int> = engine.previewRotationDeg
@@ -176,7 +178,20 @@ class MainViewModel @Inject constructor(
 
     val feedbackDraft = MutableStateFlow<FeedbackDraft?>(null)
     val pendingCrash = MutableStateFlow<CrashRecord?>(CrashRecorder.readPendingCrash(context))
+    val updateCheckState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     @Volatile private var lastReportableError: String? = null
+
+    val appVersionName: String by lazy {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.2.6"
+    }
+
+    val appVersionCode: Long by lazy {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        }.getOrNull() ?: 206L
+    }
 
     // --- Pro state -------------------------------------------------------
     val scopeConfig = MutableStateFlow(ScopeConfig())
@@ -470,7 +485,7 @@ class MainViewModel @Inject constructor(
         }
         val suggestedNotes = when {
             crash != null -> "${crash.exceptionClass}: ${crash.message}".trim()
-            kind == IssueKind.BUG_REPORT && !effectiveErr.isNullOrBlank() -> "Error seen in Halide: $effectiveErr"
+            kind == IssueKind.BUG_REPORT && !effectiveErr.isNullOrBlank() -> "Error encountered: $effectiveErr"
             else -> ""
         }
         feedbackDraft.value = FeedbackDraft(
@@ -497,25 +512,49 @@ class MainViewModel @Inject constructor(
         pendingCrash.value = null
     }
 
+    fun checkForAppUpdates() {
+        if (updateCheckState.value is UpdateCheckState.Checking) return
+        updateCheckState.value = UpdateCheckState.Checking
+        viewModelScope.launch {
+            updateCheckState.value = AppUpdateChecker.checkForUpdates(appVersionName)
+        }
+    }
+
     fun copyIssueMarkdown(draft: FeedbackDraft) {
-        val payload = buildString {
-            if (draft.summaryOrNotes.isNotBlank()) appendLine(draft.summaryOrNotes.trim())
-            if (draft.kind == IssueKind.BUG_REPORT && draft.stepsToReproduce.isNotBlank()) {
-                appendLine()
-                appendLine(draft.stepsToReproduce.trim())
-            }
-            if (draft.includeDiagnostics && draft.diagnosticsMarkdown.isNotBlank()) {
-                appendLine()
-                appendLine(draft.diagnosticsMarkdown.trim())
-            }
-        }.trim()
-        copyToClipboard("Halide Diagnostics", payload)
-        uiMessage.value = "Diagnostic notes copied to clipboard"
+        val payload = if (draft.kind == IssueKind.FEEDBACK) {
+            FeedbackEmailBuilder.buildEmailPayload(draft).body
+        } else {
+            buildString {
+                if (draft.summaryOrNotes.isNotBlank()) appendLine(draft.summaryOrNotes.trim())
+                if (draft.stepsToReproduce.isNotBlank()) {
+                    appendLine()
+                    appendLine(draft.stepsToReproduce.trim())
+                }
+                if (draft.includeDiagnostics && draft.diagnosticsMarkdown.isNotBlank()) {
+                    appendLine()
+                    appendLine(draft.diagnosticsMarkdown.trim())
+                }
+            }.trim()
+        }
+        copyToClipboard("Camera Diagnostics", payload)
+        uiMessage.value = if (draft.kind == IssueKind.FEEDBACK) {
+            "Feedback notes copied to clipboard"
+        } else {
+            "Diagnostic notes copied to clipboard"
+        }
+    }
+
+    fun buildFeedbackEmailAndCopy(draft: FeedbackDraft): FeedbackEmailPayload {
+        val payload = FeedbackEmailBuilder.buildEmailPayload(draft)
+        copyToClipboard("Camera Feedback", "${payload.subject}\n\n${payload.body}")
+        feedbackDraft.value = null
+        uiMessage.value = "Opening email draft to ${payload.recipient}"
+        return payload
     }
 
     fun buildFeedbackIssueUrlAndCopy(draft: FeedbackDraft): String {
         if (draft.includeDiagnostics && draft.diagnosticsMarkdown.isNotBlank()) {
-            copyToClipboard("Halide Diagnostics", draft.diagnosticsMarkdown)
+            copyToClipboard("Camera Diagnostics", draft.diagnosticsMarkdown)
         }
         if (draft.fromCrashReport) {
             dismissPendingCrash()
@@ -803,11 +842,6 @@ class MainViewModel @Inject constructor(
             uiMessage.value = "Camera is initializing — wait for viewfinder"
             return
         }
-        val roll = rollState.value
-        if (roll.enabled && roll.isFull) {
-            uiMessage.value = "Roll #${roll.rollNumber} is full (${roll.capacity}/${roll.capacity}) — develop or load new roll"
-            return
-        }
         viewModelScope.launch {
             isCapturingPhoto.value = true
             lastPhotoFlashMs.value = System.currentTimeMillis()
@@ -840,14 +874,10 @@ class MainViewModel @Inject constructor(
                             timestampMs = res.timestampMs,
                         )
                     }
-                    val nowRoll = rollState.value
-                    uiMessage.value = when {
-                        nowRoll.enabled && nowRoll.blindDevelopMode ->
-                            "Frame ${nowRoll.frameCount}/${nowRoll.capacity} (${savedItem?.stockName ?: res.stockName}) held in darkroom"
-                        res.dngPath != null ->
-                            "Saved ${savedItem?.stockName ?: res.stockName} · JPEG + DNG"
-                        else ->
-                            "Saved ${savedItem?.stockName ?: res.stockName}"
+                    uiMessage.value = if (res.dngPath != null) {
+                        "Saved ${savedItem?.stockName ?: res.stockName} · JPEG + DNG"
+                    } else {
+                        "Saved ${savedItem?.stockName ?: res.stockName}"
                     }
                 } else {
                     uiMessage.value = "Still capture failed — wait for stream ready"
@@ -858,24 +888,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun developCurrentRoll() {
-        viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) { rollRepo.developPendingFrames() }
-            uiMessage.value = if (count > 0) {
-                "Developed $count frame${if (count == 1) "" else "s"} to DCIM/Halide"
-            } else {
-                "Roll reset for next session"
-            }
-        }
-    }
-
-    fun setRollEnabled(enabled: Boolean) = rollRepo.setRollEnabled(enabled)
-    fun setRollCapacity(cap: Int) = rollRepo.setRollCapacity(cap)
-    fun setBlindDevelop(blind: Boolean) = rollRepo.setBlindDevelopMode(blind)
-    fun startFreshRoll() {
-        rollRepo.startFreshRoll()
-        uiMessage.value = "Loaded fresh Roll #${rollRepo.rollState.value.rollNumber}"
-    }
     fun deleteGalleryItem(item: GalleryItem) {
         viewModelScope.launch(Dispatchers.IO) { rollRepo.deleteItem(item) }
     }

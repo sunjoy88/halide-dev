@@ -156,19 +156,6 @@ data class FilmLookParams(
     val warmBias: Float = 0f,
 )
 
-/** Optional M-Film Roll Mode state (off = instant camera preview & immediate gallery). */
-data class RollState(
-    val enabled: Boolean = false,
-    val rollNumber: Int = 1,
-    val capacity: Int = 36,
-    val frameCount: Int = 0,
-    val blindDevelopMode: Boolean = false,
-    val developedRollsCount: Int = 0,
-) {
-    val isFull: Boolean get() = enabled && frameCount >= capacity
-    val remaining: Int get() = (capacity - frameCount).coerceAtLeast(0)
-}
-
 /** Film recipe & exposure data recorded into photo EXIF / gallery metadata. */
 data class ShotMetadata(
     val stockKey: String,
@@ -183,9 +170,6 @@ data class ShotMetadata(
     val evOffset: Float,
     val grainLabel: String,
     val halationLabel: String,
-    val rollNumber: Int? = null,
-    val frameNumber: Int? = null,
-    val blindPendingDevelop: Boolean = false,
 )
 
 /** Output from a single still capture. */
@@ -198,10 +182,9 @@ data class PhotoResult(
     val stockKey: String,
     val stockName: String,
     val timestampMs: Long,
-    val blindPendingDevelop: Boolean = false,
 )
 
-/** Developed or pending-development frame shown in the darkroom gallery. */
+/** Captured frame shown in the darkroom gallery. */
 data class GalleryItem(
     val id: String,
     val uri: String,
@@ -213,8 +196,5 @@ data class GalleryItem(
     val width: Int,
     val height: Int,
     val timestampMs: Long,
-    val rollNumber: Int? = null,
-    val frameNumber: Int? = null,
     val isVideo: Boolean = false,
-    val isDeveloped: Boolean = true,
 )

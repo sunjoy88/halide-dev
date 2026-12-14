@@ -48,9 +48,6 @@ data class DarkroomMediaItem(
     val formatLabel: String,
     val expandedFormatLabel: String = formatLabel,
     val durationMs: Long = 0L,
-    val isDeveloped: Boolean = true,
-    val rollNumber: Int? = null,
-    val frameNumber: Int? = null,
     val photoItem: GalleryItem? = null,
     val videoFile: File? = null,
     val dngDir: File? = null,
@@ -288,9 +285,6 @@ object DarkroomMediaLoader {
                     height = item.height,
                     formatLabel = if (hasDng) "DNG" else "JPG",
                     expandedFormatLabel = if (hasDng) "DNG+JPG" else "JPG",
-                    isDeveloped = item.isDeveloped,
-                    rollNumber = item.rollNumber,
-                    frameNumber = item.frameNumber,
                     photoItem = item,
                 )
             }
@@ -459,7 +453,6 @@ object DarkroomMediaLoader {
         maxDim: Int,
         useCache: Boolean = true,
     ): Bitmap? {
-        if (!item.isDeveloped) return null
         val cacheKey = "${item.id}_$maxDim"
         if (useCache) {
             DarkroomMediaCache.getBitmap(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
