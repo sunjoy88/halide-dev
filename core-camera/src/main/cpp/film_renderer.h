@@ -77,12 +77,16 @@ public:
 private:
     bool createFbo(int w, int h, bool wantFloat, GLuint& outFbo, GLuint& outTex, bool& outIsFloat);
     bool ensureBurstFbos();
+    bool ensureTemporalFbos();
+    bool ensureChromaFbos();
     void releaseFbos();
     void renderLinearRaw(GLuint rawTex, GLuint shadingTex, const LookParams& look);
     void renderLinearYuv(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look);
+    void runTemporalDenoise(const LookParams& look);
+    void runChromaPyramid(const LookParams& look);
     void blitTexture(GLuint srcTex, GLuint dstFbo, int w, int h);
     bool beginBurstFromLinear();
-    bool accumulateBurstFromLinear(float shiftUvX, float shiftUvY);
+    bool accumulateBurstFromLinear(const LookParams& look, float shiftUvX, float shiftUvY);
     void runFilmAnalysisPasses(const LookParams& look);
     GLuint compileProgram(const char* vs, const char* fs);
 
@@ -96,6 +100,10 @@ private:
     int cfa_ = 0;
 
     GLuint vao_ = 0;
+    GLuint meshVao_ = 0;
+    GLuint meshVbo_ = 0;
+    GLuint meshIbo_ = 0;
+    int meshIndexCount_ = 0;
 
     // Programs
     GLuint debayerProg_ = 0;
@@ -106,6 +114,9 @@ private:
     GLuint compositeProg_ = 0;
     GLuint copyProg_ = 0;
     GLuint burstMergeProg_ = 0;
+    GLuint tempMergeProg_ = 0;
+    GLuint chromaDownProg_ = 0;
+    GLuint chromaFilterProg_ = 0;
 
     // FBOs & Textures
     GLuint linearFbo_ = 0, linearTex_ = 0;
@@ -119,6 +130,17 @@ private:
     GLuint halFboA_ = 0, halTexA_ = 0;
     GLuint halFboB_ = 0, halTexB_ = 0;
     bool halIsFloat_ = true;
+
+    // Lazy-allocated linear ping-pong FBOs for gyro-compensated temporal NR (MCTF)
+    GLuint tempFboA_ = 0, tempTexA_ = 0;
+    GLuint tempFboB_ = 0, tempTexB_ = 0;
+    bool tempValid_ = false;
+    bool tempOnA_ = true;
+
+    // Lazy-allocated quarter-res FBOs for luminance-guided multi-scale chroma denoising
+    GLuint chromaFboA_ = 0, chromaTexA_ = 0;
+    GLuint chromaFboB_ = 0, chromaTexB_ = 0;
+    bool hasChromaPyr_ = false;
 
     GLuint stillFbo_ = 0, stillTex_ = 0;
     int stillW_ = 0, stillH_ = 0;

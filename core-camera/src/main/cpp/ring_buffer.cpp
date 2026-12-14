@@ -87,6 +87,7 @@ bool RingBuffer::init(int width, int height, int slots, int format) {
         frameBytes_ = newFrameBytes;
         buf_ = std::move(newBuf);
         ts_.assign(slots, 0);
+        stab_.assign(slots, StabMeshData{});
         head_ = tail_ = count_ = 0;
         gen_++;
         dropped_.store(0);
@@ -108,6 +109,7 @@ void RingBuffer::free() {
     buf_.clear();
     poppedBuf_.reset();
     ts_.clear();
+    stab_.clear();
     head_ = tail_ = count_ = 0;
     slots_ = 0;
     width_ = 0;
@@ -117,7 +119,8 @@ void RingBuffer::free() {
     gen_++;
 }
 
-bool RingBuffer::push(const uint8_t* src, int rowStrideBytes, int64_t timestampNs) {
+bool RingBuffer::push(const uint8_t* src, int rowStrideBytes, int64_t timestampNs,
+                      const StabMeshData* stab) {
     if (!src) return false;
     int slot = 0;
     int localW = 0;
@@ -158,6 +161,7 @@ bool RingBuffer::push(const uint8_t* src, int rowStrideBytes, int64_t timestampN
             return false;
         }
         ts_[slot] = timestampNs;
+        stab_[slot] = stab ? *stab : StabMeshData{};
         head_ = (head_ + 1) % slots_;
         count_++;
     }
@@ -168,7 +172,8 @@ bool RingBuffer::push(const uint8_t* src, int rowStrideBytes, int64_t timestampN
 bool RingBuffer::pushYuv(const uint8_t* ySrc, int yRowStride, int yPixelStride, size_t yCap,
                          const uint8_t* uSrc, int uRowStride, int uPixelStride, size_t uCap,
                          const uint8_t* vSrc, int vRowStride, int vPixelStride, size_t vCap,
-                         int64_t timestampNs) {
+                         int64_t timestampNs,
+                         const StabMeshData* stab) {
     if (!ySrc || !uSrc || !vSrc) return false;
     int slot = 0;
     int localW = 0;
@@ -210,6 +215,7 @@ bool RingBuffer::pushYuv(const uint8_t* ySrc, int yRowStride, int yPixelStride, 
             return false;
         }
         ts_[slot] = timestampNs;
+        stab_[slot] = stab ? *stab : StabMeshData{};
         head_ = (head_ + 1) % slots_;
         count_++;
     }
@@ -217,7 +223,8 @@ bool RingBuffer::pushYuv(const uint8_t* ySrc, int yRowStride, int yPixelStride, 
     return true;
 }
 
-bool RingBuffer::pop(uint8_t** data, int64_t* timestampNs, int timeoutMs) {
+bool RingBuffer::pop(uint8_t** data, int64_t* timestampNs, int timeoutMs,
+                     StabMeshData* outStab) {
     std::unique_lock<std::mutex> l(m_);
     if (!cv_.wait_for(l, std::chrono::milliseconds(timeoutMs), [this] { return count_ > 0; })) {
         return false;
@@ -227,6 +234,9 @@ bool RingBuffer::pop(uint8_t** data, int64_t* timestampNs, int timeoutMs) {
     poppedGen_ = gen_;
     *data = poppedBuf_.get();
     *timestampNs = ts_[tail_];
+    if (outStab) {
+        *outStab = (tail_ < static_cast<int>(stab_.size())) ? stab_[tail_] : StabMeshData{};
+    }
     return *data != nullptr;
 }
 

@@ -282,7 +282,17 @@ bool g_shadingClear = false;
 
 std::mutex g_lookM;
 LookParams g_look;
+bool g_temporalResetPending = true;
 std::atomic<bool> g_wfEnabled{false};
+
+// Per-frame stabilization mesh staged on the ImageReader thread immediately before pushFrame/pushYuvFrame.
+std::mutex g_stagedStabM;
+StabMeshData g_stagedStabMesh;
+
+// Render-thread-local online visual-inertial OIS residual estimator state.
+float g_prevStabProxy[kProxyW * kProxyH];
+bool g_hasPrevStabProxy = false;
+float g_oisResidualGain = 0.32f;
 
 std::mutex g_wfM;
 uint8_t g_wfBins[WF_COLS * WF_ROWS];
@@ -477,6 +487,12 @@ void processCommands() {
         g_src = cfg;
         g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
         g_lastClipWhite = cfg.white;
+        g_hasPrevStabProxy = false;
+        g_oisResidualGain = 0.32f;
+        {
+            std::lock_guard<std::mutex> ll(g_lookM);
+            g_temporalResetPending = true;
+        }
         l.lock();
     }
     if (g_previewChange) {
@@ -559,7 +575,8 @@ void renderLoop() {
         if (g_audioEnabled.load(std::memory_order_relaxed)) pumpAudio();
         uint8_t* data = nullptr;
         int64_t ts = 0;
-        if (!g_ring.pop(&data, &ts, 50)) continue;
+        StabMeshData frameStab;
+        if (!g_ring.pop(&data, &ts, 50, &frameStab)) continue;
 
         const bool encodeThis = g_encoding.load(std::memory_order_acquire) && g_gl.hasEncoder();
         const bool dngThis = g_dngActive.load(std::memory_order_acquire);
@@ -589,6 +606,8 @@ void renderLoop() {
             {
                 std::lock_guard<std::mutex> l(g_lookM);
                 look = g_look;
+                look.temporalReset = g_temporalResetPending;
+                g_temporalResetPending = false;
             }
             const float effBlack = (look.dynamicBlack >= 0.0f) ? look.dynamicBlack : g_src.black;
             const float effWhite = (look.dynamicWhite > effBlack + 1.0f) ? look.dynamicWhite : g_src.white;
@@ -601,6 +620,55 @@ void renderLoop() {
             } else {
                 look.rawClipNorm[0] = look.rawClipNorm[1] = look.rawClipNorm[2] = 1.0f;
             }
+
+            // Online visual-inertial OIS residual gain estimator: when hardware OIS is active
+            // and the HAL doesn't expose STATISTICS_OIS_SAMPLES, compare real 96x72 optical flow
+            // against gyro delta so GPU EIS cancels strictly residual shake without fighting OIS.
+            if (frameStab.enabled && frameStab.oisActive && !frameStab.hasOisTelemetry &&
+                (drawPreviewThis || encodeThis) && !captureStillThis) {
+                float curProxy[kProxyW * kProxyH];
+                extractLumaProxy(data, g_src, effBlack, effWhite, curProxy);
+                if (g_hasPrevStabProxy) {
+                    const float gyroMag = std::hypot(frameStab.frameGyroDu, frameStab.frameGyroDv);
+                    if (gyroMag >= 0.0025f && gyroMag <= 0.08f) {
+                        float obsDu = 0.0f, obsDv = 0.0f, normSad = 1.0f;
+                        estimateTranslationUv(g_prevStabProxy, curProxy, obsDu, obsDv, normSad);
+                        if (normSad < 0.14f) {
+                            const float proj = (obsDu * frameStab.frameGyroDu +
+                                                obsDv * frameStab.frameGyroDv) /
+                                               (gyroMag * gyroMag);
+                            const float targetGain = std::clamp(proj, 0.08f, 1.0f);
+                            const float alpha = (targetGain > g_oisResidualGain) ? 0.25f : 0.12f;
+                            g_oisResidualGain = std::clamp(
+                                g_oisResidualGain + (targetGain - g_oisResidualGain) * alpha,
+                                0.08f, 1.0f);
+                        }
+                    }
+                }
+                memcpy(g_prevStabProxy, curProxy, sizeof(curProxy));
+                g_hasPrevStabProxy = true;
+
+                // Scale translational shift by estimated residual gain (keeping 100% roll untouched).
+                float meanU = 0.0f, meanV = 0.0f;
+                for (int r = 0; r < kStabMeshRows; ++r) {
+                    meanU += frameStab.rowParams[r * 4 + 0];
+                    meanV += frameStab.rowParams[r * 4 + 1];
+                }
+                meanU /= float(kStabMeshRows);
+                meanV /= float(kStabMeshRows);
+                const float skewGain = std::clamp(g_oisResidualGain * 1.15f + 0.15f, 0.25f, 1.0f);
+                for (int r = 0; r < kStabMeshRows; ++r) {
+                    const float du = frameStab.rowParams[r * 4 + 0] - meanU;
+                    const float dv = frameStab.rowParams[r * 4 + 1] - meanV;
+                    frameStab.rowParams[r * 4 + 0] = meanU * g_oisResidualGain + du * skewGain;
+                    frameStab.rowParams[r * 4 + 1] = meanV * g_oisResidualGain + dv * skewGain;
+                }
+            } else if (!frameStab.enabled || captureStillThis) {
+                g_hasPrevStabProxy = false;
+                if (!frameStab.enabled) g_oisResidualGain = 0.32f;
+            }
+            look.stabMesh = frameStab;
+
             if (drawPreviewThis) g_gl.drawPreview(look);
             if (captureStillThis) {
                 std::vector<uint8_t> rgba;
@@ -636,8 +704,8 @@ void renderLoop() {
                            g_running.load(std::memory_order_acquire)) {
                         const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - tStart).count();
-                        if (elapsedMs >= 450) break;
-                        const int waitMs = std::min(120, static_cast<int>(450 - elapsedMs));
+                        if (elapsedMs >= 550) break;
+                        const int waitMs = std::min(120, static_cast<int>(550 - elapsedMs));
                         uint8_t* bData = nullptr;
                         int64_t bTs = 0;
                         if (!g_ring.pop(&bData, &bTs, waitMs)) break;
@@ -793,7 +861,12 @@ Java_com_cinemacamera_camera_NativePipeline_pushFrame(JNIEnv* env, jobject, jobj
                                                       jint rowStrideBytes, jlong timestampNs) {
     auto* src = static_cast<uint8_t*>(env->GetDirectBufferAddress(buffer));
     if (!src) return JNI_FALSE;
-    return g_ring.push(src, rowStrideBytes, timestampNs) ? JNI_TRUE : JNI_FALSE;
+    StabMeshData localStab;
+    {
+        std::lock_guard<std::mutex> l(g_stagedStabM);
+        localStab = g_stagedStabMesh;
+    }
+    return g_ring.push(src, rowStrideBytes, timestampNs, &localStab) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -810,10 +883,15 @@ Java_com_cinemacamera_camera_NativePipeline_pushYuvFrame(
     const jlong uCap = uBuf ? env->GetDirectBufferCapacity(uBuf) : 0;
     const jlong vCap = vBuf ? env->GetDirectBufferCapacity(vBuf) : 0;
     if (!ySrc || !uSrc || !vSrc || yCap <= 0 || uCap <= 0 || vCap <= 0) return JNI_FALSE;
+    StabMeshData localStab;
+    {
+        std::lock_guard<std::mutex> l(g_stagedStabM);
+        localStab = g_stagedStabMesh;
+    }
     return g_ring.pushYuv(ySrc, yRowStride, yPixelStride, static_cast<size_t>(yCap),
                           uSrc, uRowStride, uPixelStride, static_cast<size_t>(uCap),
                           vSrc, vRowStride, vPixelStride, static_cast<size_t>(vCap),
-                          timestampNs)
+                          timestampNs, &localStab)
         ? JNI_TRUE
         : JNI_FALSE;
 }
@@ -973,6 +1051,43 @@ Java_com_cinemacamera_camera_NativePipeline_setProcessing(JNIEnv*, jobject, jint
 }
 
 JNIEXPORT void JNICALL
+Java_com_cinemacamera_camera_NativePipeline_setNoiseProfile(JNIEnv*, jobject,
+                                                            jfloat shotNoise,
+                                                            jfloat readNoise,
+                                                            jfloat lumaStrength,
+                                                            jfloat chromaStrength,
+                                                            jfloat temporalMaxAlpha,
+                                                            jfloat rawPreDenoise) {
+    std::lock_guard<std::mutex> l(g_lookM);
+    auto safeClamp = [](float v, float lo, float hi) -> float {
+        return std::isfinite(v) ? std::clamp(v, lo, hi) : lo;
+    };
+    g_look.noiseShotS = safeClamp(shotNoise, 1e-7f, 0.25f);
+    g_look.noiseReadO = safeClamp(readNoise, 0.0f, 0.05f);
+    g_look.lumaDenoise = safeClamp(lumaStrength, 0.0f, 1.0f);
+    g_look.chromaDenoise = safeClamp(chromaStrength, 0.0f, 1.0f);
+    const float nextTemp = safeClamp(temporalMaxAlpha, 0.0f, 0.85f);
+    if (nextTemp <= 0.001f && g_look.temporalMaxAlpha > 0.001f) {
+        g_temporalResetPending = true;
+    }
+    g_look.temporalMaxAlpha = nextTemp;
+    g_look.rawPreDenoise = safeClamp(rawPreDenoise, 0.0f, 1.0f);
+}
+
+JNIEXPORT void JNICALL
+Java_com_cinemacamera_camera_NativePipeline_setFrameMotionDelta(JNIEnv*, jobject,
+                                                                jfloat deltaU,
+                                                                jfloat deltaV,
+                                                                jboolean resetTemporal) {
+    std::lock_guard<std::mutex> l(g_lookM);
+    g_look.frameDeltaU = std::isfinite(deltaU) ? std::clamp(deltaU, -0.12f, 0.12f) : 0.0f;
+    g_look.frameDeltaV = std::isfinite(deltaV) ? std::clamp(deltaV, -0.12f, 0.12f) : 0.0f;
+    if (resetTemporal == JNI_TRUE) {
+        g_temporalResetPending = true;
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_cinemacamera_camera_NativePipeline_setDigitalZoom(JNIEnv*, jobject, jfloat zoom) {
     std::lock_guard<std::mutex> l(g_lookM);
     float z = zoom;
@@ -1009,6 +1124,43 @@ Java_com_cinemacamera_camera_NativePipeline_setStabilizationTransform(
         g_look.stabRollRad = std::clamp(rollRad, -0.15f, 0.15f);
         g_look.stabCropScale = std::clamp(cropScale, 1.0f, 1.35f);
     }
+}
+
+JNIEXPORT void JNICALL
+Java_com_cinemacamera_camera_NativePipeline_setFrameStabilizationMesh(
+        JNIEnv* env, jobject, jfloatArray rowParams, jfloat cropScale, jfloat sensorAspect,
+        jboolean enabled, jboolean oisActive, jboolean hasOisTelemetry,
+        jfloat frameGyroDu, jfloat frameGyroDv) {
+    StabMeshData mesh;
+    const bool active = (enabled == JNI_TRUE) && std::isfinite(cropScale) && cropScale > 1.001f;
+    mesh.enabled = active;
+    mesh.cropScale = active ? std::clamp(cropScale, 1.0f, 1.35f) : 1.0f;
+    mesh.sensorAspect = std::isfinite(sensorAspect) ? std::clamp(sensorAspect, 0.5f, 3.0f) : (4.0f / 3.0f);
+    mesh.oisActive = (oisActive == JNI_TRUE);
+    mesh.hasOisTelemetry = (hasOisTelemetry == JNI_TRUE);
+    mesh.frameGyroDu = std::isfinite(frameGyroDu) ? std::clamp(frameGyroDu, -0.15f, 0.15f) : 0.0f;
+    mesh.frameGyroDv = std::isfinite(frameGyroDv) ? std::clamp(frameGyroDv, -0.15f, 0.15f) : 0.0f;
+
+    if (active && rowParams != nullptr && env->GetArrayLength(rowParams) >= kStabMeshRows * 4) {
+        jfloat* buf = env->GetFloatArrayElements(rowParams, nullptr);
+        if (buf != nullptr) {
+            for (int r = 0; r < kStabMeshRows; ++r) {
+                const int b = r * 4;
+                const float su = std::isfinite(buf[b + 0]) ? std::clamp(buf[b + 0], -0.20f, 0.20f) : 0.0f;
+                const float sv = std::isfinite(buf[b + 1]) ? std::clamp(buf[b + 1], -0.20f, 0.20f) : 0.0f;
+                const float rr = std::isfinite(buf[b + 2]) ? std::clamp(buf[b + 2], -0.18f, 0.18f) : 0.0f;
+                const float cs = std::isfinite(buf[b + 3]) ? std::clamp(buf[b + 3], 1.0f, 1.35f) : mesh.cropScale;
+                mesh.rowParams[b + 0] = su;
+                mesh.rowParams[b + 1] = sv;
+                mesh.rowParams[b + 2] = rr;
+                mesh.rowParams[b + 3] = cs;
+            }
+            env->ReleaseFloatArrayElements(rowParams, buf, JNI_ABORT);
+        }
+    }
+
+    std::lock_guard<std::mutex> l(g_stagedStabM);
+    g_stagedStabMesh = mesh;
 }
 
 JNIEXPORT void JNICALL

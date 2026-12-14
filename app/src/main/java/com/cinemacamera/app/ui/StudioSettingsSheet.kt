@@ -335,9 +335,9 @@ fun StudioSettingsSheet(
                         com.cinemacamera.domain.StabilizationMode.OIS ->
                             "Hardware OIS + lucky-frame picker with zero crop."
                         com.cinemacamera.domain.StabilizationMode.AUTO ->
-                            "OIS, gyro motion-adaptive shutter, low-light HDR burst & video EIS."
+                            "Hardware OIS + rolling-shutter GPU EIS (1.10x), adaptive shutter & HDR burst."
                         com.cinemacamera.domain.StabilizationMode.ACTIVE ->
-                            "Moving-vehicle boost: faster anti-blur shutter & wider video EIS margin."
+                            "Vehicle boost: OIS + rolling-shutter GPU EIS (1.16x) & fast anti-blur shutter."
                     },
                     color = TextFaint,
                     size = 11,

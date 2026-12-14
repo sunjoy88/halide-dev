@@ -154,8 +154,43 @@ object NativePipeline {
     /** Set real-time vertex-stage GPU gyro EIS warp (shiftX, shiftY, rollRad, cropScale). */
     external fun setStabilizationTransform(shiftX: Float, shiftY: Float, rollRad: Float, cropScale: Float)
 
+    /**
+     * Stage a frame-locked 17-row rolling-shutter stabilization mesh (68 floats: 17 x [shiftU, shiftV,
+     * rollRad, cropScale]) in native sensor UV space to be attached atomically to the next pushed
+     * RingBuffer frame. Eliminates phase lag, axis mismatch, rolling-shutter jello, and OIS fighting.
+     */
+    external fun setFrameStabilizationMesh(
+        rowParams: FloatArray,
+        cropScale: Float,
+        sensorAspect: Float,
+        enabled: Boolean,
+        oisActive: Boolean,
+        hasOisTelemetry: Boolean,
+        frameGyroDu: Float,
+        frameGyroDv: Float,
+    )
+
     /** Record gyroscope angular shake (rad/s) for a frame timestamp to drive lucky-frame anchor selection. */
     external fun setLatestFrameShake(timestampNs: Long, shakeRadPerSec: Float)
+
+    /**
+     * Push live calibrated physical noise model (shot S, read O) and decoupled filmic
+     * luma/chroma/temporal/pre-debayer denoising weights into the native GLES3 pipeline.
+     */
+    external fun setNoiseProfile(
+        shotNoise: Float,
+        readNoise: Float,
+        lumaStrength: Float,
+        chromaStrength: Float,
+        temporalMaxAlpha: Float,
+        rawPreDenoise: Float,
+    )
+
+    /**
+     * Push inter-frame gyroscope UV displacement `(deltaU, deltaV)` for real-time MCTF
+     * motion compensation, or set [resetTemporal] = true to clear history on lens/mode switch.
+     */
+    external fun setFrameMotionDelta(deltaU: Float, deltaV: Float, resetTemporal: Boolean)
 
     /** Upload a cols*rows*3 RGB per-pixel gain map for lens shading correction. */
     external fun setShadingMap(rgb: FloatArray, cols: Int, rows: Int)

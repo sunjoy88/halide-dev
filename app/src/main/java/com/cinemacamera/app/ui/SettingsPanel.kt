@@ -95,16 +95,24 @@ fun LensDeck(viewModel: MainViewModel) {
         Spacer(modifier = Modifier.height(6.dp))
         Chip(text = "IMPORT .CUBE LUT", selected = false, onClick = { importLutLauncher.launch(arrayOf("*/*")) })
 
-        SectionLabel("Processing — Process Zero default")
+        SectionLabel("Noise Reduction — Filmic ISO-Adaptive")
+        val nrLevels = com.cinemacamera.domain.NoiseReductionLevel.entries
+        ChipRow(
+            items = nrLevels.map { it.label },
+            selectedIndex = nrLevels.indexOf(settings.noiseReductionLevel).coerceAtLeast(0),
+            onSelect = { idx ->
+                val level = nrLevels[idx]
+                viewModel.updateSettings {
+                    it.copy(
+                        noiseReductionLevel = level,
+                        processing = it.processing.copy(
+                            noiseReduction = level != com.cinemacamera.domain.NoiseReductionLevel.OFF,
+                        ),
+                    )
+                }
+            },
+        )
         val p = settings.processing
-        SwitchRow("Denoise", settings.noiseReductionLevel != com.cinemacamera.domain.NoiseReductionLevel.OFF) { v ->
-            viewModel.updateSettings {
-                it.copy(
-                    noiseReductionLevel = if (v) com.cinemacamera.domain.NoiseReductionLevel.MEDIUM else com.cinemacamera.domain.NoiseReductionLevel.OFF,
-                    processing = it.processing.copy(noiseReduction = v),
-                )
-            }
-        }
         SwitchRow("Sharpen", p.edgeEnhancement) { v -> viewModel.updateSettings { it.copy(processing = it.processing.copy(edgeEnhancement = v)) } }
         SwitchRow(
             label = "Lens shading",

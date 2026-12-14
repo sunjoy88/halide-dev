@@ -299,6 +299,8 @@ object CameraLifecyclePolicy {
         val videoStabMode: Int?,
         val useGpuGyroEis: Boolean,
         val gpuCropScale: Float,
+        val oisActive: Boolean = false,
+        val enableOisDataTelemetry: Boolean = false,
     )
 
     fun resolveStabilizationRequest(
@@ -307,9 +309,11 @@ object CameraLifecyclePolicy {
         isRawStream: Boolean,
         availableOisModes: IntArray,
         availableVideoStabModes: IntArray,
+        availableOisDataModes: IntArray = IntArray(0),
     ): StabilizationRequestConfig {
         val hasOisOn = availableOisModes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
         val hasOisOff = availableOisModes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+        val hasOisDataOn = availableOisDataModes.contains(CameraMetadata.STATISTICS_OIS_DATA_MODE_ON)
         val hasPreviewStab = availableVideoStabModes.contains(
             CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION,
         )
@@ -329,6 +333,8 @@ object CameraLifecyclePolicy {
                 videoStabMode = eisOff,
                 useGpuGyroEis = false,
                 gpuCropScale = 1f,
+                oisActive = false,
+                enableOisDataTelemetry = false,
             )
 
             StabilizationMode.OIS -> StabilizationRequestConfig(
@@ -336,16 +342,20 @@ object CameraLifecyclePolicy {
                 videoStabMode = eisOff,
                 useGpuGyroEis = false,
                 gpuCropScale = 1f,
+                oisActive = hasOisOn,
+                enableOisDataTelemetry = false,
             )
 
             StabilizationMode.AUTO, StabilizationMode.ACTIVE -> {
-                val gpuCrop = if (mode == StabilizationMode.ACTIVE) 1.14f else 1.10f
+                val gpuCrop = if (mode == StabilizationMode.ACTIVE) 1.16f else 1.10f
                 when {
                     !isVideoMode -> StabilizationRequestConfig(
                         oisMode = oisOn,
                         videoStabMode = eisOff,
                         useGpuGyroEis = false,
                         gpuCropScale = 1f,
+                        oisActive = hasOisOn,
+                        enableOisDataTelemetry = false,
                     )
 
                     !isRawStream && hasPreviewStab -> StabilizationRequestConfig(
@@ -354,6 +364,8 @@ object CameraLifecyclePolicy {
                         videoStabMode = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION,
                         useGpuGyroEis = false,
                         gpuCropScale = 1f,
+                        oisActive = false,
+                        enableOisDataTelemetry = false,
                     )
 
                     !isRawStream && hasVideoStabOn -> StabilizationRequestConfig(
@@ -361,14 +373,18 @@ object CameraLifecyclePolicy {
                         videoStabMode = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON,
                         useGpuGyroEis = false,
                         gpuCropScale = 1f,
+                        oisActive = false,
+                        enableOisDataTelemetry = false,
                     )
 
                     else -> StabilizationRequestConfig(
-                        // RAW16 video (or YUV HAL lacking EIS): hardware OIS + zero-latency GPU gyro EIS.
+                        // RAW16 video (or YUV HAL lacking EIS): hardware OIS + frame-locked rolling-shutter GPU EIS.
                         oisMode = oisOn,
                         videoStabMode = eisOff,
                         useGpuGyroEis = true,
                         gpuCropScale = gpuCrop,
+                        oisActive = hasOisOn,
+                        enableOisDataTelemetry = hasOisOn && hasOisDataOn,
                     )
                 }
             }

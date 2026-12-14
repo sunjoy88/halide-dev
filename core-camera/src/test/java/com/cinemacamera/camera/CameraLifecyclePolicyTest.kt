@@ -509,29 +509,40 @@ class CameraLifecyclePolicyTest {
         assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION, yuvVideo.videoStabMode)
         assertFalse(yuvVideo.useGpuGyroEis)
 
-        // RAW16 VIDEO AUTO keeps OIS ON, HAL EIS OFF, and activates 1.10x GPU gyro EIS.
+        val oisDataAvail = intArrayOf(
+            CameraMetadata.STATISTICS_OIS_DATA_MODE_OFF,
+            CameraMetadata.STATISTICS_OIS_DATA_MODE_ON,
+        )
+
+        // RAW16 VIDEO AUTO keeps OIS ON, requests OIS telemetry, HAL EIS OFF, and activates 1.10x GPU gyro EIS.
         val rawVideoAuto = CameraLifecyclePolicy.resolveStabilizationRequest(
             mode = StabilizationMode.AUTO,
             isVideoMode = true,
             isRawStream = true,
             availableOisModes = oisAvail,
             availableVideoStabModes = eisAvail,
+            availableOisDataModes = oisDataAvail,
         )
         assertEquals(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON, rawVideoAuto.oisMode)
         assertEquals(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF, rawVideoAuto.videoStabMode)
         assertTrue(rawVideoAuto.useGpuGyroEis)
+        assertTrue(rawVideoAuto.oisActive)
+        assertTrue(rawVideoAuto.enableOisDataTelemetry)
         assertEquals(1.10f, rawVideoAuto.gpuCropScale, 1e-4f)
 
-        // RAW16 VIDEO ACTIVE uses deeper 1.14x GPU gyro EIS margin.
+        // RAW16 VIDEO ACTIVE uses deeper 1.16x GPU gyro EIS margin.
         val rawVideoActive = CameraLifecyclePolicy.resolveStabilizationRequest(
             mode = StabilizationMode.ACTIVE,
             isVideoMode = true,
             isRawStream = true,
             availableOisModes = oisAvail,
             availableVideoStabModes = eisAvail,
+            availableOisDataModes = IntArray(0),
         )
         assertTrue(rawVideoActive.useGpuGyroEis)
-        assertEquals(1.14f, rawVideoActive.gpuCropScale, 1e-4f)
+        assertTrue(rawVideoActive.oisActive)
+        assertFalse(rawVideoActive.enableOisDataTelemetry)
+        assertEquals(1.16f, rawVideoActive.gpuCropScale, 1e-4f)
     }
 
     @Test

@@ -978,6 +978,18 @@ private fun K1000ExpandableTopStrips(
                             }
                         }
                     }
+                    Text(
+                        text = when (settings.noiseReductionLevel) {
+                            NoiseReductionLevel.OFF -> "Process Zero · NR bypassed"
+                            NoiseReductionLevel.LOW -> "Filmic · ISO chroma & light temporal"
+                            NoiseReductionLevel.MEDIUM -> "Filmic · ISO chroma, temporal & 4f night burst"
+                            NoiseReductionLevel.HIGH -> "Deep shadow chroma, temporal & 6f night burst"
+                        },
+                        color = K1000MutedInk.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        fontFamily = JetBrainsMono,
+                        maxLines = 1,
+                    )
                 }
             }
         }

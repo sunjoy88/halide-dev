@@ -51,6 +51,60 @@ void main() {
 }
 )";
 
+// 16x16 grid vertex shader for the final composite pass: maps screen coordinates into native
+// sensor UV space FIRST (so portrait viewfinder and landscape MP4 encoder share identical
+// physical axes), then evaluates per-row rolling-shutter un-skew + aspect-corrected rigid
+// Euclidean rotation without diagonal shear or black borders.
+const char* kCompositeMeshVs = R"(#version 300 es
+layout(location = 0) in vec2 aPos;
+uniform int uFlipY;
+uniform int uRotDeg;
+uniform vec4 uTexRange;    // xMin, xMax, yMin, yMax
+uniform int uStabEnabled;
+uniform float uSensorAspect;
+uniform vec4 uRowStab[17]; // [shiftU, shiftV, rollRad, cropScale] per native sensor row (v = 0..1)
+out vec2 vUv;
+out vec2 vScreenUv;
+void main() {
+    gl_Position = vec4(aPos, 0.0, 1.0);
+    vec2 uv = aPos * 0.5 + 0.5;
+    if (uFlipY == 1) uv.y = 1.0 - uv.y;
+    vScreenUv = uv;
+
+    vec2 zUv = vec2(mix(uTexRange.x, uTexRange.y, uv.x),
+                    mix(uTexRange.z, uTexRange.w, uv.y));
+    vec2 sUv;
+    if (uRotDeg == 90) {
+        sUv = vec2(zUv.y, 1.0 - zUv.x);
+    } else if (uRotDeg == 180) {
+        sUv = vec2(1.0 - zUv.x, 1.0 - zUv.y);
+    } else if (uRotDeg == 270) {
+        sUv = vec2(1.0 - zUv.y, zUv.x);
+    } else {
+        sUv = zUv;
+    }
+
+    if (uStabEnabled == 1) {
+        float rowF = clamp(sUv.y, 0.0, 1.0) * 16.0;
+        int r0 = int(floor(rowF));
+        int r1 = min(r0 + 1, 16);
+        float rf = rowF - float(r0);
+        vec4 st = mix(uRowStab[r0], uRowStab[r1], rf);
+
+        vec2 c = sUv - vec2(0.5);
+        c.x *= uSensorAspect;
+        float cs = cos(st.z);
+        float sn = sin(st.z);
+        vec2 rot = vec2(c.x * cs - c.y * sn,
+                        c.x * sn + c.y * cs);
+        rot.x /= uSensorAspect;
+        vUv = clamp(rot / st.w + vec2(0.5) + st.xy, vec2(0.0), vec2(1.0));
+    } else {
+        vUv = sUv;
+    }
+}
+)";
+
 // Pass 1: Edge-directed bilinear Bayer debayer + hot pixel suppression + lens shading + WB + IDT.
 const char* kDebayerFs = R"(#version 300 es
 precision highp float;
@@ -368,6 +422,7 @@ out vec4 fragColor;
 uniform sampler2D uLinearTex;
 uniform sampler2D uHalTex;
 uniform sampler3D uLut;
+uniform sampler2D uChromaPyrTex;
 
 uniform float uLinearScale;
 uniform vec2 uLinearTexel;
@@ -375,6 +430,9 @@ uniform vec2 uOutRes;
 uniform float uDigitalZoom;
 uniform float uSharpen;
 uniform float uDenoise;
+uniform float uChromaStrength;
+uniform float uShotS;
+uniform float uReadO;
 
 uniform int uFilmEnabled;
 uniform float uFilmScale;
@@ -524,26 +582,29 @@ vec3 sampleLinearBicubic(vec2 uv) {
     return max(res, vec3(0.0)) * uLinearScale;
 }
 
-// Gain-aware edge-preserving bilateral denoise in exposure-normalized linear RGB
-// with 3x stronger chroma smoothing (erases high-ISO shadow color blotches while
-// preserving fine luminance edges and intentional film grain added later).
-vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength, float gainScale, float zoomFactor) {
-    float k = clamp(strength, 0.0, 1.0);
+// Calibrated filmic fine bilateral denoise in exposure-normalized linear RGB.
+// Derives edge thresholds directly from physical sensor shot/read noise (uShotS, uReadO),
+// keeping luminance micro-texture crisp while polishing fine residual 1-3px chroma speckle.
+vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float lumaStrength, float chromaStrength,
+                            float gainScale, float zoomFactor, float shotS, float readO) {
+    float kL = clamp(lumaStrength, 0.0, 1.0);
+    float kC = clamp(chromaStrength, 0.0, 1.0);
     float g = max(gainScale, 0.25);
     float z = max(zoomFactor, 1.0);
+    float cLumaLin = max(dot(centerRgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
     vec3 scaledCenter = centerRgb * g;
-    float cLuma = dot(scaledCenter, vec3(0.2126, 0.7152, 0.0722));
+    float cLuma = cLumaLin * g;
     vec3 cChroma = scaledCenter - vec3(cLuma);
 
-    // Thresholds are calibrated in exposure-normalized linear space so shadows stay
-    // effectively denoised even when Auto-Key or EV push lifts a dim raw frame.
-    float zoomLumaGuard = mix(1.0, 0.80, clamp((z - 1.0) * 0.5, 0.0, 1.0));
-    float sigLuma = mix(0.018, 0.075, k) * (0.45 + sqrt(max(cLuma, 0.004)) * 1.35) * zoomLumaGuard;
-    float sigChroma = sigLuma * 3.0;
+    // Physical linear sensor noise std scaled into exposure-normalized space.
+    float physSig = max(sqrt(max(shotS * cLumaLin + readO, 0.0)), 0.003);
+    float zoomLumaGuard = mix(1.0, 0.78, clamp((z - 1.0) * 0.5, 0.0, 1.0));
+    float sigLuma = physSig * g * mix(1.15, 2.35, kL) * zoomLumaGuard;
+    float sigChroma = physSig * g * mix(3.2, 6.2, kC);
     float inv2L2 = 0.5 / max(sigLuma * sigLuma, 1e-6);
     float inv2C2 = 0.5 / max(sigChroma * sigChroma, 1e-6);
     // Shrink spatial step gently under digital zoom so magnified pixels don't smear into tiles.
-    float stepMul = mix(1.05, 1.65, k) * mix(1.0, 1.0 / sqrt(z), 0.75);
+    float stepMul = mix(1.0, 1.45, max(kL, kC * 0.75)) * mix(1.0, 1.0 / sqrt(z), 0.75);
 
     const vec2 offs[8] = vec2[8](
         vec2(-1.0,  0.0), vec2( 1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
@@ -574,17 +635,40 @@ vec3 bilateralDenoiseLinear(vec3 centerRgb, vec2 uv, float strength, float gainS
         chromaW += wC;
     }
 
-    float cleanLuma = mix(cLuma, lumaAcc / lumaW, mix(0.40, 0.86, k));
-    vec3 cleanChroma = mix(cChroma, chromaAcc / chromaW, mix(0.68, 0.96, k));
+    float lumaBlend = (kL > 0.001) ? mix(0.18, 0.68, kL) : 0.0;
+    float chromaBlend = (kC > 0.001) ? mix(0.48, 0.92, kC) : 0.0;
+    float cleanLuma = mix(cLuma, lumaAcc / lumaW, lumaBlend);
+    vec3 cleanChroma = mix(cChroma, chromaAcc / chromaW, chromaBlend);
     return max((vec3(cleanLuma) + cleanChroma) / g, vec3(0.0));
 }
 
 void main() {
     vec3 rgb = sampleLinearBicubic(vUv);
 
-    if (uDenoise > 0.001) {
-        float effGain = (uFilmEnabled == 1) ? max(uFilmScale, 0.25) : 1.0;
-        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise, effGain, uDigitalZoom);
+    float effGain = (uFilmEnabled == 1) ? max(uFilmScale, 0.25) : 1.0;
+
+    // Stage 1: Multi-scale quarter-res luminance-guided chroma blotch removal.
+    // Eradicates medium/low-frequency purple-green shadow mottle while leaving 100% of
+    // full-resolution luminance detail untouched.
+    if (uChromaStrength > 0.001) {
+        float cLuma = max(dot(rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        vec3 cChroma = rgb - vec3(cLuma);
+        vec3 pyrRgb = texture(uChromaPyrTex, vUv).rgb * uLinearScale;
+        float pyrLuma = max(dot(pyrRgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        vec3 pyrChroma = pyrRgb - vec3(pyrLuma);
+        float baseNoise = max(sqrt(max(uShotS * cLuma + uReadO, 0.0)), 0.004);
+        float edgeSigma = baseNoise * 4.5 + 0.024;
+        float dL = cLuma - pyrLuma;
+        float edgeGate = exp(-(dL * dL) / max(2.0 * edgeSigma * edgeSigma, 1e-5));
+        float shadowFocus = mix(1.0, 0.72, smoothstep(0.18, 0.65, cLuma * effGain));
+        float mixW = clamp(uChromaStrength * edgeGate * shadowFocus, 0.0, 0.94);
+        rgb = max(vec3(cLuma) + mix(cChroma, pyrChroma, mixW), vec3(0.0));
+    }
+
+    // Stage 2: Calibrated fine bilateral polish (residual fine chroma speckle + subtle luma).
+    if (uDenoise > 0.001 || uChromaStrength > 0.001) {
+        rgb = bilateralDenoiseLinear(rgb, vUv, uDenoise, uChromaStrength,
+                                     effGain, uDigitalZoom, uShotS, uReadO);
     }
 
     // Subtle zoom-adaptive micro-contrast recovery keeps 2x (46mm) crops crisp without haloing.
@@ -723,6 +807,8 @@ uniform vec2 uTexel;
 uniform float uLinearScale;
 uniform float uAccWeight;
 uniform int uUseAlphaWeight;
+uniform float uShotS;
+uniform float uReadO;
 
 float luma(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -758,15 +844,154 @@ void main() {
     float err = length(refC - curC) * 0.40
               + (length(rN - cN) + length(rS - cS) + length(rW - cW) + length(rE - cE)) * 0.15;
     float refLum = (luma(refC) + luma(rN) + luma(rS) + luma(rW) + luma(rE)) * 0.2;
-    float sigma = 0.022 + sqrt(max(refLum, 0.002)) * 0.12;
+    float physSigma = max(sqrt(max(uShotS * max(refLum, 0.0) + uReadO, 0.0)), 0.004);
+    float sigma = physSigma * 2.8 + 0.008;
     float ratio = err / max(sigma, 0.005);
     float r2 = ratio * ratio;
     float w = 1.0 / (1.0 + r2 * r2);
-    w *= (1.0 - smoothstep(1.6, 2.8, ratio));
+    w *= (1.0 - smoothstep(1.55, 2.65, ratio));
 
     vec3 blended = (acc * accW + curRaw * w) / max(accW + w, 1e-4);
     float nextW = (uUseAlphaWeight == 1) ? (accW + w) : 1.0;
     fragColor = vec4(max(blended, vec3(0.0)), nextW);
+}
+)";
+
+// Gyro-compensated motion-adaptive temporal noise reduction (MCTF) in linear RGB.
+// Warps the previous temporal frame using inter-frame gyro UV shift and computes a 5-tap
+// cross-patch consistency check normalized by physical sensor shot/read noise. Static
+// backgrounds average cleanly across frames while moving subjects and camera bumps
+// reject instantaneously with zero ghosting or comet trails.
+const char* kTemporalMergeFs = R"(#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uCurTex;
+uniform sampler2D uHistTex;
+uniform vec2 uDeltaUv;
+uniform vec2 uTexel;
+uniform float uLinearScale;
+uniform float uMaxAlpha;
+uniform float uShotS;
+uniform float uReadO;
+
+float luma(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+    vec3 curRaw = texture(uCurTex, vUv).rgb;
+    vec2 prevUv = vUv + uDeltaUv;
+    if (prevUv.x < 0.002 || prevUv.x > 0.998 || prevUv.y < 0.002 || prevUv.y > 0.998) {
+        fragColor = vec4(max(curRaw, vec3(0.0)), 1.0);
+        return;
+    }
+
+    vec3 curC = curRaw * uLinearScale;
+    vec3 histRaw = texture(uHistTex, prevUv).rgb;
+    vec3 histC = histRaw * uLinearScale;
+
+    vec2 ox = vec2(uTexel.x * 1.5, 0.0);
+    vec2 oy = vec2(0.0, uTexel.y * 1.5);
+    vec3 cN = texture(uCurTex, clamp(vUv - oy, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+    vec3 cS = texture(uCurTex, clamp(vUv + oy, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+    vec3 cW = texture(uCurTex, clamp(vUv - ox, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+    vec3 cE = texture(uCurTex, clamp(vUv + ox, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+
+    vec3 hN = texture(uHistTex, clamp(prevUv - oy, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+    vec3 hS = texture(uHistTex, clamp(prevUv + oy, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+    vec3 hW = texture(uHistTex, clamp(prevUv - ox, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+    vec3 hE = texture(uHistTex, clamp(prevUv + ox, vec2(0.0), vec2(1.0))).rgb * uLinearScale;
+
+    float err = length(curC - histC) * 0.42
+              + (length(cN - hN) + length(cS - hS) + length(cW - hW) + length(cE - hE)) * 0.145;
+    float refLum = (luma(curC) + luma(cN) + luma(cS) + luma(cW) + luma(cE)) * 0.2;
+    float physSigma = max(sqrt(max(uShotS * max(refLum, 0.0) + uReadO, 0.0)), 0.0035);
+    float sigma = physSigma * 2.35 + 0.004;
+    float ratio = err / max(sigma, 0.004);
+    float r2 = ratio * ratio;
+    float w = clamp(uMaxAlpha, 0.0, 0.85) / (1.0 + r2 * r2);
+    w *= (1.0 - smoothstep(1.35, 2.25, ratio));
+
+    vec3 outRgb = mix(curRaw, histRaw, w);
+    fragColor = vec4(max(outRgb, vec3(0.0)), 1.0);
+}
+)";
+
+// Quarter-resolution 4-tap box downsample of linear RGB for multi-scale chroma denoising.
+const char* kChromaDownFs = R"(#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uLinearTex;
+uniform vec2 uHalfTexel; // 1.0 / (quarterW, quarterH) * 0.25 -> ~1 full-res texel offset
+
+void main() {
+    vec2 o = uHalfTexel;
+    vec3 c0 = texture(uLinearTex, clamp(vUv + vec2(-o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 c1 = texture(uLinearTex, clamp(vUv + vec2( o.x, -o.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 c2 = texture(uLinearTex, clamp(vUv + vec2(-o.x,  o.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 c3 = texture(uLinearTex, clamp(vUv + vec2( o.x,  o.y), vec2(0.0), vec2(1.0))).rgb;
+    fragColor = vec4(max(0.25 * (c0 + c1 + c2 + c3), vec3(0.0)), 1.0);
+}
+)";
+
+// Luminance-guided 9-tap cross-bilateral chroma filter at quarter resolution.
+// Smooths medium/low-frequency color blotches across 12-20px full-res radii while keeping
+// luminance edges strictly intact so bright/dark boundaries never suffer color bleed.
+const char* kChromaFilterFs = R"(#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uSrcTex;
+uniform vec2 uTexel;
+uniform float uStepMul;
+uniform float uLinearScale;
+uniform float uShotS;
+uniform float uReadO;
+
+void main() {
+    vec3 cRgb = texture(uSrcTex, vUv).rgb * uLinearScale;
+    float cLuma = max(dot(cRgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+    vec3 cChroma = cRgb - vec3(cLuma);
+
+    float baseNoise = max(sqrt(max(uShotS * cLuma + uReadO, 0.0)), 0.004);
+    float sigL = baseNoise * 3.8 + 0.014;
+    float sigC = baseNoise * 8.5 + 0.045;
+    float inv2L2 = 0.5 / max(sigL * sigL, 1e-6);
+    float inv2C2 = 0.5 / max(sigC * sigC, 1e-6);
+
+    const vec2 offs[8] = vec2[8](
+        vec2(-1.0,  0.0), vec2( 1.0,  0.0), vec2( 0.0, -1.0), vec2( 0.0,  1.0),
+        vec2(-1.0, -1.0), vec2( 1.0, -1.0), vec2(-1.0,  1.0), vec2( 1.0,  1.0)
+    );
+    const float sw[8] = float[8](
+        0.85, 0.85, 0.85, 0.85,
+        0.55, 0.55, 0.55, 0.55
+    );
+
+    vec3 chromaAcc = cChroma;
+    float wSum = 1.0;
+    for (int i = 0; i < 8; ++i) {
+        vec2 nuv = clamp(vUv + offs[i] * uTexel * uStepMul, vec2(0.0), vec2(1.0));
+        vec3 nRgb = texture(uSrcTex, nuv).rgb * uLinearScale;
+        float nLuma = max(dot(nRgb, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+        vec3 nChroma = nRgb - vec3(nLuma);
+        float dL = nLuma - cLuma;
+        vec3 dC = nChroma - cChroma;
+        float w = sw[i] * exp(-(dL * dL * inv2L2 + dot(dC, dC) * inv2C2));
+        chromaAcc += nChroma * w;
+        wSum += w;
+    }
+
+    vec3 outRgb = max(vec3(cLuma) + chromaAcc / wSum, vec3(0.0)) / max(uLinearScale, 1.0);
+    fragColor = vec4(outRgb, 1.0);
 }
 )";
 
@@ -817,22 +1042,72 @@ GLuint FilmRenderer::compileProgram(const char* vsSrc, const char* fsSrc) {
 bool FilmRenderer::init() {
     if (ready_) return true;
     glGenVertexArrays(1, &vao_);
-    debayerProg_   = compileProgram(kQuadVs, kDebayerFs);
-    yuvLinearProg_ = compileProgram(kQuadVs, kYuvLinearFs);
-    keyProg_       = compileProgram(kQuadVs, kKeyFs);
-    halExtractProg_= compileProgram(kQuadVs, kHalExtractFs);
-    blurProg_      = compileProgram(kQuadVs, kBlurFs);
-    compositeProg_ = compileProgram(kQuadVs, kCompositeFs);
-    copyProg_      = compileProgram(kQuadVs, kCopyFs);
-    burstMergeProg_= compileProgram(kQuadVs, kBurstMergeFs);
+
+    // Static 16x16 rolling-shutter warp grid (17x17 = 289 vertices, 512 triangles).
+    constexpr int kGridN = 16;
+    constexpr int kGridV = kGridN + 1;
+    std::vector<float> verts;
+    verts.reserve(static_cast<size_t>(kGridV * kGridV * 2));
+    for (int iy = 0; iy < kGridV; ++iy) {
+        const float y = -1.0f + 2.0f * (float(iy) / float(kGridN));
+        for (int ix = 0; ix < kGridV; ++ix) {
+            const float x = -1.0f + 2.0f * (float(ix) / float(kGridN));
+            verts.push_back(x);
+            verts.push_back(y);
+        }
+    }
+    std::vector<uint16_t> indices;
+    indices.reserve(static_cast<size_t>(kGridN * kGridN * 6));
+    for (int iy = 0; iy < kGridN; ++iy) {
+        for (int ix = 0; ix < kGridN; ++ix) {
+            const uint16_t i00 = static_cast<uint16_t>(iy * kGridV + ix);
+            const uint16_t i10 = static_cast<uint16_t>(i00 + 1);
+            const uint16_t i01 = static_cast<uint16_t>(i00 + kGridV);
+            const uint16_t i11 = static_cast<uint16_t>(i01 + 1);
+            indices.push_back(i00);
+            indices.push_back(i10);
+            indices.push_back(i11);
+            indices.push_back(i00);
+            indices.push_back(i11);
+            indices.push_back(i01);
+        }
+    }
+    meshIndexCount_ = static_cast<int>(indices.size());
+    glGenVertexArrays(1, &meshVao_);
+    glGenBuffers(1, &meshVbo_);
+    glGenBuffers(1, &meshIbo_);
+    glBindVertexArray(meshVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, meshVbo_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(float)),
+                 verts.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, meshIbo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(uint16_t)),
+                 indices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    debayerProg_     = compileProgram(kQuadVs, kDebayerFs);
+    yuvLinearProg_   = compileProgram(kQuadVs, kYuvLinearFs);
+    keyProg_         = compileProgram(kQuadVs, kKeyFs);
+    halExtractProg_  = compileProgram(kQuadVs, kHalExtractFs);
+    blurProg_        = compileProgram(kQuadVs, kBlurFs);
+    compositeProg_   = compileProgram(kCompositeMeshVs, kCompositeFs);
+    copyProg_        = compileProgram(kQuadVs, kCopyFs);
+    burstMergeProg_  = compileProgram(kQuadVs, kBurstMergeFs);
+    tempMergeProg_   = compileProgram(kQuadVs, kTemporalMergeFs);
+    chromaDownProg_  = compileProgram(kQuadVs, kChromaDownFs);
+    chromaFilterProg_= compileProgram(kQuadVs, kChromaFilterFs);
     ready_ = (debayerProg_ && yuvLinearProg_ && keyProg_ && halExtractProg_ &&
-              blurProg_ && compositeProg_ && copyProg_ && burstMergeProg_);
+              blurProg_ && compositeProg_ && copyProg_ && burstMergeProg_ &&
+              tempMergeProg_ && chromaDownProg_ && chromaFilterProg_);
     if (!ready_) {
         LOGE("FilmRenderer init failed");
         destroy();
         return false;
     }
-    LOGI("FilmRenderer programs initialized");
+    LOGI("FilmRenderer programs & 16x16 rolling-shutter mesh initialized");
     return true;
 }
 
@@ -845,11 +1120,18 @@ void FilmRenderer::releaseFbos() {
     delFbo(keyFbo_, keyTex_);
     delFbo(halFboA_, halTexA_);
     delFbo(halFboB_, halTexB_);
+    delFbo(tempFboA_, tempTexA_);
+    delFbo(tempFboB_, tempTexB_);
+    delFbo(chromaFboA_, chromaTexA_);
+    delFbo(chromaFboB_, chromaTexB_);
     delFbo(stillFbo_, stillTex_);
     delFbo(burstRefFbo_, burstRefTex_);
     delFbo(burstAccFboA_, burstAccTexA_);
     delFbo(burstAccFboB_, burstAccTexB_);
     stillW_ = stillH_ = 0;
+    tempValid_ = false;
+    tempOnA_ = true;
+    hasChromaPyr_ = false;
     burstActiveOnA_ = true;
     burstAccCount_ = 0.0f;
 }
@@ -865,7 +1147,14 @@ void FilmRenderer::destroy() {
     delProg(compositeProg_);
     delProg(copyProg_);
     delProg(burstMergeProg_);
+    delProg(tempMergeProg_);
+    delProg(chromaDownProg_);
+    delProg(chromaFilterProg_);
     if (vao_) { glDeleteVertexArrays(1, &vao_); vao_ = 0; }
+    if (meshVao_) { glDeleteVertexArrays(1, &meshVao_); meshVao_ = 0; }
+    if (meshVbo_) { glDeleteBuffers(1, &meshVbo_); meshVbo_ = 0; }
+    if (meshIbo_) { glDeleteBuffers(1, &meshIbo_); meshIbo_ = 0; }
+    meshIndexCount_ = 0;
     ready_ = false;
     preparedThisFrame_ = false;
 }
@@ -949,6 +1238,26 @@ bool FilmRenderer::ensureBurstFbos() {
     return true;
 }
 
+bool FilmRenderer::ensureTemporalFbos() {
+    if (tempFboA_ && tempFboB_) return true;
+    if (linearW_ <= 0 || linearH_ <= 0) return false;
+    bool f0 = false, f1 = false;
+    if (!createFbo(linearW_, linearH_, linearIsFloat_, tempFboA_, tempTexA_, f0)) return false;
+    if (!createFbo(linearW_, linearH_, linearIsFloat_, tempFboB_, tempTexB_, f1)) return false;
+    tempValid_ = false;
+    tempOnA_ = true;
+    return true;
+}
+
+bool FilmRenderer::ensureChromaFbos() {
+    if (chromaFboA_ && chromaFboB_) return true;
+    if (halW_ <= 0 || halH_ <= 0) return false;
+    bool f0 = false, f1 = false;
+    if (!createFbo(halW_, halH_, linearIsFloat_, chromaFboA_, chromaTexA_, f0)) return false;
+    if (!createFbo(halW_, halH_, linearIsFloat_, chromaFboB_, chromaTexB_, f1)) return false;
+    return true;
+}
+
 void FilmRenderer::renderLinearRaw(GLuint rawTex, GLuint shadingTex, const LookParams& look) {
     glBindVertexArray(vao_);
     glDisable(GL_BLEND);
@@ -985,7 +1294,7 @@ void FilmRenderer::renderLinearRaw(GLuint rawTex, GLuint shadingTex, const LookP
     glUniform1i(glGetUniformLocation(debayerProg_, "uShading"),
                 (look.lensShadingOn && shadingTex != 0) ? 1 : 0);
     glUniform1i(glGetUniformLocation(debayerProg_, "uHotPixel"), look.hotPixel);
-    glUniform1f(glGetUniformLocation(debayerProg_, "uDenoise"), look.denoise);
+    glUniform1f(glGetUniformLocation(debayerProg_, "uDenoise"), look.rawPreDenoise);
     glUniform1f(glGetUniformLocation(debayerProg_, "uOutInvScale"), 1.0f / linearScale_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
@@ -1036,10 +1345,126 @@ void FilmRenderer::blitTexture(GLuint srcTex, GLuint dstFbo, int w, int h) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
+void FilmRenderer::runTemporalDenoise(const LookParams& look) {
+    if (look.temporalMaxAlpha <= 0.001f || !tempMergeProg_) {
+        tempValid_ = false;
+        return;
+    }
+    if (!ensureTemporalFbos()) {
+        tempValid_ = false;
+        return;
+    }
+    if (look.temporalReset || !tempValid_) {
+        blitTexture(linearTex_, tempFboA_, linearW_, linearH_);
+        tempValid_ = true;
+        tempOnA_ = true;
+        return;
+    }
+
+    GLuint srcHistTex = tempOnA_ ? tempTexA_ : tempTexB_;
+    GLuint dstTempFbo = tempOnA_ ? tempFboB_ : tempFboA_;
+    GLuint dstTempTex = tempOnA_ ? tempTexB_ : tempTexA_;
+
+    glBindVertexArray(vao_);
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_FRAMEBUFFER, dstTempFbo);
+    glViewport(0, 0, linearW_, linearH_);
+    glUseProgram(tempMergeProg_);
+    glUniform1i(glGetUniformLocation(tempMergeProg_, "uFlipY"), 0);
+    glUniform1i(glGetUniformLocation(tempMergeProg_, "uRotDeg"), 0);
+    glUniform4f(glGetUniformLocation(tempMergeProg_, "uTexRange"), 0.f, 1.f, 0.f, 1.f);
+    glUniform4f(glGetUniformLocation(tempMergeProg_, "uStabParams"), 0.f, 0.f, 0.f, 1.f);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, linearTex_);
+    glUniform1i(glGetUniformLocation(tempMergeProg_, "uCurTex"), 0);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, srcHistTex);
+    glUniform1i(glGetUniformLocation(tempMergeProg_, "uHistTex"), 1);
+
+    glUniform2f(glGetUniformLocation(tempMergeProg_, "uDeltaUv"), look.frameDeltaU, look.frameDeltaV);
+    glUniform2f(glGetUniformLocation(tempMergeProg_, "uTexel"), 1.0f / linearW_, 1.0f / linearH_);
+    glUniform1f(glGetUniformLocation(tempMergeProg_, "uLinearScale"), linearScale_);
+    glUniform1f(glGetUniformLocation(tempMergeProg_, "uMaxAlpha"), look.temporalMaxAlpha);
+    glUniform1f(glGetUniformLocation(tempMergeProg_, "uShotS"), look.noiseShotS);
+    glUniform1f(glGetUniformLocation(tempMergeProg_, "uReadO"), look.noiseReadO);
+
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    tempOnA_ = !tempOnA_;
+
+    // Copy temporally cleaned linear RGB back into linearFbo_ so downstream passes
+    // (chroma pyramid, auto-key, halation, and composite) share one clean source of truth.
+    blitTexture(dstTempTex, linearFbo_, linearW_, linearH_);
+}
+
+void FilmRenderer::runChromaPyramid(const LookParams& look) {
+    if (look.chromaDenoise <= 0.001f || !chromaDownProg_ || !chromaFilterProg_) {
+        hasChromaPyr_ = false;
+        return;
+    }
+    if (!ensureChromaFbos()) {
+        hasChromaPyr_ = false;
+        return;
+    }
+
+    glBindVertexArray(vao_);
+    glDisable(GL_BLEND);
+
+    // 1. 4-tap box downsample full-res linear -> quarter-res chromaFboA_
+    glBindFramebuffer(GL_FRAMEBUFFER, chromaFboA_);
+    glViewport(0, 0, halW_, halH_);
+    glUseProgram(chromaDownProg_);
+    glUniform1i(glGetUniformLocation(chromaDownProg_, "uFlipY"), 0);
+    glUniform1i(glGetUniformLocation(chromaDownProg_, "uRotDeg"), 0);
+    glUniform4f(glGetUniformLocation(chromaDownProg_, "uTexRange"), 0.f, 1.f, 0.f, 1.f);
+    glUniform4f(glGetUniformLocation(chromaDownProg_, "uStabParams"), 0.f, 0.f, 0.f, 1.f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, linearTex_);
+    glUniform1i(glGetUniformLocation(chromaDownProg_, "uLinearTex"), 0);
+    glUniform2f(glGetUniformLocation(chromaDownProg_, "uHalfTexel"),
+                1.0f / std::max(linearW_, 1), 1.0f / std::max(linearH_, 1));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // 2. Two-pass luminance-guided multi-scale cross-bilateral chroma filter (medium + wide blotches)
+    glUseProgram(chromaFilterProg_);
+    glUniform1i(glGetUniformLocation(chromaFilterProg_, "uFlipY"), 0);
+    glUniform1i(glGetUniformLocation(chromaFilterProg_, "uRotDeg"), 0);
+    glUniform4f(glGetUniformLocation(chromaFilterProg_, "uTexRange"), 0.f, 1.f, 0.f, 1.f);
+    glUniform4f(glGetUniformLocation(chromaFilterProg_, "uStabParams"), 0.f, 0.f, 0.f, 1.f);
+    glUniform2f(glGetUniformLocation(chromaFilterProg_, "uTexel"), 1.0f / halW_, 1.0f / halH_);
+    glUniform1f(glGetUniformLocation(chromaFilterProg_, "uLinearScale"), linearScale_);
+    glUniform1f(glGetUniformLocation(chromaFilterProg_, "uShotS"), look.noiseShotS);
+    glUniform1f(glGetUniformLocation(chromaFilterProg_, "uReadO"), look.noiseReadO);
+
+    GLint uSrc = glGetUniformLocation(chromaFilterProg_, "uSrcTex");
+    GLint uStep = glGetUniformLocation(chromaFilterProg_, "uStepMul");
+
+    // Pass 2a (chromaTexA_ -> chromaFboB_): medium radius (~10 full-res px diameter)
+    glBindFramebuffer(GL_FRAMEBUFFER, chromaFboB_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, chromaTexA_);
+    glUniform1i(uSrc, 0);
+    glUniform1f(uStep, 1.25f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // Pass 2b (chromaTexB_ -> chromaFboA_): wide radius (~20+ full-res px diameter)
+    glBindFramebuffer(GL_FRAMEBUFFER, chromaFboA_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, chromaTexB_);
+    glUniform1i(uSrc, 0);
+    glUniform1f(uStep, 2.35f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    hasChromaPyr_ = true;
+}
+
 void FilmRenderer::prepareFrame(GLuint rawTex, GLuint shadingTex, const LookParams& look) {
     if (!ready_ || !linearFbo_ || !rawTex) return;
     ++frameCounter_;
     renderLinearRaw(rawTex, shadingTex, look);
+    runTemporalDenoise(look);
+    runChromaPyramid(look);
     runFilmAnalysisPasses(look);
 }
 
@@ -1047,6 +1472,8 @@ void FilmRenderer::prepareYuvFrame(GLuint yTex, GLuint uTex, GLuint vTex, const 
     if (!ready_ || !linearFbo_ || !yTex || !uTex || !vTex) return;
     ++frameCounter_;
     renderLinearYuv(yTex, uTex, vTex, look);
+    runTemporalDenoise(look);
+    runChromaPyramid(look);
     runFilmAnalysisPasses(look);
 }
 
@@ -1075,7 +1502,7 @@ bool FilmRenderer::beginBurstStackYuv(GLuint yTex, GLuint uTex, GLuint vTex, con
     return beginBurstFromLinear();
 }
 
-bool FilmRenderer::accumulateBurstFromLinear(float shiftUvX, float shiftUvY) {
+bool FilmRenderer::accumulateBurstFromLinear(const LookParams& look, float shiftUvX, float shiftUvY) {
     if (!burstRefFbo_ || !burstAccFboA_ || !burstAccFboB_) return false;
     GLuint srcAccTex = burstActiveOnA_ ? burstAccTexA_ : burstAccTexB_;
     GLuint dstAccFbo = burstActiveOnA_ ? burstAccFboB_ : burstAccFboA_;
@@ -1107,6 +1534,8 @@ bool FilmRenderer::accumulateBurstFromLinear(float shiftUvX, float shiftUvY) {
     glUniform1f(glGetUniformLocation(burstMergeProg_, "uLinearScale"), linearScale_);
     glUniform1f(glGetUniformLocation(burstMergeProg_, "uAccWeight"), burstAccCount_);
     glUniform1i(glGetUniformLocation(burstMergeProg_, "uUseAlphaWeight"), linearIsFloat_ ? 1 : 0);
+    glUniform1f(glGetUniformLocation(burstMergeProg_, "uShotS"), look.noiseShotS);
+    glUniform1f(glGetUniformLocation(burstMergeProg_, "uReadO"), look.noiseReadO);
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1121,14 +1550,14 @@ bool FilmRenderer::accumulateBurstRaw(GLuint rawTex, GLuint shadingTex, const Lo
                                       float shiftUvX, float shiftUvY) {
     if (!ready_ || !linearFbo_ || !rawTex) return false;
     renderLinearRaw(rawTex, shadingTex, look);
-    return accumulateBurstFromLinear(shiftUvX, shiftUvY);
+    return accumulateBurstFromLinear(look, shiftUvX, shiftUvY);
 }
 
 bool FilmRenderer::accumulateBurstYuv(GLuint yTex, GLuint uTex, GLuint vTex, const LookParams& look,
                                       float shiftUvX, float shiftUvY) {
     if (!ready_ || !linearFbo_ || !yTex || !uTex || !vTex) return false;
     renderLinearYuv(yTex, uTex, vTex, look);
-    return accumulateBurstFromLinear(shiftUvX, shiftUvY);
+    return accumulateBurstFromLinear(look, shiftUvX, shiftUvY);
 }
 
 bool FilmRenderer::finalizeBurstStill(GLuint lutTex, int lutSize,
@@ -1139,8 +1568,19 @@ bool FilmRenderer::finalizeBurstStill(GLuint lutTex, int lutSize,
     if (!ready_ || !linearFbo_ || burstAccCount_ < 1.0f) return false;
     GLuint finalAccTex = burstActiveOnA_ ? burstAccTexA_ : burstAccTexB_;
     blitTexture(finalAccTex, linearFbo_, linearW_, linearH_);
-    runFilmAnalysisPasses(look);
-    return captureStill(lutTex, lutSize, look, cropAspect, outRgba, outW, outH);
+    tempValid_ = false; // Invalidate live video MCTF history after burst pause.
+
+    // Multi-frame stacking reduces variance by ~1/N; relax spatial luma NR proportionally
+    // so stacked night stills stay razor-sharp while chroma pyramid erases residual mottle.
+    LookParams burstLook = look;
+    const float invSqrtN = 1.0f / std::sqrt(std::max(burstAccCount_, 1.0f));
+    burstLook.lumaDenoise *= invSqrtN;
+    burstLook.noiseShotS *= (1.0f / std::max(burstAccCount_, 1.0f));
+    burstLook.noiseReadO *= (1.0f / std::max(burstAccCount_, 1.0f));
+
+    runChromaPyramid(burstLook);
+    runFilmAnalysisPasses(burstLook);
+    return captureStill(lutTex, lutSize, burstLook, cropAspect, outRgba, outW, outH);
 }
 
 void FilmRenderer::runFilmAnalysisPasses(const LookParams& look) {
@@ -1265,17 +1705,20 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
 
     applyDigitalZoomRange(look.digitalZoom, xMin, xMax, yMin, yMax);
 
-    glBindVertexArray(vao_);
+    glBindVertexArray(meshVao_);
     glUseProgram(compositeProg_);
     glUniform1i(glGetUniformLocation(compositeProg_, "uFlipY"), flipY ? 1 : 0);
     glUniform1i(glGetUniformLocation(compositeProg_, "uRotDeg"), rotDeg);
     glUniform4f(glGetUniformLocation(compositeProg_, "uTexRange"), xMin, xMax, yMin, yMax);
-    const bool useStab = allowStab && look.stabCropScale > 1.001f;
+    const bool useStab = allowStab && look.stabMesh.enabled && look.stabMesh.cropScale > 1.001f;
+    glUniform1i(glGetUniformLocation(compositeProg_, "uStabEnabled"), useStab ? 1 : 0);
+    const float sensorAspect = (look.stabMesh.sensorAspect > 0.1f)
+        ? look.stabMesh.sensorAspect
+        : (float(linearW_) / float(std::max(linearH_, 1)));
+    glUniform1f(glGetUniformLocation(compositeProg_, "uSensorAspect"), sensorAspect);
     if (useStab) {
-        glUniform4f(glGetUniformLocation(compositeProg_, "uStabParams"),
-                    look.stabShiftX, look.stabShiftY, look.stabRollRad, look.stabCropScale);
-    } else {
-        glUniform4f(glGetUniformLocation(compositeProg_, "uStabParams"), 0.f, 0.f, 0.f, 1.f);
+        glUniform4fv(glGetUniformLocation(compositeProg_, "uRowStab"),
+                     kStabMeshRows, look.stabMesh.rowParams);
     }
 
     glActiveTexture(GL_TEXTURE0);
@@ -1290,13 +1733,21 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glBindTexture(GL_TEXTURE_3D, lutTex);
     glUniform1i(glGetUniformLocation(compositeProg_, "uLut"), 2);
 
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, (hasChromaPyr_ && chromaTexA_) ? chromaTexA_ : linearTex_);
+    glUniform1i(glGetUniformLocation(compositeProg_, "uChromaPyrTex"), 3);
+
     glUniform1f(glGetUniformLocation(compositeProg_, "uLinearScale"), linearScale_);
     glUniform2f(glGetUniformLocation(compositeProg_, "uLinearTexel"), 1.0f / linearW_, 1.0f / linearH_);
     glUniform2f(glGetUniformLocation(compositeProg_, "uOutRes"), float(outPixelW), float(outPixelH));
-    const float effZoom = std::max(look.digitalZoom, 1.0f) * (useStab ? look.stabCropScale : 1.0f);
+    const float effZoom = std::max(look.digitalZoom, 1.0f) * (useStab ? look.stabMesh.cropScale : 1.0f);
     glUniform1f(glGetUniformLocation(compositeProg_, "uDigitalZoom"), effZoom);
     glUniform1f(glGetUniformLocation(compositeProg_, "uSharpen"), look.sharpen);
-    glUniform1f(glGetUniformLocation(compositeProg_, "uDenoise"), look.denoise);
+    glUniform1f(glGetUniformLocation(compositeProg_, "uDenoise"), look.lumaDenoise);
+    glUniform1f(glGetUniformLocation(compositeProg_, "uChromaStrength"),
+                hasChromaPyr_ ? look.chromaDenoise : 0.0f);
+    glUniform1f(glGetUniformLocation(compositeProg_, "uShotS"), look.noiseShotS);
+    glUniform1f(glGetUniformLocation(compositeProg_, "uReadO"), look.noiseReadO);
 
     glUniform1i(glGetUniformLocation(compositeProg_, "uFilmEnabled"), look.filmEnabled ? 1 : 0);
     glUniform1f(glGetUniformLocation(compositeProg_, "uFilmScale"), filmScale_);
@@ -1326,7 +1777,7 @@ void FilmRenderer::drawComposite(GLuint lutTex, int lutSize,
     glUniform1i(glGetUniformLocation(compositeProg_, "uPeaking"), (allowScopes && look.peaking) ? 1 : 0);
     glUniform1f(glGetUniformLocation(compositeProg_, "uPeakGain"), look.peakGain);
 
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDrawElements(GL_TRIANGLES, meshIndexCount_, GL_UNSIGNED_SHORT, nullptr);
     glBindVertexArray(0);
 }
 

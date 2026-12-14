@@ -612,7 +612,10 @@ bool GlDebayer::drawPreview(const LookParams& look) {
     }
     // Never block the encode path on display vsync.
     eglSwapInterval(display_, 0);
-    if (look.filmEnabled || sourceFormat_ == 1) {
+    const bool useFilmPipeline =
+        look.filmEnabled || sourceFormat_ == 1 || look.stabMesh.enabled ||
+        look.chromaDenoise > 0.001f || look.temporalMaxAlpha > 0.001f || look.lumaDenoise > 0.001f;
+    if (useFilmPipeline) {
         prepareFilmFrame(look);
         if (!eglMakeCurrent(display_, previewSurface_, previewSurface_, context_)) {
             EGLint err = eglGetError();
@@ -663,7 +666,7 @@ bool GlDebayer::drawPreview(const LookParams& look) {
     const float uYMin = (rot == 90 || rot == 270) ? sXMin : sYMin;
     const float uYMax = (rot == 90 || rot == 270) ? sXMax : sYMax;
 
-    if (look.filmEnabled || sourceFormat_ == 1) {
+    if (useFilmPipeline) {
         film_.drawComposite(lutTex_, lutSize_, look,
                             /*flipY=*/true, /*allowScopes=*/true, /*allowLut=*/true,
                             uXMin, uXMax, uYMin, uYMax, vw, vh, film_.frameSeed(), rot);
@@ -705,10 +708,13 @@ bool GlDebayer::drawEncoder(const LookParams& look, int64_t presentationTimeNs) 
         xMax = 1.f - xMin;
     }
 
-    if ((look.filmEnabled && look.bakeFilmInVideo) || sourceFormat_ == 1) {
+    const bool bakeFilm = (look.filmEnabled && look.bakeFilmInVideo);
+    const bool useFilmPipeline =
+        bakeFilm || sourceFormat_ == 1 || look.stabMesh.enabled ||
+        look.chromaDenoise > 0.001f || look.temporalMaxAlpha > 0.001f || look.lumaDenoise > 0.001f;
+    if (useFilmPipeline) {
         prepareFilmFrame(look);
         LookParams encLook = look;
-        const bool bakeFilm = (look.filmEnabled && look.bakeFilmInVideo);
         if (!bakeFilm) encLook.filmEnabled = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, outW_, outH_);

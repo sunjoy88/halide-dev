@@ -8,6 +8,7 @@
 #include <GLES3/gl3.h>
 
 #include "film_renderer.h"
+#include "ring_buffer.h"
 
 struct ANativeWindow;
 
@@ -55,11 +56,23 @@ struct LookParams {
     float cropAspect = 0.0f; // 0 = full open-gate sensor; >0 = target long-edge/short-edge aspect ratio
     int   previewRotDeg = 0;
 
-    // Clamped vertex-stage GPU gyro EIS parameters (active for RAW16 video when stabCropScale > 1.001).
+    // Clamped vertex-stage GPU gyro EIS parameters (legacy scalar fallback + 17-row rolling-shutter mesh).
     float stabShiftX = 0.0f;
     float stabShiftY = 0.0f;
     float stabRollRad = 0.0f;
     float stabCropScale = 1.0f;
+    StabMeshData stabMesh;
+
+    // Calibrated sensor noise profile + filmic multi-scale & temporal NR parameters.
+    float noiseShotS = 0.0004f;
+    float noiseReadO = 0.00001f;
+    float lumaDenoise = 0.0f;
+    float chromaDenoise = 0.0f;
+    float temporalMaxAlpha = 0.0f;
+    float rawPreDenoise = 0.0f;
+    float frameDeltaU = 0.0f;
+    float frameDeltaV = 0.0f;
+    bool  temporalReset = true;
 };
 
 // GLES3 debayer + look pipeline. One context owned by the render thread, a

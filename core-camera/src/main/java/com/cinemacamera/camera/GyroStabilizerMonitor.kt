@@ -7,12 +7,13 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import com.cinemacamera.domain.StabilizationMode
 
 /**
- * Lightweight hardware gyroscope monitor active only while the camera stream is running.
- * Drives motion-adaptive Auto-AE, lucky-frame shake scoring, burst alignment seeding,
- * and real-time GPU gyro EIS for RAW16 video—automatically unregistered on background/stop.
+ * High-rate hardware gyroscope monitor (`SENSOR_DELAY_FASTEST`, 200–400 Hz) active only while
+ * the camera stream is running. Drives frame-locked 17-row rolling-shutter EIS meshes,
+ * OIS telemetry fusion, motion-adaptive Auto-AE, lucky-frame shake scoring, and MCTF deltas.
  */
 class GyroStabilizerMonitor(
     private val context: Context,
@@ -27,14 +28,28 @@ class GyroStabilizerMonitor(
     private val lifecycleLock = Any()
     private var thread: HandlerThread? = null
     @Volatile private var running = false
+    @Volatile private var cameraUsesRealtimeClock = true
 
     fun configure(
         mode: StabilizationMode,
         focalLengthMm: Float,
         sensorWidthMm: Float,
         sensorHeightMm: Float,
+        sensorOrientationDeg: Int = 90,
+        isFrontFacing: Boolean = false,
+        sensorAspect: Float = 4f / 3f,
+        cameraUsesRealtimeClock: Boolean = true,
     ) {
-        tracker.configure(mode, focalLengthMm, sensorWidthMm, sensorHeightMm)
+        this.cameraUsesRealtimeClock = cameraUsesRealtimeClock
+        tracker.configure(
+            stabilizationMode = mode,
+            focalLengthMm = focalLengthMm,
+            sensorWidthMm = sensorWidthMm,
+            sensorHeightMm = sensorHeightMm,
+            sensorOrientationDeg = sensorOrientationDeg,
+            isFrontFacing = isFrontFacing,
+            sensorAspect = sensorAspect,
+        )
     }
 
     fun start() = synchronized(lifecycleLock) {
@@ -45,7 +60,8 @@ class GyroStabilizerMonitor(
         thread = ht
         val handler = Handler(ht.looper)
         val ok = runCatching {
-            sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME, handler)
+            // Request maximum hardware gyro rate (200-400 Hz) for crisp rolling-shutter row interpolation.
+            sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST, handler)
         }.getOrDefault(false)
         if (ok) {
             running = true
@@ -80,14 +96,57 @@ class GyroStabilizerMonitor(
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
+    /**
+     * Aligns a Camera2 frame or OIS timestamp into Android SensorEvent's `CLOCK_BOOTTIME`
+     * (`elapsedRealtimeNanos`) domain when the camera reports `TIMESTAMP_SOURCE_UNKNOWN`
+     * (`CLOCK_MONOTONIC` / `System.nanoTime()`).
+     */
+    fun alignCameraTimestampToGyroNs(cameraTsNs: Long): Long {
+        if (cameraUsesRealtimeClock || cameraTsNs <= 0L) return cameraTsNs
+        val offsetNs = SystemClock.elapsedRealtimeNanos() - System.nanoTime()
+        return cameraTsNs + offsetNs
+    }
+
+    fun addOisSamples(samples: List<OisUvSample>) {
+        if (samples.isEmpty()) return
+        val aligned = if (cameraUsesRealtimeClock) {
+            samples
+        } else {
+            val offsetNs = SystemClock.elapsedRealtimeNanos() - System.nanoTime()
+            samples.map { it.copy(timestampNs = it.timestampNs + offsetNs) }
+        }
+        tracker.addOisSamples(aligned)
+    }
+
     fun motionState(): MotionState = tracker.motionState()
+
+    fun buildMeshForFrame(
+        frameStartTsNs: Long,
+        prevFrameStartTsNs: Long,
+        exposureNs: Long,
+        rollingShutterSkewNs: Long,
+        cropScale: Float,
+        activeBoost: Boolean,
+        oisActive: Boolean,
+    ): StabilizationMesh = tracker.buildMeshForFrame(
+        frameStartTsNs = alignCameraTimestampToGyroNs(frameStartTsNs),
+        prevFrameStartTsNs = if (prevFrameStartTsNs > 0L) alignCameraTimestampToGyroNs(prevFrameStartTsNs) else 0L,
+        exposureNs = exposureNs,
+        rollingShutterSkewNs = rollingShutterSkewNs,
+        cropScale = cropScale,
+        activeBoost = activeBoost,
+        oisActive = oisActive,
+    )
 
     fun currentTransform(cropScale: Float, activeBoost: Boolean): StabilizationTransform =
         tracker.currentTransform(cropScale, activeBoost)
 
     fun shakeScoreForWindow(frameTsNs: Long, exposureNs: Long): Float =
-        tracker.shakeScoreForWindow(frameTsNs, exposureNs)
+        tracker.shakeScoreForWindow(alignCameraTimestampToGyroNs(frameTsNs), exposureNs)
 
     fun relativeUvShift(fromTsNs: Long, toTsNs: Long): Pair<Float, Float> =
-        tracker.relativeUvShift(fromTsNs, toTsNs)
+        tracker.relativeUvShift(
+            alignCameraTimestampToGyroNs(fromTsNs),
+            alignCameraTimestampToGyroNs(toTsNs),
+        )
 }
