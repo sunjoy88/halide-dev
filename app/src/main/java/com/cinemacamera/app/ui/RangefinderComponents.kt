@@ -39,12 +39,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -98,8 +100,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.cinemacamera.app.OpticalZoomMapper
 import com.cinemacamera.domain.AfPointStatus
 import com.cinemacamera.domain.CaptureMode
@@ -111,6 +116,7 @@ import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.LiveExposureReadout
 import com.cinemacamera.domain.LogProfile
 import com.cinemacamera.domain.SensorInfo
+import com.cinemacamera.domain.StillCaptureFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -313,7 +319,7 @@ fun K1000PrimeLensPill(
     onZoomDrag: (Float) -> Unit,
     onZoomCommit: (Float) -> Unit,
     onSelectOpticalStop: (OpticalZoomMapper.OpticalStop) -> Unit,
-    onExpandVernier: (Boolean) -> Unit,
+    onExpandVernier: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
@@ -334,52 +340,61 @@ fun K1000PrimeLensPill(
     }
 
     var widthPx by remember { mutableFloatStateOf(1f) }
-    var lastHapticIdx by remember { mutableIntStateOf(-1) }
+    var lastHapticBucket by remember { mutableIntStateOf(-1) }
+    var dragZoom by remember { mutableFloatStateOf(currentZoom) }
+    val latestZoom by rememberUpdatedState(currentZoom)
     val latestOnDrag by rememberUpdatedState(onZoomDrag)
     val latestOnCommit by rememberUpdatedState(onZoomCommit)
     val latestExpand by rememberUpdatedState(onExpandVernier)
-    val hPadPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val hPadPx = with(LocalDensity.current) { 10.dp.toPx() }
 
     RecessedGaugeWell(
         modifier = modifier
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(marks, minZ, maxZ, widthPx) {
                 detectHorizontalDragGestures(
-                    onDragStart = {
-                        latestExpand(true)
-                        lastHapticIdx = -1
+                    onDragStart = { startOffset ->
+                        dragZoom = latestZoom
+                        lastHapticBucket = -1
+                        val usable = (widthPx - hPadPx * 2f).coerceAtLeast(1f)
+                        val frac = ((startOffset.x - hPadPx) / usable).coerceIn(0f, 1f)
+                        val z = OpticalZoomMapper.fractionToZoom(frac, minZ, maxZ)
+                        dragZoom = z
+                        latestExpand(false)
+                        latestOnDrag(z)
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
                         val usable = (widthPx - hPadPx * 2f).coerceAtLeast(1f)
                         val frac = ((change.position.x - hPadPx) / usable).coerceIn(0f, 1f)
                         val z = OpticalZoomMapper.fractionToZoom(frac, minZ, maxZ)
-                        val bucket = (frac * 18f).roundToInt()
-                        if (bucket != lastHapticIdx) {
-                            lastHapticIdx = bucket
+                        val bucket = (frac * 28f).roundToInt()
+                        if (bucket != lastHapticBucket) {
+                            lastHapticBucket = bucket
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
+                        dragZoom = z
                         latestOnDrag(z)
                     },
                     onDragEnd = {
-                        latestOnCommit(currentZoom)
+                        latestOnCommit(dragZoom)
                         latestExpand(false)
                     },
                     onDragCancel = {
-                        latestOnCommit(currentZoom)
+                        latestOnCommit(dragZoom)
                         latestExpand(false)
                     },
                 )
             }
             .semantics {
-                contentDescription = "Focal length selector ${equivFocalMm}mm. Tap stop or drag horizontally to zoom."
+                contentDescription = "Focal length selector ${equivFocalMm}mm. Tap stop or hold and drag horizontally to zoom smoothly."
             },
         radius = 999.dp,
         borderColor = K1000Outline,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = if (compact) 6.dp else 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 7.dp else 11.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             marks.forEachIndexed { idx, (zoomMark, mm, opticalStop) ->
@@ -399,7 +414,7 @@ fun K1000PrimeLensPill(
                         }
                         .padding(
                             horizontal = if (isAct) (if (compact) 6.dp else 9.dp) else (if (compact) 4.dp else 6.dp),
-                            vertical = 3.dp,
+                            vertical = 4.dp,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -413,6 +428,133 @@ fun K1000PrimeLensPill(
                         maxLines = 1,
                         softWrap = false,
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact capture-format pill positioned to the left of the zoom selector.
+ * Displays the active still format (`JPG`, `RAW`, or `R+J`) and opens a 3-choice popover.
+ */
+@Composable
+fun K1000StillFormatButton(
+    selectedFormat: StillCaptureFormat,
+    isRawSupported: Boolean,
+    onSelectFormat: (StillCaptureFormat) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    var expanded by remember { mutableStateOf(false) }
+    val effectiveFormat = if (isRawSupported) selectedFormat else StillCaptureFormat.JPEG
+    val highlighted = expanded || effectiveFormat != StillCaptureFormat.JPEG
+    val density = LocalDensity.current
+    val popupOffsetY = with(density) { (-168).dp.roundToPx() }
+
+    Box(modifier = modifier) {
+        RecessedGaugeWell(
+            modifier = Modifier
+                .clickable(role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    expanded = !expanded
+                }
+                .semantics {
+                    contentDescription = "Picture format ${effectiveFormat.label}. Tap to choose JPG, RAW, or RAW plus JPG."
+                },
+            radius = 999.dp,
+            borderColor = if (highlighted) K1000GoldenYellow else K1000Outline,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = effectiveFormat.shortLabel,
+                    color = if (highlighted) K1000GoldenYellow else K1000EngravedWhite,
+                    fontSize = 10.5.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Icon(
+                    imageVector = MFilmIcons.ChevronUp,
+                    contentDescription = null,
+                    tint = if (highlighted) K1000GoldenYellow else K1000MutedInk,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+
+        if (expanded) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, popupOffsetY),
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(210.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xEB101215))
+                        .border(1.dp, K1000Outline.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    StillCaptureFormat.entries.forEach { format ->
+                        val enabled = isRawSupported || format == StillCaptureFormat.JPEG
+                        val selected = effectiveFormat == format
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    if (selected) K1000GoldenYellow.copy(alpha = 0.16f) else Color.Transparent,
+                                )
+                                .clickable(enabled = enabled, role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectFormat(format)
+                                    expanded = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = format.label,
+                                    color = when {
+                                        selected -> K1000GoldenYellow
+                                        !enabled -> K1000MutedInk.copy(alpha = 0.45f)
+                                        else -> K1000EngravedWhite
+                                    },
+                                    fontSize = 11.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = if (!enabled) "RAW sensor required" else format.subtitle,
+                                    color = K1000MutedInk.copy(alpha = if (enabled) 0.85f else 0.45f),
+                                    fontSize = 9.sp,
+                                    fontFamily = JetBrainsMono,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = MFilmIcons.Check,
+                                    contentDescription = null,
+                                    tint = K1000GoldenYellow,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -459,31 +601,17 @@ fun K1000FilmCanisterButton(
     Box(
         modifier = modifier
             .size(buttonSize)
-            .shadow(elevation = 8.dp, shape = shape, clip = false)
             .clip(shape)
-            .background(K1000Gunmetal)
-            .border(
-                width = if (expanded) 1.5.dp else 1.dp,
-                color = if (expanded) K1000WarmAmber else K1000EngravedWhite.copy(alpha = 0.22f),
-                shape = shape,
-            )
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = "Switch 35mm film stock, current $stockShort ISO $asaText"
             }
-            .padding(4.dp),
+            .padding(2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Dark studio backdrop inside the canister well
+        // Floating borderless film canister without background well
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(5.dp))
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0xFF282C34), Color(0xFF101216)),
-                    ),
-                ),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             Row(
@@ -956,6 +1084,7 @@ fun K1000ViewfinderTelemetryStrip(
     onTapAfBadge: () -> Unit,
     modifier: Modifier = Modifier,
     isRawActive: Boolean = activeSensor?.supportsRaw != false,
+    deviceOrientationDeg: Int = 0,
 ) {
     val shutterNs = when {
         !settings.exposure.auto -> settings.exposure.effectiveShutterNs(settings.fps)
@@ -997,21 +1126,56 @@ fun K1000ViewfinderTelemetryStrip(
         }.joinToString(" · ")
     }
 
-    Column(
+    // Shortest-arc rotation keeping telemetry upright with physical device orientation
+    val targetRotation = when (deviceOrientationDeg) {
+        90 -> -90f
+        180 -> 180f
+        270 -> 90f
+        else -> 0f
+    }
+    var accumulatedRotation by remember { mutableFloatStateOf(targetRotation) }
+    LaunchedEffect(targetRotation) {
+        var delta = (targetRotation - accumulatedRotation) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        accumulatedRotation += delta
+    }
+    val animatedRotation by animateFloatAsState(
+        targetValue = accumulatedRotation,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "telemetryTiltRotation",
+    )
+    val isSideways = deviceOrientationDeg == 90 || deviceOrientationDeg == 270
+    var barSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val edgeShiftPx = if (isSideways && barSize.width > barSize.height) {
+        val halfDiff = (barSize.width - barSize.height) / 2f
+        if (deviceOrientationDeg == 90) halfDiff else -halfDiff
+    } else {
+        0f
+    }
+
+    Box(
         modifier = modifier
-            .fillMaxWidth()
-            .background(K1000Obsidian.copy(alpha = 0.56f)),
+            .then(
+                if (isSideways) {
+                    Modifier.wrapContentWidth(unbounded = true)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+            )
+            .onSizeChanged { barSize = it }
+            .graphicsLayer {
+                rotationZ = animatedRotation
+                translationX = edgeShiftPx
+            }
+            .heightIn(min = 40.dp)
+            .background(Color(0x94000000)),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(K1000OutlineSubtle),
-        )
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .then(if (isSideways) Modifier else Modifier.fillMaxWidth())
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {

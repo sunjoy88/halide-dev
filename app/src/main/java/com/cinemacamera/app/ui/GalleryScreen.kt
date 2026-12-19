@@ -126,6 +126,30 @@ fun GalleryScreen(
     var pendingDngExportDirs by remember { mutableStateOf<List<File>>(emptyList()) }
 
     val gridState = rememberLazyGridState()
+    val mediaReadPermission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        android.Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.refreshGalleryFromMediaStore()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val hasPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+            context,
+            mediaReadPermission,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (hasPerm) {
+            viewModel.refreshGalleryFromMediaStore()
+        } else {
+            mediaPermissionLauncher.launch(mediaReadPermission)
+        }
+    }
 
     LaunchedEffect(photoItems, clipsRefreshToken) {
         val loaded = withContext(Dispatchers.IO) {

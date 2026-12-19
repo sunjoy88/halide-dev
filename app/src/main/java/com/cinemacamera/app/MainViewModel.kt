@@ -62,6 +62,7 @@ import com.cinemacamera.domain.ScopeConfig
 import com.cinemacamera.domain.Sequence
 import com.cinemacamera.domain.SequenceTransport
 import com.cinemacamera.domain.SlateInfo
+import com.cinemacamera.domain.StillCaptureFormat
 import com.cinemacamera.domain.Timecode
 import com.cinemacamera.domain.TimecodeSource
 import com.cinemacamera.domain.WaveformData
@@ -292,6 +293,7 @@ class MainViewModel @Inject constructor(
         presets.value = presetsRepo.list()
         lutNames.value = lutRepo.list()
         sequences.value = sequencesRepo.list()
+        refreshGalleryFromMediaStore()
         if (scopeConfig.value.waveform) startWaveformPolling()
         viewModelScope.launch {
             engine.settings.map { it.previewLutName }.distinctUntilChanged().collect { applyLut(it) }
@@ -836,6 +838,21 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun refreshGalleryFromMediaStore() {
+        viewModelScope.launch(Dispatchers.IO) {
+            rollRepo.syncFromMediaStore()
+        }
+    }
+
+    fun setStillFormat(format: StillCaptureFormat) {
+        updateSettings {
+            it.copy(
+                stillFormat = format,
+                saveDngWithPhoto = format != StillCaptureFormat.JPEG,
+            )
+        }
+    }
+
     fun captureStillPhoto() {
         if (isCapturingPhoto.value) return
         if (engine.state.value.phase != EnginePhase.STREAMING) {
@@ -853,7 +870,10 @@ class MainViewModel @Inject constructor(
                 val activeSensor = engine.sensors.value.find { it.id == s.sensorId }
                     ?: engine.sensors.value.firstOrNull()
                 val isRaw = engine.state.value.isRawActive && (activeSensor?.supportsRaw != false)
-                val dngFile = if (CameraLifecyclePolicy.effectiveSaveDng(s.saveDngWithPhoto, isRaw)) {
+                val effectiveFormat = if (isRaw) s.stillFormat else StillCaptureFormat.JPEG
+                val wantsDng = effectiveFormat == StillCaptureFormat.RAW || effectiveFormat == StillCaptureFormat.RAW_PLUS_JPEG
+                val wantsJpeg = effectiveFormat != StillCaptureFormat.RAW
+                val dngFile = if (wantsDng) {
                     File(rollRepo.dngStillsDir(), "MFILM_${ts}_${(stock?.key ?: "RAW").uppercase()}.dng")
                 } else {
                     null
@@ -872,10 +892,17 @@ class MainViewModel @Inject constructor(
                             width = res.width,
                             height = res.height,
                             timestampMs = res.timestampMs,
+                            publishJpeg = wantsJpeg,
+                            publishDng = wantsDng,
                         )
                     }
-                    uiMessage.value = if (res.dngPath != null) {
-                        "Saved ${savedItem?.stockName ?: res.stockName} · JPEG + DNG"
+                    val formatTag = when (effectiveFormat) {
+                        StillCaptureFormat.RAW -> "RAW (.DNG)"
+                        StillCaptureFormat.RAW_PLUS_JPEG -> "RAW + JPG"
+                        StillCaptureFormat.JPEG -> "JPG"
+                    }
+                    uiMessage.value = if (wantsDng && res.dngPath != null) {
+                        "Saved ${savedItem?.stockName ?: res.stockName} · $formatTag"
                     } else {
                         "Saved ${savedItem?.stockName ?: res.stockName}"
                     }

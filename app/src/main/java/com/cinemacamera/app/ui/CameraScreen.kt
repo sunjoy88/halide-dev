@@ -116,6 +116,7 @@ import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.NoiseReductionLevel
 import com.cinemacamera.domain.SensorInfo
+import com.cinemacamera.domain.StillCaptureFormat
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -135,11 +136,20 @@ private enum class ActiveTopStrip {
     NONE,
     ASPECT,
     FLASH,
-    EV_WB,
+    WB,
     GRAIN,
     HALATION,
     NR,
 }
+
+private val WB_KELVIN_PRESETS: List<Pair<String, Float>> = listOf(
+    "AUTO" to 0f,
+    "3200K" to -2.7f,
+    "4300K" to -1.4f,
+    "5500K" to 0f,
+    "6500K" to 1.2f,
+    "7500K" to 2.35f,
+)
 
 private val TOP_STRIP_ASPECTS = listOf(
     AspectGuide.FULL,
@@ -173,6 +183,7 @@ fun CameraScreen(viewModel: MainViewModel) {
     val focusA by viewModel.focusA.collectAsState()
     val focusB by viewModel.focusB.collectAsState()
     val focusState by viewModel.focusState.collectAsState()
+    val deviceOrientationDeg by viewModel.deviceOrientationDeg.collectAsState()
     val liveExposure by viewModel.liveExposure.collectAsState()
     val feedbackDraft by viewModel.feedbackDraft.collectAsState()
     val pendingCrash by viewModel.pendingCrash.collectAsState()
@@ -332,8 +343,10 @@ fun CameraScreen(viewModel: MainViewModel) {
 
         val density = LocalDensity.current
         var topBarHeightDp by remember { mutableStateOf(if (isLandscape) 46.dp else 54.dp) }
+        var bottomDeckHeightDp by remember { mutableStateOf(208.dp) }
         val filmShelfOpen = activeSheet == ActiveSheet.FILM_SHELF
         val isCameraLive = engineState.phase == EnginePhase.STREAMING || engineState.phase == EnginePhase.RECORDING
+        val isRawSupported = engineState.isRawActive && (activeSensor?.supportsRaw != false)
 
         if (isLandscape) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -373,6 +386,8 @@ fun CameraScreen(viewModel: MainViewModel) {
                         insetSides = WindowInsetsSides.Start,
                         isLandscape = true,
                         topOverlayOffset = topBarHeightDp,
+                        bottomOverlayOffset = 0.dp,
+                        deviceOrientationDeg = deviceOrientationDeg,
                         onDismissOverlays = {
                             activeTopStrip = ActiveTopStrip.NONE
                             filmDrawerOpen = false
@@ -482,81 +497,77 @@ fun CameraScreen(viewModel: MainViewModel) {
                 )
             }
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // ZONE 1 & 2: VIEWFINDER WITH TRANSLUCENT BLACK TOP ICON BAR OVERLAID
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                ) {
-                    K1000ViewfinderStage(
-                        viewModel = viewModel,
-                        previewOpen = previewOpen,
-                        settings = settings,
-                        activeSensor = activeSensor,
-                        liveExposure = liveExposure,
-                        isCine = isCine,
-                        isRecording = isRecording,
-                        timecodeText = recordingElapsedText,
-                        mirrorSlapActive = mirrorSlapActive,
-                        threadingStockName = threadingStockName,
-                        focusState = focusState,
-                        scopeConfigWaveform = scopeConfig.waveform,
-                        waveform = waveform,
-                        audioLevels = audioLevels,
-                        focusAMarked = focusA != null,
-                        focusBMarked = focusB != null,
-                        activeTopStrip = activeTopStrip,
-                        zoomExpanded = zoomExpanded,
-                        filmDrawerOpen = filmDrawerOpen,
-                        activeSheet = activeSheet,
-                        feedbackOpen = feedbackDraft != null,
-                        zoomTopology = zoomTopology,
-                        uiZoomRatio = uiZoomRatio,
-                        equivFocalMm = equivFocalMm,
-                        uiMessage = uiMessage,
-                        engineState = engineState,
-                        pendingCrash = pendingCrash,
-                        insetSides = WindowInsetsSides.Horizontal,
-                        isLandscape = false,
-                        topOverlayOffset = topBarHeightDp,
-                        onDismissOverlays = {
-                            activeTopStrip = ActiveTopStrip.NONE
-                            filmDrawerOpen = false
-                            zoomExpanded = false
-                        },
-                        onCloseTopStrip = { activeTopStrip = ActiveTopStrip.NONE },
-                        onDismissBannerUi = { viewModel.uiMessage.value = null },
-                        onDismissCrash = { viewModel.dismissPendingCrash() },
-                        onRetryStream = { viewModel.retryCameraStream() },
-                        onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
-                        onOpenSettings = toggleStudioSettings,
-                        onTapAfBadge = { viewModel.ensureContinuousAf() },
-                        onZoomDragState = { zoomDragging = it },
-                        onZoomExpandedChange = { zoomExpanded = it },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Full-height live camera viewfinder behind translucent black top bar & bottom deck
+                K1000ViewfinderStage(
+                    viewModel = viewModel,
+                    previewOpen = previewOpen,
+                    settings = settings,
+                    activeSensor = activeSensor,
+                    liveExposure = liveExposure,
+                    isCine = isCine,
+                    isRecording = isRecording,
+                    timecodeText = recordingElapsedText,
+                    mirrorSlapActive = mirrorSlapActive,
+                    threadingStockName = threadingStockName,
+                    focusState = focusState,
+                    scopeConfigWaveform = scopeConfig.waveform,
+                    waveform = waveform,
+                    audioLevels = audioLevels,
+                    focusAMarked = focusA != null,
+                    focusBMarked = focusB != null,
+                    activeTopStrip = activeTopStrip,
+                    zoomExpanded = zoomExpanded,
+                    filmDrawerOpen = filmDrawerOpen,
+                    activeSheet = activeSheet,
+                    feedbackOpen = feedbackDraft != null,
+                    zoomTopology = zoomTopology,
+                    uiZoomRatio = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    uiMessage = uiMessage,
+                    engineState = engineState,
+                    pendingCrash = pendingCrash,
+                    insetSides = WindowInsetsSides.Horizontal,
+                    isLandscape = false,
+                    topOverlayOffset = topBarHeightDp,
+                    bottomOverlayOffset = if (filmShelfOpen) 0.dp else bottomDeckHeightDp,
+                    deviceOrientationDeg = deviceOrientationDeg,
+                    onDismissOverlays = {
+                        activeTopStrip = ActiveTopStrip.NONE
+                        filmDrawerOpen = false
+                        zoomExpanded = false
+                    },
+                    onCloseTopStrip = { activeTopStrip = ActiveTopStrip.NONE },
+                    onDismissBannerUi = { viewModel.uiMessage.value = null },
+                    onDismissCrash = { viewModel.dismissPendingCrash() },
+                    onRetryStream = { viewModel.retryCameraStream() },
+                    onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
+                    onOpenSettings = toggleStudioSettings,
+                    onTapAfBadge = { viewModel.ensureContinuousAf() },
+                    onZoomDragState = { zoomDragging = it },
+                    onZoomExpandedChange = { zoomExpanded = it },
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                    // ZONE 1: TRANSLUCENT BLACK ICON TOP BAR
-                    if (!filmShelfOpen) {
-                        K1000TopIconBezel(
-                            settings = settings,
-                            activeTopStrip = activeTopStrip,
-                            activeSheet = activeSheet,
-                            compact = false,
-                            insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                            onToggleStrip = toggleTopStrip,
-                            onOpenSettings = toggleStudioSettings,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .onSizeChanged { size ->
-                                    topBarHeightDp = with(density) { size.height.toDp() }
-                                },
-                        )
-                    }
+                // ZONE 1: TRANSLUCENT BLACK ICON TOP BAR
+                if (!filmShelfOpen) {
+                    K1000TopIconBezel(
+                        settings = settings,
+                        activeTopStrip = activeTopStrip,
+                        activeSheet = activeSheet,
+                        compact = false,
+                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                        onToggleStrip = toggleTopStrip,
+                        onOpenSettings = toggleStudioSettings,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { size ->
+                                topBarHeightDp = with(density) { size.height.toDp() }
+                            },
+                    )
                 }
 
-                // ZONE 3: NATURAL THUMB-ARC CONTROL DECK (.brushed-deck)
+                // ZONE 3: TRANSLUCENT BLACK CONTROL DECK BELOW TELEMETRY STRIP
                 if (!filmShelfOpen) {
                     K1000PortraitThumbDeck(
                         captureMode = settings.captureMode,
@@ -570,6 +581,8 @@ fun CameraScreen(viewModel: MainViewModel) {
                         zoomTopology = zoomTopology,
                         uiZoomRatio = uiZoomRatio,
                         equivFocalMm = equivFocalMm,
+                        isRawSupported = isRawSupported,
+                        onSelectStillFormat = { viewModel.setStillFormat(it) },
                         onToggleFilmDrawer = {
                             activeTopStrip = ActiveTopStrip.NONE
                             zoomExpanded = false
@@ -582,6 +595,11 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onShutterOrRecord = handleShutterOrRecord,
                         onModeSelect = selectCaptureMode,
                         onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .onSizeChanged { size ->
+                                bottomDeckHeightDp = with(density) { size.height.toDp() }
+                            },
                     )
                 }
             }
@@ -656,7 +674,7 @@ fun CameraScreen(viewModel: MainViewModel) {
 /**
  * ZONE 1: Consolidated 7-Shortcut Top Bar — translucent black with white icons,
  * micro-value readouts, active bottom indicator bar, and golden-yellow highlights:
- *   Aspect | Flash | EV/WB | Grain | Halation | NR | Settings
+ *   Aspect | Flash | WB | Grain | Halation | NR | Settings
  */
 @Composable
 private fun K1000TopIconBezel(
@@ -677,15 +695,9 @@ private fun K1000TopIconBezel(
     }
     val currentAspect = AspectGuide.fromRatio(settings.guideAspect)
     val aspectNonDefault = currentAspect != AspectGuide.FULL
-    val evOrWbActive = !settings.exposure.auto ||
-        abs(settings.filmPushEv) > 0.04f ||
-        abs(settings.wbWarmthOffset) > 0.04f
-    val evLabel = when {
-        abs(settings.filmPushEv) > 0.04f -> String.format(Locale.US, "%+.1f", settings.filmPushEv)
-        !settings.exposure.auto -> "MAN"
-        abs(settings.wbWarmthOffset) > 0.04f -> "WB"
-        else -> "EV"
-    }
+    val wbActive = abs(settings.wbWarmthOffset) > 0.04f
+    val kelvinApprox = (5500 + (settings.wbWarmthOffset * 850f)).roundToInt().coerceIn(2800, 8000)
+    val wbLabel = if (wbActive) "${kelvinApprox}K" else "WB"
     val flashShort = when (settings.flashMode) {
         FlashMode.OFF -> "OFF"
         FlashMode.AUTO -> "AUTO"
@@ -745,13 +757,13 @@ private fun K1000TopIconBezel(
                     modifier = Modifier.weight(1f),
                 )
                 TopBezelIconButton(
-                    icon = MFilmIcons.ExposurePlusMinus,
-                    valueLabel = evLabel,
-                    contentDescription = "Exposure and white balance",
-                    highlighted = activeTopStrip == ActiveTopStrip.EV_WB || evOrWbActive,
-                    stripExpanded = activeTopStrip == ActiveTopStrip.EV_WB,
+                    icon = MFilmIcons.WhiteBalance,
+                    valueLabel = wbLabel,
+                    contentDescription = "White balance ${if (wbActive) "${kelvinApprox}K" else "auto"}",
+                    highlighted = activeTopStrip == ActiveTopStrip.WB || wbActive,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.WB,
                     compact = compact,
-                    onClick = { onToggleStrip(ActiveTopStrip.EV_WB) },
+                    onClick = { onToggleStrip(ActiveTopStrip.WB) },
                     modifier = Modifier.weight(1f),
                 )
                 TopBezelIconButton(
@@ -869,7 +881,7 @@ private fun TopBezelIconButton(
  * Expandable top bezel overlay strips anchored cleanly at top of the viewfinder:
  *   - ASPECT:   `FULL`, `4:3`, `1:1`, `16:9`
  *   - FLASH:    `AUTO`, `ON`, `ALWAYS ON`, `OFF`
- *   - EV_WB:    `AUTO EXP / MANUAL` toggle + `EV` slider + `WB COLD <-> WARM` gradient slider
+ *   - WB:       Kelvin presets (`AUTO`, `3200K`–`7500K`) + `WB COLD <-> WARM` gradient slider
  *   - GRAIN:    `OFF`, `FINE`, `STOCK`, `HEAVY`
  *   - HALATION: `OFF`, `SUBTLE`, `STOCK`, `STRONG`
  *   - NR:       `OFF`, `LOW`, `MED`, `HIGH`
@@ -939,9 +951,9 @@ private fun K1000ExpandableTopStrips(
             }
         }
 
-        // EV & White Balance Strip
+        // White Balance Strip (Cold-to-Warm Gradient Slider + Kelvin Preset Pills)
         AnimatedVisibility(
-            visible = activeTopStrip == ActiveTopStrip.EV_WB,
+            visible = activeTopStrip == ActiveTopStrip.WB,
             enter = fadeIn(tween(110)) + expandVertically(expandFrom = Alignment.Top),
             exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
@@ -951,110 +963,26 @@ private fun K1000ExpandableTopStrips(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Row 1: AUTO EXP / MANUAL toggle + EV Slider
-                    Row(
+                    // Row 1: Quick Kelvin Presets
+                    LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
-                            Row(
-                                modifier = Modifier.padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TopStripOptionPill(
-                                    label = "AUTO EXP",
-                                    selected = settings.exposure.auto,
-                                    onClick = {
-                                        viewModel.updateSettings { it.copy(exposure = it.exposure.copy(auto = true)) }
-                                    },
-                                )
-                                TopStripOptionPill(
-                                    label = "MANUAL",
-                                    selected = !settings.exposure.auto,
-                                    onClick = {
-                                        viewModel.updateSettings { it.copy(exposure = it.exposure.copy(auto = false)) }
-                                    },
-                                )
+                        items(WB_KELVIN_PRESETS) { (label, offset) ->
+                            val isAuto = label == "AUTO"
+                            val selected = if (isAuto) {
+                                abs(settings.wbWarmthOffset) <= 0.04f
+                            } else {
+                                label != "5500K" && abs(settings.wbWarmthOffset - offset) <= 0.25f
                             }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "EV",
-                                color = K1000MutedInk,
-                                fontSize = 10.sp,
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Slider(
-                                value = settings.filmPushEv.coerceIn(-2.0f, 2.0f),
-                                onValueChange = { v ->
-                                    val stepped = (v * 10f).roundToInt() / 10f
-                                    viewModel.setLiveViewfinderEv(stepped)
+                            TopStripOptionPill(
+                                label = label,
+                                selected = selected,
+                                onClick = {
+                                    viewModel.updateSettings { it.copy(wbWarmthOffset = offset) }
                                 },
-                                onValueChangeFinished = { viewModel.commitViewfinderEv() },
-                                valueRange = -2.0f..2.0f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = K1000WarmAmber,
-                                    activeTrackColor = K1000WarmAmber,
-                                    inactiveTrackColor = K1000Gunmetal,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(26.dp),
                             )
-                            Text(
-                                text = String.format(Locale.US, "%+.1f", settings.filmPushEv),
-                                color = K1000EngravedWhite,
-                                fontSize = 10.sp,
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Medium,
-                                style = TextStyle(fontFeatureSettings = "tnum"),
-                                modifier = Modifier.width(34.dp),
-                            )
-                        }
-                    }
-
-                    // Compact Manual ISO quick stops when MANUAL exposure is selected
-                    if (!settings.exposure.auto) {
-                        val isoMin = activeSensor?.isoMin ?: 50
-                        val isoMax = activeSensor?.isoMax ?: 3200
-                        val stops = remember(isoMin, isoMax) {
-                            MANUAL_ISO_QUICK_STOPS.filter { it in isoMin..isoMax }
-                                .ifEmpty { listOf(isoMin, ((isoMin + isoMax) / 2).coerceAtLeast(isoMin), isoMax).distinct() }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "ISO",
-                                color = K1000MutedInk,
-                                fontSize = 10.sp,
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                items(stops) { iso ->
-                                    TopStripOptionPill(
-                                        label = "$iso",
-                                        selected = abs(settings.exposure.iso - iso) <= 25,
-                                        onClick = { viewModel.setIsoFromDial(iso, commit = true) },
-                                    )
-                                }
-                            }
                         }
                     }
 
@@ -1102,7 +1030,7 @@ private fun K1000ExpandableTopStrips(
                             fontFamily = JetBrainsMono,
                             fontWeight = FontWeight.Medium,
                             style = TextStyle(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.width(40.dp),
+                            modifier = Modifier.width(42.dp),
                         )
                     }
                 }
@@ -1444,6 +1372,8 @@ private fun K1000ViewfinderStage(
     insetSides: WindowInsetsSides,
     isLandscape: Boolean,
     topOverlayOffset: Dp = 0.dp,
+    bottomOverlayOffset: Dp = 0.dp,
+    deviceOrientationDeg: Int = 0,
     onDismissOverlays: () -> Unit,
     onCloseTopStrip: () -> Unit,
     onDismissBannerUi: () -> Unit,
@@ -1592,46 +1522,17 @@ private fun K1000ViewfinderStage(
                     translucent = true,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 10.dp, bottom = 36.dp)
+                        .padding(end = 10.dp, bottom = bottomOverlayOffset + 48.dp)
                         .widthIn(min = 152.dp, max = 212.dp),
                 )
             }
 
-            // Vernier Continuous Zoom Slider floating above telemetry strip when dragging lens pill
-            AnimatedVisibility(
-                visible = zoomExpanded,
-                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 34.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(DeckFill)
-                        .border(1.dp, K1000Outline, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    ZoomSliderControl(
-                        topology = zoomTopology,
-                        currentZoom = uiZoomRatio,
-                        equivFocalMm = equivFocalMm,
-                        isRecording = isRecording,
-                        layoutMode = ZoomControlMode.COLLAPSIBLE_PILL,
-                        expanded = true,
-                        onExpandedChange = onZoomExpandedChange,
-                        onDragStateChange = onZoomDragState,
-                        onZoomDrag = { z -> viewModel.setZoomFromSlider(z, commitSensor = false) },
-                        onZoomCommit = { z -> viewModel.setZoomFromSlider(z, commitSensor = true) },
-                        onSelectOpticalStop = { stop -> viewModel.selectOpticalStop(stop) },
-                    )
-                }
+            // Borderless taller Telemetry Strip rotating smoothly with physical phone tilt
+            val telemetryAlignment = when (deviceOrientationDeg) {
+                90 -> Alignment.CenterEnd
+                270 -> Alignment.CenterStart
+                else -> Alignment.BottomCenter
             }
-
-            // 50% Transparent Centered Telemetry Strip directly above the lens/shutter deck
             K1000ViewfinderTelemetryStrip(
                 isCine = isCine,
                 isRecording = isRecording,
@@ -1642,7 +1543,16 @@ private fun K1000ViewfinderStage(
                 focusState = focusState,
                 onTapAfBadge = onTapAfBadge,
                 isRawActive = engineState.isRawActive && (activeSensor?.supportsRaw != false),
-                modifier = Modifier.align(Alignment.BottomCenter),
+                deviceOrientationDeg = deviceOrientationDeg,
+                modifier = Modifier
+                    .align(telemetryAlignment)
+                    .padding(
+                        bottom = if (deviceOrientationDeg == 90 || deviceOrientationDeg == 270) {
+                            bottomOverlayOffset * 0.5f
+                        } else {
+                            bottomOverlayOffset
+                        },
+                    ),
             )
 
             // 0.8s Leader-Threading Overlay on film stock switch
@@ -1656,10 +1566,10 @@ private fun K1000ViewfinderStage(
 }
 
 /**
- * ZONE 3 (Portrait): Natural Thumb-Arc Control Deck (`.brushed-deck` with 2dp `#C8CDD4` top chrome rail):
- *   Row 1: Centered Prime Lens Detent Pill (`recessed-glass`)
- *   Row 2: Film Canister (Left) | Brushed Chrome Shutter (Center) | 3D Stacked Last 3 Frames (Right)
- *   Row 3: Centered `PHOTO` / `VIDEO` Mode Toggle Pill
+ * ZONE 3 (Portrait): Translucent black thumb-arc control deck overlaid below telemetry strip:
+ *   Row 1: Centered `PHOTO` / `VIDEO` Mode Toggle Pill (above shutter)
+ *   Row 2: Format Popover (`JPG`/`RAW`/`R+J`) | Prime Lens Detent Pill (smooth drag, taller)
+ *   Row 3: Borderless Film Canister (Left) | Brushed Chrome Shutter (Center) | Stacked Frames (Right)
  */
 @Composable
 private fun K1000PortraitThumbDeck(
@@ -1674,6 +1584,8 @@ private fun K1000PortraitThumbDeck(
     zoomTopology: com.cinemacamera.app.OpticalZoomMapper.ZoomTopology,
     uiZoomRatio: Float,
     equivFocalMm: Int,
+    isRawSupported: Boolean,
+    onSelectStillFormat: (StillCaptureFormat) -> Unit,
     onToggleFilmDrawer: () -> Unit,
     onZoomDrag: (Float) -> Unit,
     onZoomCommit: (Float) -> Unit,
@@ -1682,36 +1594,50 @@ private fun K1000PortraitThumbDeck(
     onShutterOrRecord: () -> Unit,
     onModeSelect: (CaptureMode) -> Unit,
     onOpenGallery: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(K1000DeckBase),
+            .background(Color(0xA6000000)),
     ) {
-        K1000LeatheretteDeckBackground(
-            modifier = Modifier.matchParentSize(),
-            topChromeRail = true,
-        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Centered Prime Lens Detent Pill
-            K1000PrimeLensPill(
-                topology = zoomTopology,
-                currentZoom = uiZoomRatio,
-                equivFocalMm = equivFocalMm,
-                onZoomDrag = onZoomDrag,
-                onZoomCommit = onZoomCommit,
-                onSelectOpticalStop = onSelectOpticalStop,
-                onExpandVernier = onExpandVernier,
+            // Row 1: PHOTO / VIDEO Mode Toggle Pill positioned above the shutter button
+            K1000CaptureModePill(
+                captureMode = captureMode,
+                isRecording = isRecording,
+                onSelect = onModeSelect,
             )
 
-            // 3-Column Thumb-Arc Primary Row
+            // Row 2: Still Format Popover (Left of zoom) + Prime Lens Zoom Selector
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                K1000StillFormatButton(
+                    selectedFormat = settings.stillFormat,
+                    isRawSupported = isRawSupported,
+                    onSelectFormat = onSelectStillFormat,
+                )
+                K1000PrimeLensPill(
+                    topology = zoomTopology,
+                    currentZoom = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    onZoomDrag = onZoomDrag,
+                    onZoomCommit = onZoomCommit,
+                    onSelectOpticalStop = onSelectOpticalStop,
+                    onExpandVernier = onExpandVernier,
+                )
+            }
+
+            // Row 3: 3-Column Thumb-Arc Primary Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1754,13 +1680,6 @@ private fun K1000PortraitThumbDeck(
                     )
                 }
             }
-
-            // Centered PHOTO / VIDEO Mode Toggle Pill
-            K1000CaptureModePill(
-                captureMode = captureMode,
-                isRecording = isRecording,
-                onSelect = onModeSelect,
-            )
         }
     }
 }

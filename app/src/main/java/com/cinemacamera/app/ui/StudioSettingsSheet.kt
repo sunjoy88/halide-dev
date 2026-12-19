@@ -289,12 +289,24 @@ private fun PhotoSettingsTab(viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SettingsInstrumentCard(title = "CAPTURE OUTPUT") {
+            val savesRaw = settings.stillFormat != com.cinemacamera.domain.StillCaptureFormat.JPEG
             SwitchRow(
                 label = "Save RAW (.DNG) alongside JPEG",
-                checked = settings.saveDngWithPhoto && isRaw,
+                checked = savesRaw && isRaw,
                 enabled = isRaw,
-                subtitle = if (!isRaw) "RAW sensor required" else null,
-                onCheckedChange = { on -> viewModel.updateSettings { it.copy(saveDngWithPhoto = on) } },
+                subtitle = if (!isRaw) "RAW sensor required" else "Format: ${settings.stillFormat.label}",
+                onCheckedChange = { on ->
+                    viewModel.updateSettings {
+                        it.copy(
+                            saveDngWithPhoto = on,
+                            stillFormat = if (on) {
+                                com.cinemacamera.domain.StillCaptureFormat.RAW_PLUS_JPEG
+                            } else {
+                                com.cinemacamera.domain.StillCaptureFormat.JPEG
+                            },
+                        )
+                    }
+                },
             )
         }
 

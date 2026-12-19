@@ -162,6 +162,7 @@ data class CaptureSettings(
     val filmStockKey: String = "portra400",
     val bakeFilmInVideo: Boolean = true,
     val saveDngWithPhoto: Boolean = false,
+    val stillFormat: StillCaptureFormat = StillCaptureFormat.JPEG,
     val grainLevel: GrainLevel = GrainLevel.STOCK,
     val halationLevel: HalationLevel = HalationLevel.STOCK,
     val filmPushEv: Float = 0f,
@@ -174,6 +175,13 @@ data class CaptureSettings(
     val stabilizationMode: StabilizationMode = StabilizationMode.AUTO,
     val watermark: WatermarkSettings = WatermarkSettings(),
 )
+
+/** Output file format for still photo capture; defaults to High-Resolution JPEG. */
+enum class StillCaptureFormat(val shortLabel: String, val label: String, val subtitle: String) {
+    JPEG("JPG", "High-Res JPG", "Processed full-res JPEG"),
+    RAW("RAW", "RAW (.DNG)", "Uncompressed sensor DNG"),
+    RAW_PLUS_JPEG("R+J", "RAW + JPG", "Saves DNG and high-res JPEG"),
+}
 
 data class ScopeConfig(
     val falseColor: Boolean = false,

@@ -15,6 +15,7 @@ import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.ProcessingToggles
 import com.cinemacamera.domain.SlateInfo
 import com.cinemacamera.domain.StabilizationMode
+import com.cinemacamera.domain.StillCaptureFormat
 import com.cinemacamera.domain.VideoCodec
 import com.cinemacamera.domain.WatermarkSettings
 import com.cinemacamera.domain.WatermarkTheme
@@ -131,6 +132,7 @@ class SettingsStore @Inject constructor(
         put("filmStockKey", s.filmStockKey)
         put("bakeFilmInVideo", s.bakeFilmInVideo)
         put("saveDngWithPhoto", s.saveDngWithPhoto)
+        put("stillFormat", s.stillFormat.name)
         put("grainLevel", s.grainLevel.name)
         put("halationLevel", s.halationLevel.name)
         put("filmPushEv", s.filmPushEv.toDouble())
@@ -205,6 +207,14 @@ class SettingsStore @Inject constructor(
             filmStockKey = o.optString("filmStockKey", defaults.filmStockKey).ifBlank { defaults.filmStockKey },
             bakeFilmInVideo = o.optBoolean("bakeFilmInVideo", defaults.bakeFilmInVideo),
             saveDngWithPhoto = o.optBoolean("saveDngWithPhoto", defaults.saveDngWithPhoto),
+            stillFormat = if (o.has("stillFormat")) {
+                runCatching { StillCaptureFormat.valueOf(o.optString("stillFormat")) }
+                    .getOrDefault(defaults.stillFormat)
+            } else if (o.optBoolean("saveDngWithPhoto", false)) {
+                StillCaptureFormat.RAW_PLUS_JPEG
+            } else {
+                defaults.stillFormat
+            },
             grainLevel = runCatching { GrainLevel.valueOf(o.optString("grainLevel")) }
                 .getOrDefault(defaults.grainLevel),
             halationLevel = runCatching { HalationLevel.valueOf(o.optString("halationLevel")) }

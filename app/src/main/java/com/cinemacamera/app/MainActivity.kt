@@ -91,8 +91,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Follow physical landscape/portrait orientation even when system Auto-Rotate is turned off.
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        // Lock UI strictly to portrait; OrientationEventListener drives EXIF/video rotation and the telemetry bar tilt.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         syncDisplayRotation()
 
         orientationListener = object : OrientationEventListener(this) {

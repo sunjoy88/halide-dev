@@ -931,4 +931,26 @@ object MFilmIcons {
             }
         }
     }
+
+    /** Clean white-balance thermometer / color-temperature icon for the top bar WB control */
+    val WhiteBalance: ImageVector by lazy {
+        strokeIcon("WhiteBalance") {
+            strokePath {
+                moveTo(14f, 4f)
+                arcTo(2f, 2f, 0f, false, false, 10f, 4f)
+                lineTo(10f, 13.6f)
+                arcTo(4f, 4f, 0f, true, false, 14f, 13.6f)
+                close()
+                moveTo(12f, 10.5f)
+                lineTo(12f, 16.5f)
+                moveTo(17.5f, 6.5f)
+                lineTo(20f, 6.5f)
+                moveTo(17.5f, 10f)
+                lineTo(19.3f, 10f)
+            }
+            fillPath {
+                circle(12f, 16.8f, 1.3f)
+            }
+        }
+    }
 }
