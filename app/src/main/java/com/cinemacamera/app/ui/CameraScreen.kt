@@ -112,6 +112,8 @@ import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.FlashMode
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.GalleryItem
+import com.cinemacamera.domain.GrainLevel
+import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.NoiseReductionLevel
 import com.cinemacamera.domain.SensorInfo
 import java.io.File
@@ -134,6 +136,9 @@ private enum class ActiveTopStrip {
     ASPECT,
     FLASH,
     EV_WB,
+    GRAIN,
+    HALATION,
+    NR,
 }
 
 private val TOP_STRIP_ASPECTS = listOf(
@@ -326,7 +331,9 @@ fun CameraScreen(viewModel: MainViewModel) {
         }
 
         val density = LocalDensity.current
-        var topBarHeightDp by remember { mutableStateOf(if (isLandscape) 42.dp else 48.dp) }
+        var topBarHeightDp by remember { mutableStateOf(if (isLandscape) 46.dp else 54.dp) }
+        val filmShelfOpen = activeSheet == ActiveSheet.FILM_SHELF
+        val isCameraLive = engineState.phase == EnginePhase.STREAMING || engineState.phase == EnginePhase.RECORDING
 
         if (isLandscape) {
             Row(modifier = Modifier.fillMaxSize()) {
@@ -383,54 +390,58 @@ fun CameraScreen(viewModel: MainViewModel) {
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    K1000TopIconBezel(
-                        settings = settings,
-                        activeTopStrip = activeTopStrip,
-                        activeSheet = activeSheet,
-                        compact = true,
-                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
-                        onToggleStrip = toggleTopStrip,
-                        onOpenSettings = toggleStudioSettings,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .onSizeChanged { size ->
-                                topBarHeightDp = with(density) { size.height.toDp() }
-                            },
-                    )
+                    if (!filmShelfOpen) {
+                        K1000TopIconBezel(
+                            settings = settings,
+                            activeTopStrip = activeTopStrip,
+                            activeSheet = activeSheet,
+                            compact = true,
+                            insetSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
+                            onToggleStrip = toggleTopStrip,
+                            onOpenSettings = toggleStudioSettings,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .onSizeChanged { size ->
+                                    topBarHeightDp = with(density) { size.height.toDp() }
+                                },
+                        )
+                    }
                 }
 
-                K1000ChromeTrimDivider(vertical = true)
+                if (!filmShelfOpen) {
+                    K1000ChromeTrimDivider(vertical = true)
 
-                K1000LandscapeThumbGrip(
-                    captureMode = settings.captureMode,
-                    isCine = isCine,
-                    isRecording = isRecording,
-                    isCapturingPhoto = isCapturingPhoto,
-                    settings = settings,
-                    activeStock = activeStock,
-                    filmDrawerOpen = filmDrawerOpen,
-                    stackedThumbs = stackedThumbs,
-                    zoomTopology = zoomTopology,
-                    uiZoomRatio = uiZoomRatio,
-                    equivFocalMm = equivFocalMm,
-                    onToggleFilmDrawer = {
-                        activeTopStrip = ActiveTopStrip.NONE
-                        zoomExpanded = false
-                        filmDrawerOpen = !filmDrawerOpen
-                    },
-                    onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
-                    onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
-                    onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
-                    onExpandVernier = { zoomExpanded = it; zoomDragging = it },
-                    onShutterOrRecord = handleShutterOrRecord,
-                    onModeSelect = selectCaptureMode,
-                    onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
-                )
+                    K1000LandscapeThumbGrip(
+                        captureMode = settings.captureMode,
+                        isCine = isCine,
+                        isRecording = isRecording,
+                        isCapturingPhoto = isCapturingPhoto,
+                        settings = settings,
+                        activeStock = activeStock,
+                        filmDrawerOpen = filmDrawerOpen,
+                        stackedThumbs = stackedThumbs,
+                        zoomTopology = zoomTopology,
+                        uiZoomRatio = uiZoomRatio,
+                        equivFocalMm = equivFocalMm,
+                        onToggleFilmDrawer = {
+                            activeTopStrip = ActiveTopStrip.NONE
+                            zoomExpanded = false
+                            filmDrawerOpen = !filmDrawerOpen
+                        },
+                        onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
+                        onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
+                        onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
+                        onExpandVernier = { zoomExpanded = it; zoomDragging = it },
+                        onShutterOrRecord = handleShutterOrRecord,
+                        onModeSelect = selectCaptureMode,
+                        onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                    )
+                }
             }
 
             // Inline film drawer anchored at bottom in landscape
             AnimatedVisibility(
-                visible = filmDrawerOpen,
+                visible = filmDrawerOpen && !filmShelfOpen,
                 enter = fadeIn(tween(150)) + expandVertically(expandFrom = Alignment.Bottom),
                 exit = fadeOut(tween(140)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
                 modifier = Modifier
@@ -527,53 +538,57 @@ fun CameraScreen(viewModel: MainViewModel) {
                     )
 
                     // ZONE 1: TRANSLUCENT BLACK ICON TOP BAR
-                    K1000TopIconBezel(
-                        settings = settings,
-                        activeTopStrip = activeTopStrip,
-                        activeSheet = activeSheet,
-                        compact = false,
-                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                        onToggleStrip = toggleTopStrip,
-                        onOpenSettings = toggleStudioSettings,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .onSizeChanged { size ->
-                                topBarHeightDp = with(density) { size.height.toDp() }
-                            },
-                    )
+                    if (!filmShelfOpen) {
+                        K1000TopIconBezel(
+                            settings = settings,
+                            activeTopStrip = activeTopStrip,
+                            activeSheet = activeSheet,
+                            compact = false,
+                            insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                            onToggleStrip = toggleTopStrip,
+                            onOpenSettings = toggleStudioSettings,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .onSizeChanged { size ->
+                                    topBarHeightDp = with(density) { size.height.toDp() }
+                                },
+                        )
+                    }
                 }
 
                 // ZONE 3: NATURAL THUMB-ARC CONTROL DECK (.brushed-deck)
-                K1000PortraitThumbDeck(
-                    captureMode = settings.captureMode,
-                    isCine = isCine,
-                    isRecording = isRecording,
-                    isCapturingPhoto = isCapturingPhoto,
-                    settings = settings,
-                    activeStock = activeStock,
-                    filmDrawerOpen = filmDrawerOpen,
-                    stackedThumbs = stackedThumbs,
-                    zoomTopology = zoomTopology,
-                    uiZoomRatio = uiZoomRatio,
-                    equivFocalMm = equivFocalMm,
-                    onToggleFilmDrawer = {
-                        activeTopStrip = ActiveTopStrip.NONE
-                        zoomExpanded = false
-                        filmDrawerOpen = !filmDrawerOpen
-                    },
-                    onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
-                    onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
-                    onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
-                    onExpandVernier = { zoomExpanded = it; zoomDragging = it },
-                    onShutterOrRecord = handleShutterOrRecord,
-                    onModeSelect = selectCaptureMode,
-                    onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
-                )
+                if (!filmShelfOpen) {
+                    K1000PortraitThumbDeck(
+                        captureMode = settings.captureMode,
+                        isCine = isCine,
+                        isRecording = isRecording,
+                        isCapturingPhoto = isCapturingPhoto,
+                        settings = settings,
+                        activeStock = activeStock,
+                        filmDrawerOpen = filmDrawerOpen,
+                        stackedThumbs = stackedThumbs,
+                        zoomTopology = zoomTopology,
+                        uiZoomRatio = uiZoomRatio,
+                        equivFocalMm = equivFocalMm,
+                        onToggleFilmDrawer = {
+                            activeTopStrip = ActiveTopStrip.NONE
+                            zoomExpanded = false
+                            filmDrawerOpen = !filmDrawerOpen
+                        },
+                        onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
+                        onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
+                        onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
+                        onExpandVernier = { zoomExpanded = it; zoomDragging = it },
+                        onShutterOrRecord = handleShutterOrRecord,
+                        onModeSelect = selectCaptureMode,
+                        onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                    )
+                }
             }
 
             // Inline film drawer overlaid smoothly from the bottom without shifting the viewfinder
             AnimatedVisibility(
-                visible = filmDrawerOpen,
+                visible = filmDrawerOpen && !filmShelfOpen,
                 enter = fadeIn(tween(150)) + expandVertically(expandFrom = Alignment.Bottom),
                 exit = fadeOut(tween(140)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
                 modifier = Modifier
@@ -618,6 +633,7 @@ fun CameraScreen(viewModel: MainViewModel) {
         SheetHostOverlay(
             activeSheet = activeSheet,
             isLandscape = isLandscape,
+            isCameraLive = isCameraLive,
             viewModel = viewModel,
             onDismiss = { activeSheet = ActiveSheet.NONE },
         )
@@ -638,9 +654,9 @@ fun CameraScreen(viewModel: MainViewModel) {
 }
 
 /**
- * ZONE 1: Consolidated 4-Icon Top Bar — translucent black with white icons,
- * highlighting selected/active icons in golden yellow:
- *   Aspect Grid | Flash Mode | Exposure & WB | Unified Settings
+ * ZONE 1: Consolidated 7-Shortcut Top Bar — translucent black with white icons,
+ * micro-value readouts, active bottom indicator bar, and golden-yellow highlights:
+ *   Aspect | Flash | EV/WB | Grain | Halation | NR | Settings
  */
 @Composable
 private fun K1000TopIconBezel(
@@ -659,11 +675,36 @@ private fun K1000TopIconBezel(
         FlashMode.ALWAYS_ON -> MFilmIcons.FlashlightOn
         FlashMode.OFF -> MFilmIcons.FlashOff
     }
-    val aspectNonDefault = AspectGuide.fromRatio(settings.guideAspect) != AspectGuide.FULL
+    val currentAspect = AspectGuide.fromRatio(settings.guideAspect)
+    val aspectNonDefault = currentAspect != AspectGuide.FULL
     val evOrWbActive = !settings.exposure.auto ||
         abs(settings.filmPushEv) > 0.04f ||
-        abs(settings.wbWarmthOffset) > 0.04f ||
-        settings.noiseReductionLevel != NoiseReductionLevel.OFF
+        abs(settings.wbWarmthOffset) > 0.04f
+    val evLabel = when {
+        abs(settings.filmPushEv) > 0.04f -> String.format(Locale.US, "%+.1f", settings.filmPushEv)
+        !settings.exposure.auto -> "MAN"
+        abs(settings.wbWarmthOffset) > 0.04f -> "WB"
+        else -> "EV"
+    }
+    val flashShort = when (settings.flashMode) {
+        FlashMode.OFF -> "OFF"
+        FlashMode.AUTO -> "AUTO"
+        FlashMode.ON -> "ON"
+        FlashMode.ALWAYS_ON -> "TORCH"
+    }
+    val grainShort = when (settings.grainLevel) {
+        GrainLevel.OFF -> "OFF"
+        GrainLevel.FINE -> "FINE"
+        GrainLevel.STOCK -> "STK"
+        GrainLevel.STRONG -> "HVY"
+    }
+    val halationShort = when (settings.halationLevel) {
+        HalationLevel.OFF -> "OFF"
+        HalationLevel.SUBTLE -> "SUB"
+        HalationLevel.STOCK -> "STK"
+        HalationLevel.STRONG -> "STR"
+    }
+    val nrShort = settings.noiseReductionLevel.label
 
     Box(
         modifier = modifier
@@ -678,34 +719,80 @@ private fun K1000TopIconBezel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (compact) 42.dp else 48.dp)
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .height(if (compact) 46.dp else 54.dp)
+                    .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TopBezelIconButton(
                     icon = MFilmIcons.GridOn,
+                    valueLabel = currentAspect.label,
                     contentDescription = "Select aspect ratio",
                     highlighted = activeTopStrip == ActiveTopStrip.ASPECT || aspectNonDefault,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.ASPECT,
+                    compact = compact,
                     onClick = { onToggleStrip(ActiveTopStrip.ASPECT) },
+                    modifier = Modifier.weight(1f),
                 )
                 TopBezelIconButton(
                     icon = flashIcon,
+                    valueLabel = flashShort,
                     contentDescription = "Flash ${settings.flashMode.label.lowercase(Locale.US)}",
                     highlighted = activeTopStrip == ActiveTopStrip.FLASH || settings.flashMode != FlashMode.OFF,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.FLASH,
+                    compact = compact,
                     onClick = { onToggleStrip(ActiveTopStrip.FLASH) },
+                    modifier = Modifier.weight(1f),
                 )
                 TopBezelIconButton(
                     icon = MFilmIcons.ExposurePlusMinus,
+                    valueLabel = evLabel,
                     contentDescription = "Exposure and white balance",
                     highlighted = activeTopStrip == ActiveTopStrip.EV_WB || evOrWbActive,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.EV_WB,
+                    compact = compact,
                     onClick = { onToggleStrip(ActiveTopStrip.EV_WB) },
+                    modifier = Modifier.weight(1f),
+                )
+                TopBezelIconButton(
+                    icon = MFilmIcons.FilmGrain,
+                    valueLabel = grainShort,
+                    contentDescription = "Film grain ${settings.grainLevel.label.lowercase(Locale.US)}",
+                    highlighted = activeTopStrip == ActiveTopStrip.GRAIN || settings.grainLevel != GrainLevel.STOCK,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.GRAIN,
+                    compact = compact,
+                    onClick = { onToggleStrip(ActiveTopStrip.GRAIN) },
+                    modifier = Modifier.weight(1f),
+                )
+                TopBezelIconButton(
+                    icon = MFilmIcons.HalationGlow,
+                    valueLabel = halationShort,
+                    contentDescription = "Film halation ${settings.halationLevel.label.lowercase(Locale.US)}",
+                    highlighted = activeTopStrip == ActiveTopStrip.HALATION || settings.halationLevel != HalationLevel.STOCK,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.HALATION,
+                    compact = compact,
+                    onClick = { onToggleStrip(ActiveTopStrip.HALATION) },
+                    modifier = Modifier.weight(1f),
+                )
+                TopBezelIconButton(
+                    icon = MFilmIcons.NoiseReduction,
+                    valueLabel = nrShort,
+                    contentDescription = "Noise reduction ${settings.noiseReductionLevel.label.lowercase(Locale.US)}",
+                    highlighted = activeTopStrip == ActiveTopStrip.NR || settings.noiseReductionLevel != NoiseReductionLevel.OFF,
+                    stripExpanded = activeTopStrip == ActiveTopStrip.NR,
+                    compact = compact,
+                    onClick = { onToggleStrip(ActiveTopStrip.NR) },
+                    modifier = Modifier.weight(1f),
                 )
                 TopBezelIconButton(
                     icon = MFilmIcons.Settings,
+                    valueLabel = "MENU",
                     contentDescription = "Camera and studio settings",
                     highlighted = activeSheet == ActiveSheet.STUDIO_SETTINGS,
+                    stripExpanded = activeSheet == ActiveSheet.STUDIO_SETTINGS,
+                    compact = compact,
                     onClick = onOpenSettings,
+                    modifier = Modifier.weight(1f),
                 )
             }
             Box(
@@ -721,14 +808,20 @@ private fun K1000TopIconBezel(
 @Composable
 private fun TopBezelIconButton(
     icon: ImageVector,
+    valueLabel: String,
     contentDescription: String,
     highlighted: Boolean,
+    stripExpanded: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val tint = if (highlighted) K1000GoldenYellow else Color.White
+    val labelColor = if (highlighted) K1000GoldenYellow else Color(0xFFB7BDC7)
     Box(
-        modifier = Modifier
-            .size(40.dp)
+        modifier = modifier
+            .height(if (compact) 44.dp else 52.dp)
             .clip(RoundedCornerShape(6.dp))
             .clickable(role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -737,20 +830,49 @@ private fun TopBezelIconButton(
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (highlighted) K1000GoldenYellow else Color.White,
-            modifier = Modifier.size(20.dp),
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(if (compact) 17.dp else 19.dp),
+            )
+            Text(
+                text = valueLabel,
+                color = labelColor,
+                fontSize = if (compact) 8.sp else 8.5.sp,
+                fontFamily = JetBrainsMono,
+                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                letterSpacing = 0.2.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (stripExpanded) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .width(24.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(K1000GoldenYellow),
+            )
+        }
     }
 }
 
 /**
  * Expandable top bezel overlay strips anchored cleanly at top of the viewfinder:
- *   - ASPECT: `FULL`, `4:3`, `1:1`, `16:9`
- *   - FLASH:  `AUTO`, `ON`, `ALWAYS ON`, `OFF`
- *   - EV_WB:  `AUTO EXP / MANUAL` toggle + `EV` slider + `WB COLD <-> WARM` gradient slider
+ *   - ASPECT:   `FULL`, `4:3`, `1:1`, `16:9`
+ *   - FLASH:    `AUTO`, `ON`, `ALWAYS ON`, `OFF`
+ *   - EV_WB:    `AUTO EXP / MANUAL` toggle + `EV` slider + `WB COLD <-> WARM` gradient slider
+ *   - GRAIN:    `OFF`, `FINE`, `STOCK`, `HEAVY`
+ *   - HALATION: `OFF`, `SUBTLE`, `STOCK`, `STRONG`
+ *   - NR:       `OFF`, `LOW`, `MED`, `HIGH`
  */
 @Composable
 private fun K1000ExpandableTopStrips(
@@ -983,12 +1105,142 @@ private fun K1000ExpandableTopStrips(
                             modifier = Modifier.width(40.dp),
                         )
                     }
+                }
+            }
+        }
 
-                    // Row 3: Edge-Preserving Noise Reduction quick selector (OFF / LOW / MED / HIGH)
+        // Film Grain Quick Strip
+        AnimatedVisibility(
+            visible = activeTopStrip == ActiveTopStrip.GRAIN,
+            enter = fadeIn(tween(110)) + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
+        ) {
+            TopStripContainer {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    ) {
+                        Text(
+                            text = "GRAIN",
+                            color = K1000MutedInk,
+                            fontSize = 10.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                GrainLevel.entries.forEach { level ->
+                                    TopStripOptionPill(
+                                        label = level.label.uppercase(Locale.US),
+                                        selected = settings.grainLevel == level,
+                                        onClick = {
+                                            viewModel.updateSettings { it.copy(grainLevel = level) }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = when (settings.grainLevel) {
+                            GrainLevel.OFF -> "Clean sensor readout · synthetic grain bypassed"
+                            GrainLevel.FINE -> "Subtle silver-halide texture · 0.6× stock"
+                            GrainLevel.STOCK -> "Calibrated emulsion grain for active film stock"
+                            GrainLevel.STRONG -> "Pronounced organic grain · 1.45× stock"
+                        },
+                        color = K1000MutedInk.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        fontFamily = JetBrainsMono,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Halation Quick Strip
+        AnimatedVisibility(
+            visible = activeTopStrip == ActiveTopStrip.HALATION,
+            enter = fadeIn(tween(110)) + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
+        ) {
+            TopStripContainer {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    ) {
+                        Text(
+                            text = "HALATION",
+                            color = K1000MutedInk,
+                            fontSize = 10.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                HalationLevel.entries.forEach { level ->
+                                    TopStripOptionPill(
+                                        label = level.label.uppercase(Locale.US),
+                                        selected = settings.halationLevel == level,
+                                        onClick = {
+                                            viewModel.updateSettings { it.copy(halationLevel = level) }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = when (settings.halationLevel) {
+                            HalationLevel.OFF -> "Crisp highlights · optical halation bypassed"
+                            HalationLevel.SUBTLE -> "Gentle red-orange glow · 0.55× stock"
+                            HalationLevel.STOCK -> "Calibrated emulsion scatter for active film stock"
+                            HalationLevel.STRONG -> "Pronounced cinema highlight bloom · 1.5× stock"
+                        },
+                        color = K1000MutedInk.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        fontFamily = JetBrainsMono,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Edge-Preserving Noise Reduction Quick Strip
+        AnimatedVisibility(
+            visible = activeTopStrip == ActiveTopStrip.NR,
+            enter = fadeIn(tween(110)) + expandVertically(expandFrom = Alignment.Top),
+            exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
+        ) {
+            TopStripContainer {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     ) {
                         Text(
                             text = "NR",
@@ -1205,6 +1457,7 @@ private fun K1000ViewfinderStage(
     modifier: Modifier = Modifier,
 ) {
     val previewRotDeg by viewModel.previewRotationDeg.collectAsState()
+    val showChromeOverlays = activeSheet != ActiveSheet.FILM_SHELF
     Box(modifier = modifier.background(K1000Obsidian)) {
         if (previewOpen) {
             ViewfinderPreviewLayer(
@@ -1217,6 +1470,8 @@ private fun K1000ViewfinderStage(
                 isRecording = isRecording,
                 focusState = focusState,
                 evBias = settings.filmPushEv,
+                interactive = showChromeOverlays,
+                showOverlays = showChromeOverlays,
                 onTapFocus = { nx, ny, w, h, lock ->
                     viewModel.tapToFocus(nx, ny, w, h, lock)
                 },
@@ -1238,11 +1493,12 @@ private fun K1000ViewfinderStage(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(insetSides)),
-        ) {
+        if (showChromeOverlays) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(insetSides)),
+            ) {
             // Optional scopes (hidden in STILL unless enabled via Preferences; active in CINE)
             val scopeModifier = Modifier
                 .align(Alignment.TopEnd)
@@ -1394,6 +1650,7 @@ private fun K1000ViewfinderStage(
                 stockName = threadingStockName,
                 modifier = Modifier.fillMaxSize(),
             )
+            }
         }
     }
 }
@@ -1609,6 +1866,8 @@ private fun ViewfinderPreviewLayer(
     isRecording: Boolean,
     focusState: FocusPointState,
     evBias: Float,
+    interactive: Boolean = true,
+    showOverlays: Boolean = true,
     onTapFocus: (Float, Float, Int, Int, Boolean) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -1619,10 +1878,8 @@ private fun ViewfinderPreviewLayer(
     val currentEvUpdated by rememberUpdatedState(evBias)
     val evDragSpanPx = with(density) { 200.dp.toPx() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onSizeChanged { surfaceSize = it }
+    val gestureModifier = if (interactive) {
+        Modifier
             .pointerInput(surfaceSize) {
                 detectTapGestures(
                     onTap = { pos ->
@@ -1682,7 +1939,16 @@ private fun ViewfinderPreviewLayer(
                         viewModel.holdFocusReticle(false)
                     },
                 )
-            },
+            }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { surfaceSize = it }
+            .then(gestureModifier),
     ) {
         AndroidView(
             factory = { ctx ->
@@ -1711,42 +1977,44 @@ private fun ViewfinderPreviewLayer(
             modifier = Modifier.fillMaxSize(),
         )
 
-        FramingGuideOverlay(
-            guideAspect = guideAspect,
-            rawWidth = rawWidth,
-            rawHeight = rawHeight,
-            previewRotDeg = previewRotDeg,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        K1000MicroprismReticleOverlay(
-            focusState = focusState,
-            evBias = evBias,
-            evDragging = evDragging,
-            surfaceSize = surfaceSize,
-        )
-
-        // 120ms Mirror-Slap Blackout matching Stitch `#shutter-blackout`
-        val blackoutAlpha by animateFloatAsState(
-            targetValue = if (mirrorSlapActive) 0.96f else 0f,
-            animationSpec = tween(durationMillis = 120),
-            label = "mirrorSlapBlackout",
-        )
-        if (blackoutAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(blackoutAlpha)
-                    .background(K1000Obsidian),
+        if (showOverlays) {
+            FramingGuideOverlay(
+                guideAspect = guideAspect,
+                rawWidth = rawWidth,
+                rawHeight = rawHeight,
+                previewRotDeg = previewRotDeg,
+                modifier = Modifier.fillMaxSize(),
             )
-        }
 
-        if (isRecording) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(2.dp, K1000SafelightRed.copy(alpha = 0.78f)),
+            K1000MicroprismReticleOverlay(
+                focusState = focusState,
+                evBias = evBias,
+                evDragging = evDragging,
+                surfaceSize = surfaceSize,
             )
+
+            // 120ms Mirror-Slap Blackout matching Stitch `#shutter-blackout`
+            val blackoutAlpha by animateFloatAsState(
+                targetValue = if (mirrorSlapActive) 0.96f else 0f,
+                animationSpec = tween(durationMillis = 120),
+                label = "mirrorSlapBlackout",
+            )
+            if (blackoutAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(blackoutAlpha)
+                        .background(K1000Obsidian),
+                )
+            }
+
+            if (isRecording) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(2.dp, K1000SafelightRed.copy(alpha = 0.78f)),
+                )
+            }
         }
     }
 }
@@ -2242,6 +2510,7 @@ private fun Modifier.consumeSheetTaps(): Modifier = clickable(
 private fun SheetHostOverlay(
     activeSheet: ActiveSheet,
     isLandscape: Boolean,
+    isCameraLive: Boolean,
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
 ) {
@@ -2250,6 +2519,7 @@ private fun SheetHostOverlay(
         ActiveSheet.FILM_SHELF -> FilmShelfSheet(
             viewModel = viewModel,
             isLandscape = isLandscape,
+            isCameraLive = isCameraLive,
             onDismiss = onDismiss,
             modifier = Modifier.fillMaxSize(),
         )

@@ -874,4 +874,61 @@ object MFilmIcons {
             }
         }
     }
+
+    /** Stippled analog film grain inside a clean rounded 35mm frame */
+    val FilmGrain: ImageVector by lazy {
+        strokeIcon("FilmGrain") {
+            strokePath {
+                roundedRect(3.5f, 3.5f, 17f, 17f, 3.2f)
+            }
+            fillPath {
+                circle(8.2f, 8.3f, 1.05f)
+                circle(12.3f, 7.8f, 0.85f)
+                circle(15.8f, 9.2f, 1.0f)
+                circle(10.1f, 12.1f, 1.15f)
+                circle(14.6f, 12.7f, 0.9f)
+                circle(7.9f, 15.6f, 0.95f)
+                circle(11.9f, 16.0f, 1.05f)
+                circle(15.9f, 15.7f, 0.85f)
+            }
+        }
+    }
+
+    /** Bright highlight core with radiating broken halo ring for halation control */
+    val HalationGlow: ImageVector by lazy {
+        strokeIcon("HalationGlow") {
+            strokePath {
+                circle(12f, 12f, 3.8f)
+                // Broken outer halo arcs mimicking red-orange emulsion scatter
+                moveTo(12f, 4f)
+                arcTo(8f, 8f, 0f, false, true, 19.1f, 8.4f)
+                moveTo(19.9f, 13.2f)
+                arcTo(8f, 8f, 0f, false, true, 14.8f, 19.5f)
+                moveTo(9.2f, 19.5f)
+                arcTo(8f, 8f, 0f, false, true, 4.1f, 13.2f)
+                moveTo(4.9f, 8.4f)
+                arcTo(8f, 8f, 0f, false, true, 9.2f, 4.5f)
+            }
+        }
+    }
+
+    /** Smooth multi-band wave transitioning from clean curve to damped signal for noise reduction */
+    val NoiseReduction: ImageVector by lazy {
+        strokeIcon("NoiseReduction") {
+            strokePath {
+                // Top clean wave
+                moveTo(3f, 8.5f)
+                curveTo(6f, 5.2f, 9f, 5.2f, 12f, 8.5f)
+                curveTo(15f, 11.8f, 18f, 11.8f, 21f, 8.5f)
+                // Bottom smoothed/denoised wave
+                moveTo(3f, 15.5f)
+                curveTo(6f, 13.3f, 9f, 13.3f, 12f, 15.5f)
+                curveTo(15f, 17.7f, 18f, 17.7f, 21f, 15.5f)
+            }
+            fillPath {
+                circle(6.2f, 11.8f, 0.75f)
+                circle(17.8f, 12.2f, 0.75f)
+            }
+        }
+    }
 }

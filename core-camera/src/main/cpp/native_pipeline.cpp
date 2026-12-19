@@ -301,6 +301,8 @@ std::atomic<int64_t> g_wfSeq{0};
 // Render-thread-local copy of the active source config (for the waveform & clip detector).
 SrcCfg g_src;
 float g_observedClip[3] = {-1.f, -1.f, -1.f};
+float g_lastClipNorm[3] = {1.f, 1.f, 1.f};
+int g_clipWarmupLeft = 8;
 float g_lastClipWhite = -1.f;
 
 // Fast per-channel hardware clip-ceiling detector (~6,912 Bayer quads/frame).
@@ -486,6 +488,8 @@ void processCommands() {
         g_gl.configureSource(cfg.w, cfg.h, cfg.black, cfg.white, cfg.cfa, cfg.format);
         g_src = cfg;
         g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
+        g_lastClipNorm[0] = g_lastClipNorm[1] = g_lastClipNorm[2] = 1.f;
+        g_clipWarmupLeft = 8;
         g_lastClipWhite = cfg.white;
         g_hasPrevStabProxy = false;
         g_oisResidualGain = 0.32f;
@@ -570,13 +574,30 @@ void renderLoop() {
         return;
     }
     int64_t frameIdx = 0;
+    auto lastPreviewDrawTime = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    constexpr auto kMaxPreviewInterval = std::chrono::milliseconds(66);
+    int64_t prevOisPrimeIdx = -10;
     while (g_running.load(std::memory_order_acquire)) {
         processCommands();
         if (g_audioEnabled.load(std::memory_order_relaxed)) pumpAudio();
+        bool pendingStill = false;
+        {
+            std::lock_guard<std::mutex> l(g_cmdM);
+            pendingStill = g_stillReq && !g_stillDone;
+        }
+        const bool needAllFrames =
+            g_encoding.load(std::memory_order_acquire) ||
+            g_dngActive.load(std::memory_order_acquire) ||
+            pendingStill;
         uint8_t* data = nullptr;
         int64_t ts = 0;
         StabMeshData frameStab;
-        if (!g_ring.pop(&data, &ts, 50, &frameStab)) continue;
+        // During idle live preview, jump to the newest frame so panning stays responsive.
+        // During recording / DNG / burst capture, preserve FIFO ordering for every frame.
+        const bool gotFrame = needAllFrames
+            ? g_ring.pop(&data, &ts, 50, &frameStab)
+            : g_ring.popLatest(&data, &ts, 50, &frameStab);
+        if (!gotFrame) continue;
 
         const bool encodeThis = g_encoding.load(std::memory_order_acquire) && g_gl.hasEncoder();
         const bool dngThis = g_dngActive.load(std::memory_order_acquire);
@@ -596,9 +617,13 @@ void renderLoop() {
             }
         }
         bool poppedCurrentDone = false;
-        // The encoder/DNG writer has priority: shed the viewfinder draw when
-        // the ring starts backing up so recording never drops below sensor rate.
-        const bool drawPreviewThis = g_gl.hasPreview() && (!(encodeThis || dngThis) || g_ring.count() <= 2);
+        const int ringDepth = g_ring.count();
+        const auto now = std::chrono::steady_clock::now();
+        const bool previewOverdue = (now - lastPreviewDrawTime) >= kMaxPreviewInterval;
+        // Keep the encoder flowing while guaranteeing the viewfinder never freezes
+        // (shed at most every other preview frame under sustained recording load).
+        const bool drawPreviewThis = g_gl.hasPreview() &&
+            (!(encodeThis || dngThis) || ringDepth <= 2 || previewOverdue);
         if (drawPreviewThis || encodeThis || dngThis || captureStillThis) {
             g_gl.uploadFrame(data);
             if (dngThis && g_src.format == RingBuffer::FORMAT_RAW16) g_dng.push(data);
@@ -614,9 +639,19 @@ void renderLoop() {
             if (g_src.format == RingBuffer::FORMAT_RAW16) {
                 if (std::fabs(effWhite - g_lastClipWhite) > 8.0f) {
                     g_observedClip[0] = g_observedClip[1] = g_observedClip[2] = -1.f;
+                    g_lastClipNorm[0] = g_lastClipNorm[1] = g_lastClipNorm[2] = 1.f;
+                    g_clipWarmupLeft = 8;
                     g_lastClipWhite = effWhite;
                 }
-                detectRawClipNorm(data, g_src, effBlack, effWhite, g_observedClip, look.rawClipNorm);
+                const bool runClipCheck = g_clipWarmupLeft > 0 ||
+                    (((frameIdx % 8) == 0) && (!(encodeThis || dngThis) || ringDepth <= 3));
+                if (runClipCheck) {
+                    detectRawClipNorm(data, g_src, effBlack, effWhite, g_observedClip, g_lastClipNorm);
+                    if (g_clipWarmupLeft > 0) --g_clipWarmupLeft;
+                }
+                look.rawClipNorm[0] = g_lastClipNorm[0];
+                look.rawClipNorm[1] = g_lastClipNorm[1];
+                look.rawClipNorm[2] = g_lastClipNorm[2];
             } else {
                 look.rawClipNorm[0] = look.rawClipNorm[1] = look.rawClipNorm[2] = 1.0f;
             }
@@ -624,13 +659,22 @@ void renderLoop() {
             // Online visual-inertial OIS residual gain estimator: when hardware OIS is active
             // and the HAL doesn't expose STATISTICS_OIS_SAMPLES, compare real 96x72 optical flow
             // against gyro delta so GPU EIS cancels strictly residual shake without fighting OIS.
+            // Runs on exact consecutive frame pairs at ~1/4 cadence (and skips when recording
+            // queue is backed up) so optical flow never lags camera motion or blocks encoding.
             if (frameStab.enabled && frameStab.oisActive && !frameStab.hasOisTelemetry &&
                 (drawPreviewThis || encodeThis) && !captureStillThis) {
-                float curProxy[kProxyW * kProxyH];
-                extractLumaProxy(data, g_src, effBlack, effWhite, curProxy);
-                if (g_hasPrevStabProxy) {
+                const bool allowOisCpu = !((encodeThis || dngThis) && ringDepth > 2);
+                const int slotMod = static_cast<int>(frameIdx & 3);
+                if (allowOisCpu && slotMod == 0) {
+                    extractLumaProxy(data, g_src, effBlack, effWhite, g_prevStabProxy);
+                    g_hasPrevStabProxy = true;
+                    prevOisPrimeIdx = frameIdx;
+                } else if (allowOisCpu && slotMod == 1 && g_hasPrevStabProxy &&
+                           (frameIdx == prevOisPrimeIdx + 1)) {
                     const float gyroMag = std::hypot(frameStab.frameGyroDu, frameStab.frameGyroDv);
                     if (gyroMag >= 0.0025f && gyroMag <= 0.08f) {
+                        float curProxy[kProxyW * kProxyH];
+                        extractLumaProxy(data, g_src, effBlack, effWhite, curProxy);
                         float obsDu = 0.0f, obsDv = 0.0f, normSad = 1.0f;
                         estimateTranslationUv(g_prevStabProxy, curProxy, obsDu, obsDv, normSad);
                         if (normSad < 0.14f) {
@@ -644,9 +688,10 @@ void renderLoop() {
                                 0.08f, 1.0f);
                         }
                     }
+                    g_hasPrevStabProxy = false;
+                } else if (!allowOisCpu) {
+                    g_hasPrevStabProxy = false;
                 }
-                memcpy(g_prevStabProxy, curProxy, sizeof(curProxy));
-                g_hasPrevStabProxy = true;
 
                 // Scale translational shift by estimated residual gain (keeping 100% roll untouched).
                 float meanU = 0.0f, meanV = 0.0f;
@@ -669,7 +714,9 @@ void renderLoop() {
             }
             look.stabMesh = frameStab;
 
-            if (drawPreviewThis) g_gl.drawPreview(look);
+            if (drawPreviewThis && g_gl.drawPreview(look)) {
+                lastPreviewDrawTime = now;
+            }
             if (captureStillThis) {
                 std::vector<uint8_t> rgba;
                 int sw = 0, sh = 0;
@@ -796,7 +843,8 @@ void renderLoop() {
             }
         }
         if (!poppedCurrentDone) {
-            if (g_wfEnabled.load(std::memory_order_relaxed) && (frameIdx % 3 == 0)) {
+            const int wfStride = (encodeThis || dngThis) ? 6 : 3;
+            if (g_wfEnabled.load(std::memory_order_relaxed) && (frameIdx % wfStride == 0)) {
                 computeWaveform(data, g_src);
             }
             g_ring.popDone();

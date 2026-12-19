@@ -338,9 +338,44 @@ fun FilmShelfSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
+    isCameraLive: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val triggerSelectionHaptic: () -> Unit = remember(view, context) {
+        {
+            val handled = runCatching {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }.getOrDefault(false)
+            if (!handled) {
+                runCatching {
+                    val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+                    } else {
+                        @Suppress("DEPRECATION")
+                        context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                    }
+                    if (vibrator?.hasVibrator() == true) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            vibrator.vibrate(android.os.VibrationEffect.createOneShot(12L, 90))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            vibrator.vibrate(12L)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    var liveViewMode by remember { mutableStateOf(isCameraLive) }
+    var userChoseSample by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(isCameraLive) {
+        if (isCameraLive && !userChoseSample) {
+            liveViewMode = true
+        }
+    }
+    val showLive = liveViewMode && isCameraLive
     val settings by viewModel.engine.settings.collectAsState()
     val favorites by viewModel.filmFavorites.collectAsState()
     val lutNames by viewModel.lutNames.collectAsState()
@@ -443,6 +478,7 @@ fun FilmShelfSheet(
             },
         )
     }
+    var lastHapticEntryId by remember { mutableStateOf(activeEntryId) }
 
     val activeIndex = remember(entries, activeEntryId) {
         entries.indexOfFirst { it.id == activeEntryId }.takeIf { it >= 0 } ?: 0
@@ -518,7 +554,10 @@ fun FilmShelfSheet(
         if (!listState.isScrollInProgress && entries.isNotEmpty()) {
             val entry = entries.getOrNull(centeredIndex)
             if (entry != null && entry.id != activeEntryId) {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                if (entry.id != lastHapticEntryId) {
+                    lastHapticEntryId = entry.id
+                    triggerSelectionHaptic()
+                }
                 applyEntry(entry)
             }
         }
@@ -543,23 +582,18 @@ fun FilmShelfSheet(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(surfaceDark),
+            .background(if (showLive) Color.Transparent else surfaceDark),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                    ),
-                ),
-        ) {
-            // TOP BAR: Back Arrow | Golden-Outlined IMPORT Pill
+        Column(modifier = Modifier.fillMaxSize()) {
+            // TOP BAR: Back Arrow | LIVE/SAMPLE Toggle | Golden-Outlined IMPORT Pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
                     .background(topBarBg)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    )
+                    .height(52.dp)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -583,39 +617,93 @@ fun FilmShelfSheet(
                     )
                 }
 
-                // IMPORT pill launching Android system file picker for .cube LUTs
                 val pillShape = RoundedCornerShape(999.dp)
                 Row(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(pillShape)
-                        .background(Color(0xFF1A1B1E))
-                        .border(1.dp, K1000GoldenYellow, pillShape)
-                        .clickable(role = Role.Button) {
-                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            importLutLauncher.launch(arrayOf("*/*"))
-                        }
-                        .padding(horizontal = 14.dp)
-                        .semantics { contentDescription = "Import custom LUT file" },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = MFilmIcons.FilePlus,
-                        contentDescription = null,
-                        tint = K1000GoldenYellow,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    androidx.compose.material3.Text(
-                        text = "IMPORT",
-                        color = K1000GoldenYellow,
-                        fontSize = 11.sp,
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    // LIVE / SAMPLE preview source toggle
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(pillShape)
+                            .background(if (showLive) Color(0xFF221E12) else Color(0xFF1A1B1E))
+                            .border(
+                                1.dp,
+                                if (showLive) K1000GoldenYellow else Color(0xFF3E434B),
+                                pillShape,
+                            )
+                            .clickable(
+                                enabled = isCameraLive,
+                                role = Role.Button,
+                            ) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                val next = !liveViewMode
+                                liveViewMode = next
+                                userChoseSample = !next
+                            }
+                            .padding(horizontal = 11.dp)
+                            .semantics {
+                                contentDescription = if (showLive) {
+                                    "Live camera preview active. Switch to sample photo"
+                                } else {
+                                    "Sample photo preview active. Switch to live camera"
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (showLive) K1000GoldenYellow else Color(0xFF6B7078)),
+                        )
+                        androidx.compose.material3.Text(
+                            text = if (showLive) "LIVE" else "SAMPLE",
+                            color = if (showLive) K1000GoldenYellow else Color(0xFFB3B8C2),
+                            fontSize = 10.5.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+
+                    // IMPORT pill launching Android system file picker for .cube LUTs
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(pillShape)
+                            .background(Color(0xFF1A1B1E))
+                            .border(1.dp, K1000GoldenYellow, pillShape)
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                importLutLauncher.launch(arrayOf("*/*"))
+                            }
+                            .padding(horizontal = 14.dp)
+                            .semantics { contentDescription = "Import custom LUT file" },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = MFilmIcons.FilePlus,
+                            contentDescription = null,
+                            tint = K1000GoldenYellow,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        androidx.compose.material3.Text(
+                            text = "IMPORT",
+                            color = K1000GoldenYellow,
+                            fontSize = 11.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(hairline))
@@ -625,33 +713,35 @@ fun FilmShelfSheet(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(Color(0xFF0E0F12)),
+                    .background(if (showLive) Color.Transparent else Color(0xFF0E0F12)),
             ) {
-                activePreviewBmp?.let { bmp ->
-                    val lutColorFilter = remember(activeEntry) {
-                        when (val e = activeEntry) {
-                            is ShelfEntry.VideoLut -> when (e.profile) {
-                                LogProfile.CINE_FLAT -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                                    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.55f) },
-                                )
-                                LogProfile.CINE_STD -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                                    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.88f) },
-                                )
-                                LogProfile.ACES_CCT -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                                    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.68f) },
-                                )
-                                LogProfile.REC709 -> null
+                if (!showLive) {
+                    activePreviewBmp?.let { bmp ->
+                        val lutColorFilter = remember(activeEntry) {
+                            when (val e = activeEntry) {
+                                is ShelfEntry.VideoLut -> when (e.profile) {
+                                    LogProfile.CINE_FLAT -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.55f) },
+                                    )
+                                    LogProfile.CINE_STD -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.88f) },
+                                    )
+                                    LogProfile.ACES_CCT -> androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                                        androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.68f) },
+                                    )
+                                    LogProfile.REC709 -> null
+                                }
+                                else -> null
                             }
-                            else -> null
                         }
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = activeEntry?.displayTitle() ?: "Film stock preview",
+                            contentScale = ContentScale.Crop,
+                            colorFilter = lutColorFilter,
+                            modifier = Modifier.matchParentSize(),
+                        )
                     }
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = activeEntry?.displayTitle() ?: "Film stock preview",
-                        contentScale = ContentScale.Crop,
-                        colorFilter = lutColorFilter,
-                        modifier = Modifier.matchParentSize(),
-                    )
                 }
 
                 // Subtle edge vignette matching mockup framing
@@ -742,7 +832,10 @@ fun FilmShelfSheet(
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(deckBg),
+                    .background(deckBg)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Canister carousel with 3dp gold glow behind selected canister
@@ -824,7 +917,10 @@ fun FilmShelfSheet(
                                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                             role = Role.Button,
                                         ) {
-                                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            if (entry.id != lastHapticEntryId) {
+                                                lastHapticEntryId = entry.id
+                                                triggerSelectionHaptic()
+                                            }
                                             applyEntry(entry)
                                             coroutineScope.launch {
                                                 listState.animateScrollToItem(idx)

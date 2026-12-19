@@ -56,6 +56,9 @@ public:
     // Blocks up to timeoutMs for a frame. Caller must popDone() after use.
     bool pop(uint8_t** data, int64_t* timestampNs, int timeoutMs,
              StabMeshData* outStab = nullptr);
+    // Same as pop(), but discards older queued frames so live preview stays at the newest frame.
+    bool popLatest(uint8_t** data, int64_t* timestampNs, int timeoutMs,
+                   StabMeshData* outStab = nullptr);
     void popDone();
     void wake();
 

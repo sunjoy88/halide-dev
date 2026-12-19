@@ -87,8 +87,82 @@ private:
     void blitTexture(GLuint srcTex, GLuint dstFbo, int w, int h);
     bool beginBurstFromLinear();
     bool accumulateBurstFromLinear(const LookParams& look, float shiftUvX, float shiftUvY);
-    void runFilmAnalysisPasses(const LookParams& look);
+    void runFilmAnalysisPasses(const LookParams& look, bool syncKeyRead = false);
+    void cacheUniforms();
     GLuint compileProgram(const char* vs, const char* fs);
+
+    struct DebayerUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint rawTex = -1, shadingMap = -1, rawSize = -1, cfa = -1;
+        GLint black = -1, white = -1, wbGain = -1, clipNorm = -1, colorMat = -1;
+        GLint shading = -1, hotPixel = -1, denoise = -1, outInvScale = -1;
+    } uDeb_;
+
+    struct YuvUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint yTex = -1, uTex = -1, vTex = -1, wbGain = -1, outInvScale = -1;
+    } uYuv_;
+
+    struct CopyUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1, srcTex = -1;
+    } uCopy_;
+
+    struct TempMergeUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint curTex = -1, histTex = -1, deltaUv = -1, texel = -1;
+        GLint linearScale = -1, maxAlpha = -1, shotS = -1, readO = -1;
+    } uTemp_;
+
+    struct ChromaDownUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint linearTex = -1, halfTexel = -1;
+    } uChrDown_;
+
+    struct ChromaFilterUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint texel = -1, linearScale = -1, shotS = -1, readO = -1;
+        GLint srcTex = -1, stepMul = -1;
+    } uChrFilt_;
+
+    struct BurstMergeUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint refTex = -1, accTex = -1, curTex = -1, shiftUv = -1, texel = -1;
+        GLint linearScale = -1, accWeight = -1, useAlphaWeight = -1;
+        GLint shotS = -1, readO = -1;
+    } uBurst_;
+
+    struct KeyUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint linearTex = -1, linearScale = -1, cellSize = -1;
+    } uKey_;
+
+    struct HalExtractUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint linearTex = -1, linearScale = -1, filmScale = -1;
+        GLint vignette = -1, halThr = -1, texelSize = -1;
+    } uHalExt_;
+
+    struct BlurUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1, stabParams = -1;
+        GLint srcTex = -1, dir = -1;
+    } uBlur_;
+
+    struct CompositeUniforms {
+        GLint flipY = -1, rotDeg = -1, texRange = -1;
+        GLint stabEnabled = -1, sensorAspect = -1, rowStab = -1;
+        GLint linearTex = -1, halTex = -1, lut = -1, chromaPyrTex = -1;
+        GLint linearScale = -1, linearTexel = -1, outRes = -1;
+        GLint digitalZoom = -1, useBicubic = -1;
+        GLint sharpen = -1, denoise = -1, chromaStrength = -1;
+        GLint shotS = -1, readO = -1;
+        GLint filmEnabled = -1, filmScale = -1, vignette = -1;
+        GLint halStrength = -1, halThr = -1, halTint = -1, halInvScale = -1;
+        GLint mono = -1, monoMix = -1;
+        GLint lutEnabled = -1, lutSize = -1, lutStrength = -1;
+        GLint grain = -1, grainSize = -1, frameSeed = -1;
+        GLint logProfile = -1, scopes = -1, falseColor = -1;
+        GLint zebras = -1, zebraHi = -1, peaking = -1, peakGain = -1;
+    } uComp_;
 
     bool ready_ = false;
     bool preparedThisFrame_ = false;
@@ -120,12 +194,17 @@ private:
 
     // FBOs & Textures
     GLuint linearFbo_ = 0, linearTex_ = 0;
+    // Points to either linearTex_ or the active temporal ping-pong output texture (zero-copy).
+    GLuint activeLinearTex_ = 0;
     bool linearIsFloat_ = true;
     float linearScale_ = 1.0f;
 
     static constexpr int kKeyW = 16;
     static constexpr int kKeyH = 12;
     GLuint keyFbo_ = 0, keyTex_ = 0;
+    GLuint keyPbo_[2] = {0, 0};
+    bool keyPboPrimed_[2] = {false, false};
+    int keyPboIdx_ = 0;
 
     GLuint halFboA_ = 0, halTexA_ = 0;
     GLuint halFboB_ = 0, halTexB_ = 0;

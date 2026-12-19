@@ -240,6 +240,28 @@ bool RingBuffer::pop(uint8_t** data, int64_t* timestampNs, int timeoutMs,
     return *data != nullptr;
 }
 
+bool RingBuffer::popLatest(uint8_t** data, int64_t* timestampNs, int timeoutMs,
+                           StabMeshData* outStab) {
+    std::unique_lock<std::mutex> l(m_);
+    if (!cv_.wait_for(l, std::chrono::milliseconds(timeoutMs), [this] { return count_ > 0; })) {
+        return false;
+    }
+    if (slots_ == 0 || buf_.empty()) return false;
+    if (count_ > 1) {
+        const int skip = count_ - 1;
+        tail_ = (tail_ + skip) % slots_;
+        count_ = 1;
+    }
+    poppedBuf_ = buf_[tail_];
+    poppedGen_ = gen_;
+    *data = poppedBuf_.get();
+    *timestampNs = ts_[tail_];
+    if (outStab) {
+        *outStab = (tail_ < static_cast<int>(stab_.size())) ? stab_[tail_] : StabMeshData{};
+    }
+    return *data != nullptr;
+}
+
 void RingBuffer::popDone() {
     std::lock_guard<std::mutex> l(m_);
     poppedBuf_.reset();

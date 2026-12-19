@@ -3,8 +3,6 @@ package com.cinemacamera.app.ui
 import android.content.Context
 import android.database.Cursor
 import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.MainViewModel
 import com.cinemacamera.camera.CameraLifecyclePolicy
@@ -33,7 +30,7 @@ import com.cinemacamera.domain.VideoCodec
 
 /**
  * Video tab content: open-gate resolution & FPS, MP4/CinemaDNG recording output, film stock baking,
- * codec & bitrate, audio, noise reduction & ISP switches, custom `.cube` preview LUT, slate & presets.
+ * codec & bitrate, audio, noise reduction & ISP switches, slate & presets.
  *
  * Stabilization and Zebra Threshold live exclusively in the Photo tab (Single Source of Truth).
  */
@@ -182,23 +179,6 @@ fun LensDeck(
             ) { v ->
                 viewModel.updateSettings { it.copy(processing = it.processing.copy(forceIdentityTonemap = v)) }
             }
-
-            SectionLabel("Custom Preview .cube LUT")
-            val lutNames by viewModel.lutNames.collectAsState()
-            val lutLabels = listOf("OFF") + lutNames
-            FlowChips(
-                labels = lutLabels,
-                isSelected = { i ->
-                    if (i == 0) settings.previewLutName == null else lutNames[i - 1] == settings.previewLutName
-                },
-                onSelect = { i -> viewModel.selectLut(if (i == 0) null else lutNames[i - 1]) },
-            )
-            val context = LocalContext.current
-            val importLutLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                uri?.let { viewModel.importLut(it, queryDisplayName(context, it) ?: "LUT") }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Chip(text = "IMPORT .CUBE LUT", selected = false, onClick = { importLutLauncher.launch(arrayOf("*/*")) })
         }
 
         SettingsInstrumentCard(title = "PRODUCTION SLATE & PRESETS") {
