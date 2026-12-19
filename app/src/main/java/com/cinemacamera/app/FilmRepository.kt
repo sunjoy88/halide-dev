@@ -130,6 +130,7 @@ class FilmRepository @Inject constructor(
             FilmCategory.FAVORITES -> stocks.filter { it.key in favs }
             FilmCategory.COLOUR, FilmCategory.CINE, FilmCategory.SLIDE, FilmCategory.BW, FilmCategory.SPEC ->
                 stocks.filter { it.group.equals(category.id, ignoreCase = true) }
+            FilmCategory.VIDEO_LUT -> emptyList()
         }
         val q = query.trim()
         if (q.isEmpty()) return byCat

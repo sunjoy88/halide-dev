@@ -7,8 +7,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
@@ -18,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -25,22 +28,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -57,6 +70,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -64,6 +79,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +94,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,6 +109,7 @@ import com.cinemacamera.domain.FilmCategory
 import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.LiveExposureReadout
+import com.cinemacamera.domain.LogProfile
 import com.cinemacamera.domain.SensorInfo
 import java.util.Locale
 import kotlin.math.abs
@@ -1124,23 +1143,25 @@ fun K1000ViewfinderTelemetryStrip(
 }
 
 private val QUICK_FILM_DRAWER_CATEGORIES = listOf(
-    FilmCategory.FAVORITES,
     FilmCategory.ALL,
+    FilmCategory.FAVORITES,
     FilmCategory.COLOUR,
     FilmCategory.CINE,
     FilmCategory.SLIDE,
     FilmCategory.BW,
+    FilmCategory.VIDEO_LUT,
     FilmCategory.SPEC,
 )
 
 private fun quickDrawerCategoryLabel(cat: FilmCategory): String = when (cat) {
-    FilmCategory.FAVORITES -> "FAVOURITES"
     FilmCategory.ALL -> "ALL"
+    FilmCategory.FAVORITES -> "FAVS"
     FilmCategory.COLOUR -> "COLOR"
     FilmCategory.CINE -> "CINE"
     FilmCategory.SLIDE -> "SLIDE"
     FilmCategory.BW -> "B&W"
-    FilmCategory.SPEC -> "SPECIAL"
+    FilmCategory.VIDEO_LUT -> "VIDEO LUTS"
+    FilmCategory.SPEC -> "CUSTOM"
 }
 
 private fun quickDrawerShortStockName(stock: FilmStock): String {
@@ -1160,17 +1181,29 @@ private fun quickDrawerShortStockName(stock: FilmStock): String {
         .replace("PORTRA 400", "PORTRA")
         .replace("VELVIA 50", "VELVIA")
         .trim()
-    return cleaned.take(9)
+    return cleaned.take(10)
+}
+
+private fun matchesFilmQuery(stock: FilmStock, query: String): Boolean {
+    val q = query.trim().lowercase(Locale.US)
+    if (q.isEmpty()) return true
+    return stock.name.lowercase(Locale.US).contains(q) ||
+        stock.fullName.lowercase(Locale.US).contains(q) ||
+        stock.brand.lowercase(Locale.US).contains(q) ||
+        stock.group.lowercase(Locale.US).contains(q) ||
+        stock.desc.lowercase(Locale.US).contains(q) ||
+        stock.boxIso.toString().contains(q)
 }
 
 /**
- * Redesigned Inline Quick Film Selector — horizontal snap-scrolling carousel matching
- * the Halide horizontal film stock gallery reference:
- *   - `#141414` rounded-top deck (`12.dp`) with `#313030` top hairline border
- *   - Category chips starting with `FAVOURITES` (default), `ALL`, `COLOR`, `CINE`, `SLIDE`, `B&W`, `SPECIAL`
- *   - Monospace count status (`SLIDE TO BROWSE · N STOCKS`) + `VIEW MORE` explorer button
- *   - Snap-scrolling `76.dp` film cards with `80.dp` GPU-emulated preview, `4.dp` brand color bar,
- *     interactive `20.dp` top-right star favorite toggle, and 2-line mono footer (short name + `ISO xxx`).
+ * Revamped Inline Film Stock Picker:
+ *   - Matte `#141414` rounded-top panel (`12.dp`) with subtle dark hairline border
+ *   - Centered upward chevron + `MORE` handle (tap or swipe up to open the full shelf)
+ *   - Horizontal snap-scrolling `90.dp` cards: edge-to-edge preview (no brand band),
+ *     dark translucent top-right favorite star toggle, crisp golden-yellow active border & ISO,
+ *     and 2-line mono footer (short name + `ISO xxx`)
+ *   - Bottom flat text-only underlined tab bar (`ALL | FAVS | COLOR | CINE | SLIDE | B&W | CUSTOM STOCK`)
+ *     plus right-pinned Search icon expanding an inline search input.
  */
 @Composable
 fun K1000InlineFilmDrawer(
@@ -1186,131 +1219,241 @@ fun K1000InlineFilmDrawer(
     onOpenFullShelf: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    customLutNames: List<String> = emptyList(),
+    activeLutName: String? = null,
+    onSelectLut: (String?) -> Unit = {},
+    onImportCustomLut: () -> Unit = {},
+    isProLogMode: Boolean = false,
+    activeLogProfile: LogProfile = LogProfile.CINE_FLAT,
+    onSelectLogProfile: (LogProfile) -> Unit = {},
+    insetSides: WindowInsetsSides = WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
 ) {
-    val filteredStocks = remember(allStocks, favorites, selectedCategory) {
-        when (selectedCategory) {
-            FilmCategory.ALL -> allStocks
-            FilmCategory.FAVORITES -> allStocks.filter { it.key in favorites }.ifEmpty { allStocks.take(8) }
-            else -> allStocks.filter { it.group.equals(selectedCategory.id, ignoreCase = true) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    val isSearching = searchOpen && searchQuery.isNotBlank()
+    val filteredStocks = remember(allStocks, favorites, selectedCategory, searchQuery, searchOpen) {
+        if (searchOpen && searchQuery.isNotBlank()) {
+            allStocks.filter { matchesFilmQuery(it, searchQuery) }
+        } else {
+            when (selectedCategory) {
+                FilmCategory.ALL -> allStocks
+                FilmCategory.FAVORITES -> allStocks.filter { it.key in favorites }.ifEmpty { allStocks.take(8) }
+                FilmCategory.SPEC -> allStocks.filter { it.group.equals(FilmCategory.SPEC.id, ignoreCase = true) }
+                FilmCategory.VIDEO_LUT -> emptyList()
+                else -> allStocks.filter { it.group.equals(selectedCategory.id, ignoreCase = true) }
+            }
+        }
+    }
+
+    val filteredVideoLuts = remember(selectedCategory, searchQuery, searchOpen) {
+        when {
+            searchOpen && searchQuery.isNotBlank() -> {
+                val q = searchQuery.trim().lowercase(Locale.US)
+                LogProfile.entries.filter {
+                    it.name.lowercase(Locale.US).contains(q) || "video".contains(q) || "log".contains(q) || "lut".contains(q)
+                }
+            }
+            selectedCategory == FilmCategory.VIDEO_LUT -> LogProfile.entries
+            else -> emptyList()
+        }
+    }
+
+    val filteredCustomLuts = remember(customLutNames, selectedCategory, searchQuery, searchOpen) {
+        when {
+            searchOpen && searchQuery.isNotBlank() -> {
+                val q = searchQuery.trim().lowercase(Locale.US)
+                customLutNames.filter { it.lowercase(Locale.US).contains(q) }
+            }
+            selectedCategory == FilmCategory.SPEC -> customLutNames
+            else -> emptyList()
         }
     }
 
     val listState = rememberLazyListState()
     val snapFling = rememberSnapFlingBehavior(lazyListState = listState)
     val haptics = LocalHapticFeedback.current
+    var dragAccum by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(selectedCategory) {
+    LaunchedEffect(selectedCategory, isSearching) {
         listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
     }
 
     val sheetShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
     val deckSurface = Color(0xFF141414)
+    val deckBorder = Color(0xFF2B2F36)
+    val cardSurface = Color(0xFF17191C)
+    val cardBorderInactive = Color(0xFF2E3238)
+    val tabDivider = Color(0xFF262A30)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(sheetShape)
             .background(deckSurface)
-            .border(width = 1.dp, color = K1000Outline, shape = sheetShape)
+            .border(width = 1.dp, color = deckBorder, shape = sheetShape)
             .clickable(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = {},
             )
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(insetSides)),
     ) {
-        // Row 1: Category Filter Chips (FAVOURITES default first)
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items(QUICK_FILM_DRAWER_CATEGORIES) { cat ->
-                val active = cat == selectedCategory
-                val chipShape = RoundedCornerShape(4.dp)
+        // Top Centered Expand Handle (`^` / `MORE`) or Inline Search Bar
+        if (searchOpen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF1E2024))
+                    .border(1.dp, K1000GoldenYellow.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = MFilmIcons.Search,
+                    contentDescription = null,
+                    tint = K1000GoldenYellow,
+                    modifier = Modifier.size(15.dp),
+                )
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search film stocks or ISO...",
+                            color = K1000MutedInk.copy(alpha = 0.7f),
+                            fontSize = 11.sp,
+                            fontFamily = JetBrainsMono,
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontFamily = JetBrainsMono,
+                        ),
+                        cursorBrush = SolidColor(K1000GoldenYellow),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {}),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester),
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .clip(chipShape)
-                        .background(K1000SurfaceContainerHigh)
-                        .border(
-                            width = 1.dp,
-                            color = if (active) K1000WarmAmber else K1000Outline,
-                            shape = chipShape,
-                        )
-                        .clickable(role = Role.Tab) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectCategory(cat)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) {
+                            if (searchQuery.isNotEmpty()) {
+                                searchQuery = ""
+                            } else {
+                                searchOpen = false
+                            }
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .semantics { contentDescription = "Clear or close search" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = quickDrawerCategoryLabel(cat),
-                        color = if (active) K1000EngravedWhite else K1000MutedInk,
-                        fontSize = 10.sp,
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
+                    Icon(
+                        imageVector = MFilmIcons.Close,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }
-        }
-
-        // Row 2: Stock Count + VIEW MORE button + Horizontal Snap Carousel
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onVerticalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                            onDragEnd = {
+                                if (dragAccum < -42f) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenFullShelf()
+                                } else if (dragAccum > 56f) {
+                                    onClose()
+                                }
+                                dragAccum = 0f
+                            },
+                            onDragCancel = { dragAccum = 0f },
+                        )
+                    }
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        role = Role.Button,
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenFullShelf()
+                    }
+                    .padding(top = 8.dp, bottom = 8.dp)
+                    .semantics { contentDescription = "Expand full film stock explorer" },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val stockCountLabel = "SLIDE TO BROWSE · ${filteredStocks.size} ${if (filteredStocks.size == 1) "STOCK" else "STOCKS"}"
+                Icon(
+                    imageVector = MFilmIcons.ChevronUp,
+                    contentDescription = null,
+                    tint = Color(0xFFD0D4DA),
+                    modifier = Modifier.size(16.dp),
+                )
                 Text(
-                    text = stockCountLabel,
-                    color = K1000MutedInk,
+                    text = "MORE",
+                    color = Color(0xFFA0A5AE),
                     fontSize = 10.sp,
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 1.4.sp,
                     maxLines = 1,
                     softWrap = false,
                 )
-
-                val viewMoreShape = RoundedCornerShape(2.dp)
-                Box(
-                    modifier = Modifier
-                        .clip(viewMoreShape)
-                        .background(K1000SurfaceContainerHigh)
-                        .border(1.dp, K1000Outline, viewMoreShape)
-                        .clickable(role = Role.Button, onClick = onOpenFullShelf)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .semantics { contentDescription = "Expand full film stock explorer" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "VIEW MORE",
-                        color = K1000EngravedWhite,
-                        fontSize = 10.sp,
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
             }
+        }
 
+        // Horizontal Snap Carousel
+        val showCustomImportCard = !isSearching && selectedCategory == FilmCategory.SPEC
+        if (filteredStocks.isEmpty() && filteredCustomLuts.isEmpty() && !showCustomImportCard) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No matching stocks",
+                    color = Color(0xFFA0A5AE),
+                    fontSize = 11.sp,
+                    fontFamily = JetBrainsMono,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
             LazyRow(
                 state = listState,
                 flingBehavior = snapFling,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 6.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
             ) {
                 items(filteredStocks, key = { it.key }) { stock ->
                     val selected = isFilmPipeline && stock.key == activeStockKey
@@ -1321,22 +1464,22 @@ fun K1000InlineFilmDrawer(
                     val shortName = remember(stock.key, stock.name) {
                         quickDrawerShortStockName(stock)
                     }
-                    val brandBandColor = remember(stock.badge.bgHex, stock.badge.accentHex, stock.badge.bandHex) {
+                    val fallbackTint = remember(stock.badge.bgHex, stock.badge.accentHex, stock.badge.bandHex) {
                         parseHexColor(
                             stock.badge.bgHex.ifBlank { stock.badge.accentHex },
-                            parseHexColor(stock.badge.bandHex, K1000WarmAmber),
+                            parseHexColor(stock.badge.bandHex, K1000GoldenYellow),
                         )
                     }
 
                     val cardShape = RoundedCornerShape(4.dp)
                     Column(
                         modifier = Modifier
-                            .width(76.dp)
+                            .width(90.dp)
                             .clip(cardShape)
-                            .background(K1000SurfaceContainerHigh)
+                            .background(cardSurface)
                             .border(
-                                width = 1.dp,
-                                color = if (selected) K1000WarmAmber else K1000Outline,
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) K1000GoldenYellow else cardBorderInactive,
                                 shape = cardShape,
                             )
                             .clickable(role = Role.Button) {
@@ -1344,12 +1487,12 @@ fun K1000InlineFilmDrawer(
                                 onSelectStock(stock)
                             },
                     ) {
-                        // Top 80dp emulsion preview + 4dp bottom brand band + 20dp top-right star button
+                        // Clean square emulsion preview (no colored brand band) + top-right star
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(80.dp)
-                                .background(K1000Obsidian),
+                                .height(90.dp)
+                                .background(Color(0xFF101215)),
                         ) {
                             if (previewBmp != null) {
                                 Image(
@@ -1362,28 +1505,18 @@ fun K1000InlineFilmDrawer(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(brandBandColor.copy(alpha = 0.25f)),
+                                        .background(fallbackTint.copy(alpha = 0.2f)),
                                 )
                             }
 
-                            // 4dp bottom emulsion brand bar
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .background(brandBandColor),
-                            )
-
-                            // Interactive 20dp top-right star favorite toggle
-                            val starShape = RoundedCornerShape(2.dp)
+                            val starShape = RoundedCornerShape(4.dp)
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(top = 6.dp, end = 6.dp)
-                                    .size(20.dp)
+                                    .size(24.dp)
                                     .clip(starShape)
-                                    .background(K1000Obsidian.copy(alpha = 0.78f))
+                                    .background(Color(0xBA0E1013))
                                     .clickable(role = Role.Button) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleFavorite(stock.key)
@@ -1400,26 +1533,26 @@ fun K1000InlineFilmDrawer(
                                 Icon(
                                     imageVector = if (isFav) MFilmIcons.StarFilled else MFilmIcons.StarOutline,
                                     contentDescription = null,
-                                    tint = if (isFav) K1000WarmAmber else K1000MutedInk,
-                                    modifier = Modifier.size(12.dp),
+                                    tint = if (isFav) K1000GoldenYellow else Color(0xFFD0D4DA),
+                                    modifier = Modifier.size(14.dp),
                                 )
                             }
                         }
 
-                        // Compact 2-line mono footer: Stock short name + tabular ISO
+                        // Compact 2-line mono footer
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(K1000SurfaceContainerHigh)
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .background(cardSurface)
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
                                 text = shortName,
-                                color = K1000EngravedWhite,
-                                fontSize = 10.sp,
+                                color = Color.White,
+                                fontSize = 10.5.sp,
                                 fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.4.sp,
                                 maxLines = 1,
                                 softWrap = false,
@@ -1427,10 +1560,10 @@ fun K1000InlineFilmDrawer(
                             )
                             Text(
                                 text = "ISO ${stock.boxIso}",
-                                color = if (selected) K1000WarmAmber else K1000MutedInk,
+                                color = if (selected) K1000GoldenYellow else Color(0xFFA5ABB4),
                                 fontSize = 10.sp,
                                 fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 letterSpacing = 0.4.sp,
                                 style = TextStyle(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
@@ -1439,6 +1572,288 @@ fun K1000InlineFilmDrawer(
                         }
                     }
                 }
+
+                // Video LUT log profiles in VIDEO LUTS tab (or search matches)
+                items(filteredVideoLuts, key = { "vlog:${it.name}" }) { profile ->
+                    val selected = isProLogMode && activeLogProfile == profile
+                    val cardShape = RoundedCornerShape(4.dp)
+                    val title = remember(profile) {
+                        when (profile) {
+                            LogProfile.CINE_FLAT -> "CINE FLAT"
+                            LogProfile.CINE_STD -> "CINE STD"
+                            LogProfile.REC709 -> "REC.709"
+                            LogProfile.ACES_CCT -> "ACES CCT"
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .width(90.dp)
+                            .clip(cardShape)
+                            .background(cardSurface)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) K1000GoldenYellow else cardBorderInactive,
+                                shape = cardShape,
+                            )
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectLogProfile(profile)
+                            },
+                    ) {
+                        StockFilmCanisterIcon(
+                            selectedGlow = selected,
+                            tint = if (selected) K1000GoldenYellow else Color(0xFFBDC2CA),
+                            iconSize = 40.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(90.dp)
+                                .background(Color(0xFF131519)),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(cardSurface)
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (selected) "ACTIVE LOG" else "VIDEO LUT",
+                                color = if (selected) K1000GoldenYellow else Color(0xFFA5ABB4),
+                                fontSize = 10.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                letterSpacing = 0.4.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+
+                // Imported custom .cube LUTs in CUSTOM tab (or search matches)
+                items(filteredCustomLuts, key = { "lut:$it" }) { lutName ->
+                    val selected = activeLutName == lutName
+                    val cardShape = RoundedCornerShape(4.dp)
+                    val displayName = remember(lutName) {
+                        lutName.substringBeforeLast('.').uppercase(Locale.US).take(10)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .width(90.dp)
+                            .clip(cardShape)
+                            .background(cardSurface)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) K1000GoldenYellow else cardBorderInactive,
+                                shape = cardShape,
+                            )
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectLut(if (selected) null else lutName)
+                            },
+                    ) {
+                        StockFilmCanisterIcon(
+                            selectedGlow = selected,
+                            tint = if (selected) K1000GoldenYellow else Color(0xFFBDC2CA),
+                            iconSize = 40.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(90.dp)
+                                .background(Color(0xFF131519)),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(cardSurface)
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = displayName,
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (selected) "ACTIVE LUT" else "CUBE LUT",
+                                color = if (selected) K1000GoldenYellow else Color(0xFFA5ABB4),
+                                fontSize = 10.sp,
+                                fontFamily = JetBrainsMono,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                letterSpacing = 0.4.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+
+                // Import action card in CUSTOM STOCK tab
+                if (showCustomImportCard) {
+                    item(key = "custom-import-lut") {
+                        val cardShape = RoundedCornerShape(4.dp)
+                        Column(
+                            modifier = Modifier
+                                .width(90.dp)
+                                .clip(cardShape)
+                                .background(cardSurface)
+                                .border(1.dp, cardBorderInactive, cardShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onImportCustomLut()
+                                }
+                                .semantics { contentDescription = "Import custom .cube LUT stock" },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(90.dp)
+                                    .background(Color(0xFF1A1C20)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = MFilmIcons.Plus,
+                                    contentDescription = null,
+                                    tint = K1000GoldenYellow,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(cardSurface)
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "IMPORT",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Text(
+                                    text = ".CUBE LUT",
+                                    color = Color(0xFFA5ABB4),
+                                    fontSize = 10.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.4.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Thin hairline separator above bottom tab row
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(tabDivider),
+        )
+
+        // Bottom Flat Text-Only Category Tabs + Search Icon
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                items(QUICK_FILM_DRAWER_CATEGORIES) { cat ->
+                    val active = !isSearching && cat == selectedCategory
+                    Column(
+                        modifier = Modifier
+                            .width(IntrinsicSize.Max)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                                role = Role.Tab,
+                            ) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (searchOpen) {
+                                    searchQuery = ""
+                                    searchOpen = false
+                                }
+                                onSelectCategory(cat)
+                            }
+                            .padding(top = 11.dp, bottom = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = quickDrawerCategoryLabel(cat),
+                            color = if (active) K1000GoldenYellow else Color(0xFFA0A5AE),
+                            fontSize = 10.sp,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            letterSpacing = 0.6.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(if (active) K1000GoldenYellow else Color.Transparent),
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (searchOpen) {
+                            searchQuery = ""
+                            searchOpen = false
+                        } else {
+                            searchOpen = true
+                        }
+                    }
+                    .semantics {
+                        contentDescription = if (searchOpen) "Close film stock search" else "Search film stocks"
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MFilmIcons.Search,
+                    contentDescription = null,
+                    tint = if (searchOpen) K1000GoldenYellow else Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }

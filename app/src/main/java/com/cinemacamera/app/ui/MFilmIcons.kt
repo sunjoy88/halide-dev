@@ -142,6 +142,17 @@ object MFilmIcons {
         }
     }
 
+    /** Lucide `<ChevronUp />` */
+    val ChevronUp: ImageVector by lazy {
+        strokeIcon("ChevronUp") {
+            strokePath {
+                moveTo(18f, 15f)
+                lineTo(12f, 9f)
+                lineTo(6f, 15f)
+            }
+        }
+    }
+
     /** Lucide `<Minus />` */
     val Minus: ImageVector by lazy {
         strokeIcon("Minus") {
@@ -786,6 +797,80 @@ object MFilmIcons {
                 lineTo(3f, 8f)
                 arcTo(2f, 2f, 0f, false, true, 5f, 6f)
                 lineTo(11f, 6f)
+            }
+        }
+    }
+
+    /** Lucide `<FilePlus2 />` — IMPORT pill icon matching the film shelf header */
+    val FilePlus: ImageVector by lazy {
+        strokeIcon("FilePlus") {
+            strokePath {
+                moveTo(14f, 2f)
+                lineTo(6f, 2f)
+                arcTo(2f, 2f, 0f, false, false, 4f, 4f)
+                lineTo(4f, 20f)
+                arcTo(2f, 2f, 0f, false, false, 6f, 22f)
+                lineTo(18f, 22f)
+                arcTo(2f, 2f, 0f, false, false, 20f, 20f)
+                lineTo(20f, 8f)
+                close()
+                moveTo(14f, 2f)
+                lineTo(14f, 8f)
+                lineTo(20f, 8f)
+                moveTo(12f, 18f)
+                lineTo(12f, 12f)
+                moveTo(9f, 15f)
+                lineTo(15f, 15f)
+            }
+        }
+    }
+
+    /** Lucide `<BookOpen />` — READ MORE button icon in the Film Details sheet */
+    val BookOpen: ImageVector by lazy {
+        strokeIcon("BookOpen") {
+            strokePath {
+                moveTo(2f, 4f)
+                lineTo(8f, 4f)
+                arcTo(4f, 4f, 0f, false, true, 12f, 8f)
+                lineTo(12f, 20f)
+                arcTo(3f, 3f, 0f, false, false, 9f, 17f)
+                lineTo(2f, 17f)
+                close()
+                moveTo(22f, 4f)
+                lineTo(16f, 4f)
+                arcTo(4f, 4f, 0f, false, false, 12f, 8f)
+                lineTo(12f, 20f)
+                arcTo(3f, 3f, 0f, false, true, 15f, 17f)
+                lineTo(22f, 17f)
+                close()
+            }
+        }
+    }
+
+    /** Minimalist 35mm film canister line icon for generic/stock/custom LUT entries */
+    val FilmCanisterOutline: ImageVector by lazy {
+        strokeIcon("FilmCanisterOutline") {
+            strokePath {
+                // Top center spool spindle knob
+                roundedRect(9.5f, 2f, 5f, 2.2f, 0.8f)
+                // Main cylindrical canister body
+                roundedRect(5f, 4.2f, 11.5f, 17.3f, 1.4f)
+                // Top and bottom crimp cap lines
+                moveTo(5f, 7.2f)
+                lineTo(16.5f, 7.2f)
+                moveTo(5f, 18.6f)
+                lineTo(16.5f, 18.6f)
+                // Right-side velvet slot & emerging film leader tongue
+                moveTo(16.5f, 9f)
+                lineTo(20.5f, 9f)
+                lineTo(20.5f, 14.5f)
+                lineTo(18.5f, 16.5f)
+                lineTo(16.5f, 16.5f)
+                // Subtle label lines inside canister
+                moveTo(8f, 11f)
+                lineTo(13.5f, 11f)
+                moveTo(8f, 14f)
+                lineTo(12f, 14f)
             }
         }
     }

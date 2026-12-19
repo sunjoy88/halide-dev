@@ -52,7 +52,8 @@ enum class FilmCategory(val id: String, val label: String) {
     CINE("CINE", "Cine"),
     SLIDE("SLIDE", "Slide"),
     BW("B&W", "B&W"),
-    SPEC("SPEC", "Special"),
+    VIDEO_LUT("VIDEO_LUT", "Video LUTs"),
+    SPEC("SPEC", "Custom"),
 }
 
 /** Aesthetic canister color palette derived from M-Film fos_gfx / catalog.json. */

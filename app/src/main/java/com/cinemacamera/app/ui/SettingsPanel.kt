@@ -239,7 +239,7 @@ fun LensDeck(
     }
 }
 
-private fun queryDisplayName(context: Context, uri: android.net.Uri): String? {
+internal fun queryDisplayName(context: Context, uri: android.net.Uri): String? {
     var cursor: Cursor? = null
     return try {
         cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

@@ -7,6 +7,8 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -89,6 +91,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -155,6 +158,7 @@ fun CameraScreen(viewModel: MainViewModel) {
     val waveform by viewModel.waveform.collectAsState()
     val galleryItems by viewModel.galleryItems.collectAsState()
     val filmFavorites by viewModel.filmFavorites.collectAsState()
+    val lutNames by viewModel.lutNames.collectAsState()
     val isCapturingPhoto by viewModel.isCapturingPhoto.collectAsState()
     val lastPhotoFlashMs by viewModel.lastPhotoFlashMs.collectAsState()
     val uiMessage by viewModel.uiMessage.collectAsState()
@@ -168,6 +172,10 @@ fun CameraScreen(viewModel: MainViewModel) {
     val feedbackDraft by viewModel.feedbackDraft.collectAsState()
     val pendingCrash by viewModel.pendingCrash.collectAsState()
     val splashCompleted by viewModel.splashCompleted.collectAsState()
+
+    val importCustomLutLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.importLut(it, queryDisplayName(context, it) ?: "LUT") }
+    }
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var activeTopStrip by remember { mutableStateOf(ActiveTopStrip.NONE) }
@@ -317,23 +325,16 @@ fun CameraScreen(viewModel: MainViewModel) {
             RecordingTimerFormatter.formatMinSec(elapsedMs)
         }
 
+        val density = LocalDensity.current
+        var topBarHeightDp by remember { mutableStateOf(if (isLandscape) 42.dp else 48.dp) }
+
         if (isLandscape) {
             Row(modifier = Modifier.fillMaxSize()) {
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-                    K1000TopIconBezel(
-                        settings = settings,
-                        activeTopStrip = activeTopStrip,
-                        activeSheet = activeSheet,
-                        compact = true,
-                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
-                        onToggleStrip = toggleTopStrip,
-                        onOpenSettings = toggleStudioSettings,
-                    )
-
                     K1000ViewfinderStage(
                         viewModel = viewModel,
                         previewOpen = previewOpen,
@@ -364,6 +365,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         pendingCrash = pendingCrash,
                         insetSides = WindowInsetsSides.Start,
                         isLandscape = true,
+                        topOverlayOffset = topBarHeightDp,
                         onDismissOverlays = {
                             activeTopStrip = ActiveTopStrip.NONE
                             filmDrawerOpen = false
@@ -378,9 +380,22 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onTapAfBadge = { viewModel.ensureContinuousAf() },
                         onZoomDragState = { zoomDragging = it },
                         onZoomExpandedChange = { zoomExpanded = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    K1000TopIconBezel(
+                        settings = settings,
+                        activeTopStrip = activeTopStrip,
+                        activeSheet = activeSheet,
+                        compact = true,
+                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Start,
+                        onToggleStrip = toggleTopStrip,
+                        onOpenSettings = toggleStudioSettings,
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { size ->
+                                topBarHeightDp = with(density) { size.height.toDp() }
+                            },
                     )
                 }
 
@@ -420,8 +435,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                 exit = fadeOut(tween(140)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+                    .fillMaxWidth(),
             ) {
                 K1000InlineFilmDrawer(
                     allStocks = viewModel.filmStocks,
@@ -438,132 +452,166 @@ fun CameraScreen(viewModel: MainViewModel) {
                         activeSheet = ActiveSheet.FILM_SHELF
                     },
                     onClose = { filmDrawerOpen = false },
+                    customLutNames = lutNames,
+                    activeLutName = settings.previewLutName,
+                    onSelectLut = { name -> viewModel.selectLut(name) },
+                    onImportCustomLut = { importCustomLutLauncher.launch(arrayOf("*/*")) },
+                    isProLogMode = settings.colorPipelineMode == ColorPipelineMode.PRO_LOG,
+                    activeLogProfile = settings.logProfile,
+                    onSelectLogProfile = { profile ->
+                        viewModel.updateSettings {
+                            it.copy(
+                                colorPipelineMode = ColorPipelineMode.PRO_LOG,
+                                logProfile = profile,
+                            )
+                        }
+                        filmDrawerOpen = false
+                    },
+                    insetSides = WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
                 )
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
-                // ZONE 1: BORDERLESS ICON TOP BEZEL (.brushed-chassis)
-                K1000TopIconBezel(
-                    settings = settings,
-                    activeTopStrip = activeTopStrip,
-                    activeSheet = activeSheet,
-                    compact = false,
-                    insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                    onToggleStrip = toggleTopStrip,
-                    onOpenSettings = toggleStudioSettings,
-                )
-
-                // ZONE 2: DIRECT-MANIPULATION OPTICAL VIEWFINDER + 50% TRANSPARENT TELEMETRY STRIP
-                K1000ViewfinderStage(
-                    viewModel = viewModel,
-                    previewOpen = previewOpen,
-                    settings = settings,
-                    activeSensor = activeSensor,
-                    liveExposure = liveExposure,
-                    isCine = isCine,
-                    isRecording = isRecording,
-                    timecodeText = recordingElapsedText,
-                    mirrorSlapActive = mirrorSlapActive,
-                    threadingStockName = threadingStockName,
-                    focusState = focusState,
-                    scopeConfigWaveform = scopeConfig.waveform,
-                    waveform = waveform,
-                    audioLevels = audioLevels,
-                    focusAMarked = focusA != null,
-                    focusBMarked = focusB != null,
-                    activeTopStrip = activeTopStrip,
-                    zoomExpanded = zoomExpanded,
-                    filmDrawerOpen = filmDrawerOpen,
-                    activeSheet = activeSheet,
-                    feedbackOpen = feedbackDraft != null,
-                    zoomTopology = zoomTopology,
-                    uiZoomRatio = uiZoomRatio,
-                    equivFocalMm = equivFocalMm,
-                    uiMessage = uiMessage,
-                    engineState = engineState,
-                    pendingCrash = pendingCrash,
-                    insetSides = WindowInsetsSides.Horizontal,
-                    isLandscape = false,
-                    onDismissOverlays = {
-                        activeTopStrip = ActiveTopStrip.NONE
-                        filmDrawerOpen = false
-                        zoomExpanded = false
-                    },
-                    onCloseTopStrip = { activeTopStrip = ActiveTopStrip.NONE },
-                    onDismissBannerUi = { viewModel.uiMessage.value = null },
-                    onDismissCrash = { viewModel.dismissPendingCrash() },
-                    onRetryStream = { viewModel.retryCameraStream() },
-                    onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
-                    onOpenSettings = toggleStudioSettings,
-                    onTapAfBadge = { viewModel.ensureContinuousAf() },
-                    onZoomDragState = { zoomDragging = it },
-                    onZoomExpandedChange = { zoomExpanded = it },
+                // ZONE 1 & 2: VIEWFINDER WITH TRANSLUCENT BLACK TOP ICON BAR OVERLAID
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                )
-
-                // ZONE 3: NATURAL THUMB-ARC CONTROL DECK (.brushed-deck) + INLINE FILM DRAWER
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    K1000PortraitThumbDeck(
-                        captureMode = settings.captureMode,
+                ) {
+                    K1000ViewfinderStage(
+                        viewModel = viewModel,
+                        previewOpen = previewOpen,
+                        settings = settings,
+                        activeSensor = activeSensor,
+                        liveExposure = liveExposure,
                         isCine = isCine,
                         isRecording = isRecording,
-                        isCapturingPhoto = isCapturingPhoto,
-                        settings = settings,
-                        activeStock = activeStock,
+                        timecodeText = recordingElapsedText,
+                        mirrorSlapActive = mirrorSlapActive,
+                        threadingStockName = threadingStockName,
+                        focusState = focusState,
+                        scopeConfigWaveform = scopeConfig.waveform,
+                        waveform = waveform,
+                        audioLevels = audioLevels,
+                        focusAMarked = focusA != null,
+                        focusBMarked = focusB != null,
+                        activeTopStrip = activeTopStrip,
+                        zoomExpanded = zoomExpanded,
                         filmDrawerOpen = filmDrawerOpen,
-                        stackedThumbs = stackedThumbs,
+                        activeSheet = activeSheet,
+                        feedbackOpen = feedbackDraft != null,
                         zoomTopology = zoomTopology,
                         uiZoomRatio = uiZoomRatio,
                         equivFocalMm = equivFocalMm,
-                        onToggleFilmDrawer = {
+                        uiMessage = uiMessage,
+                        engineState = engineState,
+                        pendingCrash = pendingCrash,
+                        insetSides = WindowInsetsSides.Horizontal,
+                        isLandscape = false,
+                        topOverlayOffset = topBarHeightDp,
+                        onDismissOverlays = {
                             activeTopStrip = ActiveTopStrip.NONE
+                            filmDrawerOpen = false
                             zoomExpanded = false
-                            filmDrawerOpen = !filmDrawerOpen
                         },
-                        onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
-                        onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
-                        onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
-                        onExpandVernier = { zoomExpanded = it; zoomDragging = it },
-                        onShutterOrRecord = handleShutterOrRecord,
-                        onModeSelect = selectCaptureMode,
-                        onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                        onCloseTopStrip = { activeTopStrip = ActiveTopStrip.NONE },
+                        onDismissBannerUi = { viewModel.uiMessage.value = null },
+                        onDismissCrash = { viewModel.dismissPendingCrash() },
+                        onRetryStream = { viewModel.retryCameraStream() },
+                        onReportIssue = { err, crash -> viewModel.openFeedbackSheet(IssueKind.BUG_REPORT, err, crash) },
+                        onOpenSettings = toggleStudioSettings,
+                        onTapAfBadge = { viewModel.ensureContinuousAf() },
+                        onZoomDragState = { zoomDragging = it },
+                        onZoomExpandedChange = { zoomExpanded = it },
+                        modifier = Modifier.fillMaxSize(),
                     )
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = filmDrawerOpen,
-                        enter = fadeIn(tween(150)) + expandVertically(expandFrom = Alignment.Bottom),
-                        exit = fadeOut(tween(140)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                    // ZONE 1: TRANSLUCENT BLACK ICON TOP BAR
+                    K1000TopIconBezel(
+                        settings = settings,
+                        activeTopStrip = activeTopStrip,
+                        activeSheet = activeSheet,
+                        compact = false,
+                        insetSides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                        onToggleStrip = toggleTopStrip,
+                        onOpenSettings = toggleStudioSettings,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(K1000ChassisStop0)
-                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
-                        ) {
-                            K1000InlineFilmDrawer(
-                                allStocks = viewModel.filmStocks,
-                                favorites = filmFavorites,
-                                activeStockKey = settings.filmStockKey,
-                                isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
-                                selectedCategory = filmDrawerCategory,
-                                onSelectCategory = { filmDrawerCategory = it },
-                                previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
-                                onSelectStock = handleSelectFilmFromDrawer,
-                                onToggleFavorite = { key -> viewModel.toggleFavoriteFilm(key) },
-                                onOpenFullShelf = {
-                                    filmDrawerOpen = false
-                                    activeSheet = ActiveSheet.FILM_SHELF
-                                },
-                                onClose = { filmDrawerOpen = false },
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { size ->
+                                topBarHeightDp = with(density) { size.height.toDp() }
+                            },
+                    )
+                }
+
+                // ZONE 3: NATURAL THUMB-ARC CONTROL DECK (.brushed-deck)
+                K1000PortraitThumbDeck(
+                    captureMode = settings.captureMode,
+                    isCine = isCine,
+                    isRecording = isRecording,
+                    isCapturingPhoto = isCapturingPhoto,
+                    settings = settings,
+                    activeStock = activeStock,
+                    filmDrawerOpen = filmDrawerOpen,
+                    stackedThumbs = stackedThumbs,
+                    zoomTopology = zoomTopology,
+                    uiZoomRatio = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    onToggleFilmDrawer = {
+                        activeTopStrip = ActiveTopStrip.NONE
+                        zoomExpanded = false
+                        filmDrawerOpen = !filmDrawerOpen
+                    },
+                    onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
+                    onZoomCommit = { viewModel.setZoomFromSlider(it, commitSensor = true) },
+                    onSelectOpticalStop = { viewModel.selectOpticalStop(it) },
+                    onExpandVernier = { zoomExpanded = it; zoomDragging = it },
+                    onShutterOrRecord = handleShutterOrRecord,
+                    onModeSelect = selectCaptureMode,
+                    onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                )
+            }
+
+            // Inline film drawer overlaid smoothly from the bottom without shifting the viewfinder
+            AnimatedVisibility(
+                visible = filmDrawerOpen,
+                enter = fadeIn(tween(150)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(140)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                K1000InlineFilmDrawer(
+                    allStocks = viewModel.filmStocks,
+                    favorites = filmFavorites,
+                    activeStockKey = settings.filmStockKey,
+                    isFilmPipeline = settings.colorPipelineMode == ColorPipelineMode.FILM_STOCK,
+                    selectedCategory = filmDrawerCategory,
+                    onSelectCategory = { filmDrawerCategory = it },
+                    previewLoader = { viewModel.loadFilmPreviewBitmap(it) },
+                    onSelectStock = handleSelectFilmFromDrawer,
+                    onToggleFavorite = { key -> viewModel.toggleFavoriteFilm(key) },
+                    onOpenFullShelf = {
+                        filmDrawerOpen = false
+                        activeSheet = ActiveSheet.FILM_SHELF
+                    },
+                    onClose = { filmDrawerOpen = false },
+                    customLutNames = lutNames,
+                    activeLutName = settings.previewLutName,
+                    onSelectLut = { name -> viewModel.selectLut(name) },
+                    onImportCustomLut = { importCustomLutLauncher.launch(arrayOf("*/*")) },
+                    isProLogMode = settings.colorPipelineMode == ColorPipelineMode.PRO_LOG,
+                    activeLogProfile = settings.logProfile,
+                    onSelectLogProfile = { profile ->
+                        viewModel.updateSettings {
+                            it.copy(
+                                colorPipelineMode = ColorPipelineMode.PRO_LOG,
+                                logProfile = profile,
                             )
                         }
-                    }
-                }
+                        filmDrawerOpen = false
+                    },
+                    insetSides = WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                )
             }
         }
 
@@ -590,8 +638,9 @@ fun CameraScreen(viewModel: MainViewModel) {
 }
 
 /**
- * ZONE 1: Consolidated 4-Icon Top Bezel (`.brushed-chassis`, `border-b border-outline`):
- *   Aspect Grid | Flash Mode | Exposure & WB | Unified Settings (`settings`)
+ * ZONE 1: Consolidated 4-Icon Top Bar — translucent black with white icons,
+ * highlighting selected/active icons in golden yellow:
+ *   Aspect Grid | Flash Mode | Exposure & WB | Unified Settings
  */
 @Composable
 private fun K1000TopIconBezel(
@@ -602,6 +651,7 @@ private fun K1000TopIconBezel(
     insetSides: WindowInsetsSides,
     onToggleStrip: (ActiveTopStrip) -> Unit,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val flashIcon = when (settings.flashMode) {
         FlashMode.AUTO -> MFilmIcons.FlashAuto
@@ -615,8 +665,11 @@ private fun K1000TopIconBezel(
         abs(settings.wbWarmthOffset) > 0.04f ||
         settings.noiseReductionLevel != NoiseReductionLevel.OFF
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        BrushedChassisBackground(modifier = Modifier.matchParentSize())
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(K1000TopBarTranslucent),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -659,7 +712,7 @@ private fun K1000TopIconBezel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(K1000Outline),
+                    .background(K1000TopBarHairline),
             )
         }
     }
@@ -687,7 +740,7 @@ private fun TopBezelIconButton(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (highlighted) K1000WarmAmber else K1000EngravedWhite,
+            tint = if (highlighted) K1000GoldenYellow else Color.White,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -1138,6 +1191,7 @@ private fun K1000ViewfinderStage(
     pendingCrash: com.cinemacamera.app.diagnostics.CrashRecord?,
     insetSides: WindowInsetsSides,
     isLandscape: Boolean,
+    topOverlayOffset: Dp = 0.dp,
     onDismissOverlays: () -> Unit,
     onCloseTopStrip: () -> Unit,
     onDismissBannerUi: () -> Unit,
@@ -1192,7 +1246,7 @@ private fun K1000ViewfinderStage(
             // Optional scopes (hidden in STILL unless enabled via Preferences; active in CINE)
             val scopeModifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 10.dp, end = 10.dp)
+                .padding(top = topOverlayOffset + 10.dp, end = 10.dp)
             if (isLandscape) {
                 Row(
                     modifier = scopeModifier,
@@ -1243,7 +1297,7 @@ private fun K1000ViewfinderStage(
                     onUnlock = { viewModel.unlockFocus() },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 10.dp),
+                        .padding(top = topOverlayOffset + 10.dp),
                 )
             }
 
@@ -1257,7 +1311,7 @@ private fun K1000ViewfinderStage(
                 onReport = onReportIssue,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = if (focusState.locked) 46.dp else 10.dp),
+                    .padding(top = topOverlayOffset + if (focusState.locked) 46.dp else 10.dp),
             )
 
             // Expandable Top Bezel Strips (Aspect / Flash / EV & WB)
@@ -1267,7 +1321,9 @@ private fun K1000ViewfinderStage(
                 activeSensor = activeSensor,
                 viewModel = viewModel,
                 onClose = onCloseTopStrip,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topOverlayOffset),
             )
 
             if (isCine) {
@@ -2191,15 +2247,12 @@ private fun SheetHostOverlay(
 ) {
     when (activeSheet) {
         ActiveSheet.NONE -> Unit
-        ActiveSheet.FILM_SHELF -> DismissibleTranslucentOverlay(onDismiss = onDismiss) {
-            FilmShelfSheet(
-                viewModel = viewModel,
-                isLandscape = isLandscape,
-                onDismiss = onDismiss,
-                modifier = sheetPlacementModifier(isLandscape, portraitHeightFraction = 0.56f, landscapeWidthFraction = 0.54f)
-                    .consumeSheetTaps(),
-            )
-        }
+        ActiveSheet.FILM_SHELF -> FilmShelfSheet(
+            viewModel = viewModel,
+            isLandscape = isLandscape,
+            onDismiss = onDismiss,
+            modifier = Modifier.fillMaxSize(),
+        )
         ActiveSheet.STUDIO_SETTINGS -> StudioSettingsSheet(
             viewModel = viewModel,
             isLandscape = isLandscape,
