@@ -38,7 +38,7 @@ object TapFocusMapper {
             vx = (surfaceW - vw) * 0.5f
         } else {
             vh = surfaceW / frameAspect
-            vy = (surfaceH - vh) * 0.5f
+            vy = 0f
         }
         return ViewportRect(vx, vy, max(vw, 1f), max(vh, 1f))
     }

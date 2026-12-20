@@ -204,6 +204,21 @@ class FilmRepository @Inject constructor(
         persistPrefs()
     }
 
+    /** True when local film_prefs.json exists on disk (false on fresh install or after clearing app data). */
+    fun hasSavedPrefs(): Boolean = prefsFile.exists()
+
+    /** Restores favorite and recent film stock keys from an external preferences backup. */
+    fun restoreFromBackup(favorites: Set<String>, recentKeys: List<String>) {
+        val validKeys = stocks.mapTo(HashSet()) { it.key }
+        val filteredFavs = if (validKeys.isEmpty()) favorites else favorites.filterTo(LinkedHashSet()) { it in validKeys }
+        val filteredRecent = if (validKeys.isEmpty()) recentKeys else recentKeys.filter { it in validKeys }
+        _favorites.value = filteredFavs
+        if (filteredRecent.isNotEmpty()) {
+            _recentKeys.value = filteredRecent.distinct().take(8)
+        }
+        persistPrefs()
+    }
+
     fun loadThirdPartyNotices(): String = buildString {
         listOf(
             "THIRD_PARTY.md",

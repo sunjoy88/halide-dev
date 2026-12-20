@@ -3,7 +3,8 @@ package com.cinemacamera.app.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -56,7 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cinemacamera.app.DateStampFormatter
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.app.PreferencesBackupRepository
+import com.cinemacamera.app.PreferencesBackupStatus
 import com.cinemacamera.app.QuartzDateStampRenderer
+import com.cinemacamera.app.ReleaseNotesRegistry
 import com.cinemacamera.app.WatermarkPhotoMetadata
 import com.cinemacamera.app.WatermarkRenderer
 import com.cinemacamera.app.diagnostics.AppUpdateChecker
@@ -97,17 +101,7 @@ fun StudioSettingsSheet(
     isLandscape: Boolean = false,
 ) {
     var activeCategory by remember { mutableStateOf(SettingsCategory.PHOTO) }
-    var showingInfoDetail by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = showingInfoDetail) {
-        showingInfoDetail = false
-    }
-
-    val headerTitle = if (activeCategory == SettingsCategory.GENERAL && showingInfoDetail) {
-        "INFO"
-    } else {
-        activeCategory.label
-    }
+    val headerTitle = activeCategory.label
 
     Column(
         modifier = modifier
@@ -116,14 +110,8 @@ fun StudioSettingsSheet(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         DarkroomTopBar(
-            onBack = {
-                if (showingInfoDetail) {
-                    showingInfoDetail = false
-                } else {
-                    onDismiss()
-                }
-            },
-            backContentDescription = if (showingInfoDetail) "Back to General" else "Back to Viewfinder",
+            onBack = onDismiss,
+            backContentDescription = "Back to Viewfinder",
             trailingContent = {
                 FilmTitleText(
                     text = headerTitle,
@@ -141,24 +129,15 @@ fun StudioSettingsSheet(
                 .fillMaxWidth(),
         ) {
             Crossfade(
-                targetState = Pair(activeCategory, showingInfoDetail),
+                targetState = activeCategory,
                 animationSpec = tween(durationMillis = 150),
                 label = "settingsCategoryCrossfade",
-            ) { (category, infoOpen) ->
+            ) { category ->
                 when (category) {
                     SettingsCategory.PHOTO -> PhotoSettingsTab(viewModel = viewModel)
                     SettingsCategory.VIDEO -> LensDeck(viewModel = viewModel)
                     SettingsCategory.STUDIO -> StudioToolsTab(viewModel = viewModel)
-                    SettingsCategory.GENERAL -> {
-                        if (infoOpen) {
-                            GeneralInfoSubView(viewModel = viewModel)
-                        } else {
-                            GeneralSettingsTab(
-                                viewModel = viewModel,
-                                onOpenInfo = { showingInfoDetail = true },
-                            )
-                        }
-                    }
+                    SettingsCategory.GENERAL -> GeneralSettingsTab(viewModel = viewModel)
                 }
             }
         }
@@ -166,12 +145,7 @@ fun StudioSettingsSheet(
         SettingsBottomThumbBar(
             activeCategory = activeCategory,
             compact = isLandscape,
-            onSelectCategory = { next ->
-                activeCategory = next
-                if (next != SettingsCategory.GENERAL) {
-                    showingInfoDetail = false
-                }
-            },
+            onSelectCategory = { activeCategory = it },
         )
     }
 }
@@ -736,139 +710,19 @@ private fun StudioToolsTab(viewModel: MainViewModel) {
 }
 
 @Composable
-private fun GeneralSettingsTab(
-    viewModel: MainViewModel,
-    onOpenInfo: () -> Unit,
-) {
-    val versionDisplay = remember(viewModel.appVersionName) {
-        AppUpdateChecker.formatDisplayTag(viewModel.appVersionName)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SettingsInstrumentCard(title = "SUPPORT & FEEDBACK") {
-            GeneralActionRow(
-                icon = MFilmIcons.AlertTriangle,
-                iconTint = K1000SafelightRed,
-                title = "Report Bug",
-                subtitle = "Submit an issue with live $versionDisplay (${viewModel.appVersionCode}) diagnostics",
-                trailingBadge = null,
-                onClick = { viewModel.openFeedbackSheet(IssueKind.BUG_REPORT) },
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(Color(0xFF262A31)),
-            )
-            GeneralActionRow(
-                icon = MFilmIcons.Mail,
-                iconTint = K1000WarmAmber,
-                title = "Send Feedback",
-                subtitle = "Direct email draft to ${FeedbackEmailBuilder.FEEDBACK_RECIPIENT}",
-                trailingBadge = null,
-                onClick = { viewModel.openFeedbackSheet(IssueKind.FEEDBACK) },
-            )
-        }
-
-        SettingsInstrumentCard(title = "APPLICATION") {
-            GeneralActionRow(
-                icon = MFilmIcons.Info,
-                iconTint = K1000EngravedWhite,
-                title = "Info",
-                subtitle = "App version, overview & software updates",
-                trailingBadge = versionDisplay,
-                onClick = onOpenInfo,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun GeneralActionRow(
-    icon: ImageVector,
-    iconTint: Color,
-    title: String,
-    subtitle: String,
-    trailingBadge: String?,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF111316))
-                .border(1.dp, Color(0xFF2B3038), RoundedCornerShape(4.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = iconTint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            LabelText(
-                text = title,
-                color = K1000EngravedWhite,
-                size = 14,
-                weight = FontWeight.SemiBold,
-                uppercase = false,
-            )
-            LabelText(
-                text = subtitle,
-                color = K1000MutedInk,
-                size = 11,
-                maxLines = 2,
-                uppercase = false,
-            )
-        }
-
-        if (!trailingBadge.isNullOrBlank()) {
-            MonoText(
-                text = trailingBadge,
-                color = K1000WarmAmber,
-                size = 11,
-                weight = FontWeight.Bold,
-            )
-        }
-
-        Icon(
-            imageVector = MFilmIcons.ChevronRight,
-            contentDescription = null,
-            tint = K1000MutedInk,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun GeneralInfoSubView(viewModel: MainViewModel) {
+private fun GeneralSettingsTab(viewModel: MainViewModel) {
     val context = LocalContext.current
     val updateState by viewModel.updateCheckState.collectAsState()
+    val backupStatus by viewModel.backupStatus.collectAsState()
+    val favorites by viewModel.filmFavorites.collectAsState()
     var showCredits by remember { mutableStateOf(false) }
+    var showReleaseNotes by remember { mutableStateOf(true) }
+
+    val restorePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        uri?.let { viewModel.restorePreferencesFromUri(it) }
+    }
 
     val versionDisplay = remember(viewModel.appVersionName) {
         AppUpdateChecker.formatDisplayTag(viewModel.appVersionName)
@@ -940,6 +794,210 @@ private fun GeneralInfoSubView(viewModel: MainViewModel) {
                 size = 12,
                 maxLines = 8,
                 uppercase = false,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0xFF262A31)),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(role = Role.Button) { showReleaseNotes = !showReleaseNotes }
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MonoText(
+                    text = "RELEASE NOTES & CHANGELOG",
+                    color = K1000EngravedWhite,
+                    size = 10,
+                    weight = FontWeight.Bold,
+                )
+                MonoText(
+                    text = if (showReleaseNotes) "HIDE" else "EXPAND",
+                    color = K1000WarmAmber,
+                    size = 10,
+                    weight = FontWeight.Bold,
+                )
+            }
+
+            if (showReleaseNotes) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ReleaseNotesRegistry.entries.forEach { entry ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFF111316))
+                                .border(1.dp, Color(0xFF262A31), RoundedCornerShape(4.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MonoText(
+                                    text = entry.version,
+                                    color = K1000WarmAmber,
+                                    size = 11,
+                                    weight = FontWeight.Bold,
+                                )
+                            }
+                            LabelText(
+                                text = entry.title,
+                                color = K1000EngravedWhite,
+                                size = 11,
+                                weight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                uppercase = false,
+                            )
+                            entry.sections.forEach { section ->
+                                MonoText(
+                                    text = section.heading.uppercase(Locale.US),
+                                    color = TextFaint,
+                                    size = 9,
+                                    weight = FontWeight.Bold,
+                                )
+                                section.items.forEach { item ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        MonoText("•", color = K1000WarmAmber, size = 10, weight = FontWeight.Bold)
+                                        LabelText(
+                                            text = item,
+                                            color = TextDim,
+                                            size = 11,
+                                            maxLines = 4,
+                                            uppercase = false,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsInstrumentCard(title = "PREFERENCES BACKUP & RESTORE") {
+            LabelText(
+                text = "Auto-saves your camera settings, slate, and favorite film stocks (${favorites.size} saved) to ${PreferencesBackupRepository.RELATIVE_PATH_LABEL} and restores on upgrade or reinstall.",
+                color = TextDim,
+                size = 11,
+                maxLines = 4,
+                uppercase = false,
+            )
+
+            val (statusLabel, statusColor, statusDetail) = when (val st = backupStatus) {
+                PreferencesBackupStatus.Idle -> Triple("AUTO-SYNC READY", K1000MutedInk, "Changes save automatically to ${PreferencesBackupRepository.RELATIVE_PATH}")
+                PreferencesBackupStatus.Saving -> Triple("SAVING BACKUP...", K1000WarmAmber, "Writing ${PreferencesBackupRepository.BACKUP_FILE_NAME}")
+                PreferencesBackupStatus.Restoring -> Triple("RESTORING...", K1000WarmAmber, "Reading ${PreferencesBackupRepository.RELATIVE_PATH_LABEL}")
+                is PreferencesBackupStatus.Saved -> Triple(
+                    "BACKED UP",
+                    LiveGreen,
+                    "Saved ${st.favoriteCount} favorites · ${PreferencesBackupRepository.formatTimestamp(st.updatedAtMs)}",
+                )
+                is PreferencesBackupStatus.Restored -> Triple(
+                    "RESTORED",
+                    LiveGreen,
+                    "Loaded ${st.favoriteCount} favorites from ${st.source}",
+                )
+                is PreferencesBackupStatus.NeedsPermission -> Triple("PERMISSION REQUIRED", K1000WarmAmber, st.message)
+                is PreferencesBackupStatus.NotFound -> Triple("NO BACKUP FOUND", K1000MutedInk, st.message)
+                is PreferencesBackupStatus.Error -> Triple("BACKUP ISSUE", K1000SafelightRed, st.message)
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF111316))
+                    .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                MonoText(
+                    text = statusLabel,
+                    color = statusColor,
+                    size = 10,
+                    weight = FontWeight.Bold,
+                )
+                LabelText(
+                    text = statusDetail,
+                    color = TextDim,
+                    size = 11,
+                    maxLines = 3,
+                    uppercase = false,
+                )
+            }
+
+            val busy = backupStatus is PreferencesBackupStatus.Saving || backupStatus is PreferencesBackupStatus.Restoring
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (busy) Color(0xFF262A31) else K1000WarmAmber)
+                        .clickable(enabled = !busy, role = Role.Button) {
+                            viewModel.restorePreferencesNow {
+                                restorePickerLauncher.launch(arrayOf("application/json", "*/*"))
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MonoText(
+                        text = "RESTORE / RETRY",
+                        color = if (busy) K1000MutedInk else Color.Black,
+                        size = 10,
+                        weight = FontWeight.Bold,
+                    )
+                }
+                Chip(
+                    text = "SAVE NOW",
+                    selected = false,
+                    onClick = { if (!busy) viewModel.backupPreferencesNow() },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        SettingsInstrumentCard(title = "SUPPORT & FEEDBACK") {
+            GeneralActionRow(
+                icon = MFilmIcons.AlertTriangle,
+                iconTint = K1000SafelightRed,
+                title = "Report Bug",
+                subtitle = "Submit an issue with live $versionDisplay (${viewModel.appVersionCode}) diagnostics",
+                trailingBadge = null,
+                onClick = { viewModel.openFeedbackSheet(IssueKind.BUG_REPORT) },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0xFF262A31)),
+            )
+            GeneralActionRow(
+                icon = MFilmIcons.Mail,
+                iconTint = K1000WarmAmber,
+                title = "Send Feedback",
+                subtitle = "Direct email draft to ${FeedbackEmailBuilder.FEEDBACK_RECIPIENT}",
+                trailingBadge = null,
+                onClick = { viewModel.openFeedbackSheet(IssueKind.FEEDBACK) },
             )
         }
 
@@ -1266,3 +1324,77 @@ private fun GeneralInfoSubView(viewModel: MainViewModel) {
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
+
+@Composable
+private fun GeneralActionRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    trailingBadge: String?,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF111316))
+                .border(1.dp, Color(0xFF2B3038), RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            LabelText(
+                text = title,
+                color = K1000EngravedWhite,
+                size = 14,
+                weight = FontWeight.SemiBold,
+                uppercase = false,
+            )
+            LabelText(
+                text = subtitle,
+                color = K1000MutedInk,
+                size = 11,
+                maxLines = 2,
+                uppercase = false,
+            )
+        }
+
+        if (!trailingBadge.isNullOrBlank()) {
+            MonoText(
+                text = trailingBadge,
+                color = K1000WarmAmber,
+                size = 11,
+                weight = FontWeight.Bold,
+            )
+        }
+
+        Icon(
+            imageVector = MFilmIcons.ChevronRight,
+            contentDescription = null,
+            tint = K1000MutedInk,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+

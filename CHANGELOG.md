@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.2.7 — Top-Aligned Viewfinder, Borderless Deck, Preferences Backup & Direct Overview
+
+### Features Added
+- **Front/Rear Camera Switcher**: Added a borderless swap-lens toggle to the right of the zoom selector pill for quick switching between primary rear and front sensors.
+- **Preferences & Favorite Film Stock Backup (`DCIM/Halide/Preferences`)**: Automatically saves user preferences, slate info, and favorite/recent film stocks to `DCIM/Halide/Preferences/halide_preferences.json`, auto-restores on fresh install or upgrade, and includes a manual **Restore / Retry Restore** setting (with document-picker fallback for Android 11+ scoped storage) plus **Save Now** inside `Settings -> General`.
+- **Still Capture Format Selector (`JPG` / `RAW` / `RAW+JPG`)**: Added a compact left-aligned format popover (defaulting to high-resolution `JPG`) synced with DNG capture settings.
+- **White Balance Top-Bar Control**: Replaced Exposure in the top bar with a White Balance quick strip featuring Kelvin preset pills and a Cold-to-Warm gradient slider.
+
+### Issues Fixed
+- **Top-Aligned Live Camera & Aspect-Ratio Framing**: Anchored the OpenGL preview viewport (`vy = sh - vh`), shared `TapFocusMapper` viewport math (`vy = 0f`), framing guide box, and tap-to-focus coordinate mapping flush beneath the top bar across `FULL`, `16:9`, `4:3`, and `1:1` aspect ratios.
+- **Consistent Film Stock Explorer Alignment**: Aligned the full-screen film stock explorer live feed, top bar height (`54dp`), sample preview, and rule-of-thirds overlay to match the main camera viewfinder without vertical shifting.
+- **Legacy Gallery Photo Recovery**: Reconciled `DCIM/Halide` via MediaStore so photos captured by older app versions remain visible after upgrading.
+
+### UX Improvements
+- **Portrait-Locked UI with Tilt-Rotating Telemetry Strip**: Kept the interface locked to portrait while smoothly rotating only the borderless, taller telemetry strip to follow phone orientation.
+- **Borderless Bottom Deck & Translucent Styling**: Removed borders around the `JPG` format toggle (now left-aligned), `PHOTO / VIDEO` toggle (moved above the shutter), zoom selector pill (taller, wider-spaced, direct smooth drag without popup card), and film canister selector, set over a translucent black bottom deck.
+- **Cleaner Grain & Halation Controls**: Changed the top-bar Grain label from `STK` to `GRAIN` (Halation to `HALATION`) and removed redundant side labels and footer captions from the expanded Grain and Halation strips.
+- **Direct General Tab Application Overview**: Flattened `Settings -> General` to display Application Overview, embedded Release Notes & Changelog, Preferences Backup & Restore, Support & Feedback, Software Updates, and Open-Source Licenses immediately without an extra navigation tap.
+
 ## v0.1.8 — Live EV Compensation Fix, Centered Controls, Photo Zoom & Noise Reduction
 
 - **Working Real-Time Exposure Compensation (`EV`)**: Fixed live film-shader `evOffset` synchronization during viewfinder vertical drags and top-bezel EV slider adjustments, widened Auto-Key tracking range so hardware AE and film push/pull never cancel each other out, disengaged Auto-Key in Manual Exposure mode, and stopped tap-to-focus/unlock from resetting the active EV bias.

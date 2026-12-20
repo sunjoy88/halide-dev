@@ -205,6 +205,12 @@ fun CameraScreen(viewModel: MainViewModel) {
     val activeSensor = remember(sensors, settings.sensorId) {
         sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
     }
+    val isFrontFacing = activeSensor?.facing.equals("FRONT", ignoreCase = true)
+    val canSwitchCamera = remember(sensors) {
+        val publicSensors = sensors.filter { !it.hidden }.ifEmpty { sensors }
+        publicSensors.any { it.facing.equals("BACK", ignoreCase = true) } &&
+            publicSensors.any { it.facing.equals("FRONT", ignoreCase = true) }
+    }
     val recentDevelopedItems = remember(galleryItems) {
         galleryItems.take(3)
     }
@@ -582,7 +588,10 @@ fun CameraScreen(viewModel: MainViewModel) {
                         uiZoomRatio = uiZoomRatio,
                         equivFocalMm = equivFocalMm,
                         isRawSupported = isRawSupported,
+                        isFrontFacing = isFrontFacing,
+                        canSwitchCamera = canSwitchCamera,
                         onSelectStillFormat = { viewModel.setStillFormat(it) },
+                        onToggleCameraFacing = { viewModel.toggleCameraFacing() },
                         onToggleFilmDrawer = {
                             activeTopStrip = ActiveTopStrip.NONE
                             zoomExpanded = false
@@ -707,13 +716,13 @@ private fun K1000TopIconBezel(
     val grainShort = when (settings.grainLevel) {
         GrainLevel.OFF -> "OFF"
         GrainLevel.FINE -> "FINE"
-        GrainLevel.STOCK -> "STK"
+        GrainLevel.STOCK -> "GRAIN"
         GrainLevel.STRONG -> "HVY"
     }
     val halationShort = when (settings.halationLevel) {
         HalationLevel.OFF -> "OFF"
         HalationLevel.SUBTLE -> "SUB"
-        HalationLevel.STOCK -> "STK"
+        HalationLevel.STOCK -> "HALATION"
         HalationLevel.STRONG -> "STR"
     }
     val nrShort = settings.noiseReductionLevel.label
@@ -855,10 +864,10 @@ private fun TopBezelIconButton(
             Text(
                 text = valueLabel,
                 color = labelColor,
-                fontSize = if (compact) 8.sp else 8.5.sp,
+                fontSize = if (compact) 7.5.sp else 8.sp,
                 fontFamily = JetBrainsMono,
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
-                letterSpacing = 0.2.sp,
+                letterSpacing = 0.sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 maxLines = 1,
                 softWrap = false,
@@ -1044,53 +1053,27 @@ private fun K1000ExpandableTopStrips(
             exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
             TopStripContainer {
-                Column(
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    ) {
-                        Text(
-                            text = "GRAIN",
-                            color = K1000MutedInk,
-                            fontSize = 10.sp,
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
-                            Row(
-                                modifier = Modifier.padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                GrainLevel.entries.forEach { level ->
-                                    TopStripOptionPill(
-                                        label = level.label.uppercase(Locale.US),
-                                        selected = settings.grainLevel == level,
-                                        onClick = {
-                                            viewModel.updateSettings { it.copy(grainLevel = level) }
-                                        },
-                                    )
-                                }
+                    RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
+                        Row(
+                            modifier = Modifier.padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GrainLevel.entries.forEach { level ->
+                                TopStripOptionPill(
+                                    label = level.label.uppercase(Locale.US),
+                                    selected = settings.grainLevel == level,
+                                    onClick = {
+                                        viewModel.updateSettings { it.copy(grainLevel = level) }
+                                    },
+                                )
                             }
                         }
                     }
-                    Text(
-                        text = when (settings.grainLevel) {
-                            GrainLevel.OFF -> "Clean sensor readout · synthetic grain bypassed"
-                            GrainLevel.FINE -> "Subtle silver-halide texture · 0.6× stock"
-                            GrainLevel.STOCK -> "Calibrated emulsion grain for active film stock"
-                            GrainLevel.STRONG -> "Pronounced organic grain · 1.45× stock"
-                        },
-                        color = K1000MutedInk.copy(alpha = 0.85f),
-                        fontSize = 9.sp,
-                        fontFamily = JetBrainsMono,
-                        maxLines = 1,
-                    )
                 }
             }
         }
@@ -1102,53 +1085,27 @@ private fun K1000ExpandableTopStrips(
             exit = fadeOut(tween(100)) + shrinkVertically(shrinkTowards = Alignment.Top),
         ) {
             TopStripContainer {
-                Column(
+                Box(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    ) {
-                        Text(
-                            text = "HALATION",
-                            color = K1000MutedInk,
-                            fontSize = 10.sp,
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
-                            Row(
-                                modifier = Modifier.padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                HalationLevel.entries.forEach { level ->
-                                    TopStripOptionPill(
-                                        label = level.label.uppercase(Locale.US),
-                                        selected = settings.halationLevel == level,
-                                        onClick = {
-                                            viewModel.updateSettings { it.copy(halationLevel = level) }
-                                        },
-                                    )
-                                }
+                    RecessedGaugeWell(radius = 999.dp, borderColor = K1000Outline) {
+                        Row(
+                            modifier = Modifier.padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HalationLevel.entries.forEach { level ->
+                                TopStripOptionPill(
+                                    label = level.label.uppercase(Locale.US),
+                                    selected = settings.halationLevel == level,
+                                    onClick = {
+                                        viewModel.updateSettings { it.copy(halationLevel = level) }
+                                    },
+                                )
                             }
                         }
                     }
-                    Text(
-                        text = when (settings.halationLevel) {
-                            HalationLevel.OFF -> "Crisp highlights · optical halation bypassed"
-                            HalationLevel.SUBTLE -> "Gentle red-orange glow · 0.55× stock"
-                            HalationLevel.STOCK -> "Calibrated emulsion scatter for active film stock"
-                            HalationLevel.STRONG -> "Pronounced cinema highlight bloom · 1.5× stock"
-                        },
-                        color = K1000MutedInk.copy(alpha = 0.85f),
-                        fontSize = 9.sp,
-                        fontFamily = JetBrainsMono,
-                        maxLines = 1,
-                    )
                 }
             }
         }
@@ -1405,6 +1362,9 @@ private fun K1000ViewfinderStage(
                 onTapFocus = { nx, ny, w, h, lock ->
                     viewModel.tapToFocus(nx, ny, w, h, lock)
                 },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = topOverlayOffset),
             )
         }
 
@@ -1585,7 +1545,10 @@ private fun K1000PortraitThumbDeck(
     uiZoomRatio: Float,
     equivFocalMm: Int,
     isRawSupported: Boolean,
+    isFrontFacing: Boolean,
+    canSwitchCamera: Boolean,
     onSelectStillFormat: (StillCaptureFormat) -> Unit,
+    onToggleCameraFacing: () -> Unit,
     onToggleFilmDrawer: () -> Unit,
     onZoomDrag: (Float) -> Unit,
     onZoomCommit: (Float) -> Unit,
@@ -1609,22 +1572,22 @@ private fun K1000PortraitThumbDeck(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Row 1: PHOTO / VIDEO Mode Toggle Pill positioned above the shutter button
+            // Row 1: Borderless PHOTO / VIDEO Mode Toggle Pill positioned above the shutter button
             K1000CaptureModePill(
                 captureMode = captureMode,
                 isRecording = isRecording,
                 onSelect = onModeSelect,
             )
 
-            // Row 2: Still Format Popover (Left of zoom) + Prime Lens Zoom Selector
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
+            // Row 2: Left-aligned borderless Format Popover | Centered borderless Zoom Selector | Right-aligned Camera Switch
+            Box(
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 K1000StillFormatButton(
                     selectedFormat = settings.stillFormat,
                     isRawSupported = isRawSupported,
                     onSelectFormat = onSelectStillFormat,
+                    modifier = Modifier.align(Alignment.CenterStart),
                 )
                 K1000PrimeLensPill(
                     topology = zoomTopology,
@@ -1634,7 +1597,16 @@ private fun K1000PortraitThumbDeck(
                     onZoomCommit = onZoomCommit,
                     onSelectOpticalStop = onSelectOpticalStop,
                     onExpandVernier = onExpandVernier,
+                    modifier = Modifier.align(Alignment.Center),
                 )
+                if (canSwitchCamera) {
+                    K1000CameraFacingButton(
+                        isFrontFacing = isFrontFacing,
+                        enabled = !isRecording,
+                        onClick = onToggleCameraFacing,
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
             }
 
             // Row 3: 3-Column Thumb-Arc Primary Row
@@ -1788,6 +1760,7 @@ private fun ViewfinderPreviewLayer(
     interactive: Boolean = true,
     showOverlays: Boolean = true,
     onTapFocus: (Float, Float, Int, Int, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1864,8 +1837,7 @@ private fun ViewfinderPreviewLayer(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = modifier
             .onSizeChanged { surfaceSize = it }
             .then(gestureModifier),
     ) {

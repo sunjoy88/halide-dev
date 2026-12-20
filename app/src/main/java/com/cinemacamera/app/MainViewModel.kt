@@ -148,6 +148,7 @@ class MainViewModel @Inject constructor(
     private val lutRepo: LutRepository,
     private val sequencesRepo: SequencesRepository,
     private val settingsStore: SettingsStore,
+    private val preferencesBackupRepo: PreferencesBackupRepository,
     private val timecodeSource: TimecodeSource,
     private val remoteServer: RemoteServer,
     val filmRepo: FilmRepository,
@@ -161,6 +162,7 @@ class MainViewModel @Inject constructor(
 
     val filmFavorites: StateFlow<Set<String>> = filmRepo.favorites
     val recentFilmKeys: StateFlow<List<String>> = filmRepo.recentKeys
+    val backupStatus: StateFlow<PreferencesBackupStatus> = preferencesBackupRepo.status
     val galleryItems: StateFlow<List<GalleryItem>> = rollRepo.galleryItems
     val deviceOrientationDeg = MutableStateFlow(0)
     val previewRotationDeg: StateFlow<Int> = engine.previewRotationDeg
@@ -252,6 +254,7 @@ class MainViewModel @Inject constructor(
     private var waveformJob: Job? = null
     private var zoomSwitchJob: Job? = null
     private var isoDialJob: Job? = null
+    private var backupJob: Job? = null
     private var stillWaveformPreferred = false
     private var cineWaveformPreferred = true
 
@@ -385,14 +388,39 @@ class MainViewModel @Inject constructor(
             probeReport.value = engine.initialize()
             engineInitialized = true
             // Restore persisted CaptureSettings (if any) over engine.initialize()'s
-            // freshly-probed defaults, keeping Continuous Autofocus (AF-C) enabled by default
-            // and clearing any stale persisted sensorId that is no longer present in live cameraIdList.
+            // freshly-probed defaults, falling back to DCIM/Halide/Preferences backup on
+            // fresh install / reinstall while keeping Continuous Autofocus (AF-C) enabled.
+            val hasLocalSettings = withContext(Dispatchers.IO) { settingsStore.hasSavedSettings() }
+            val hasLocalFilmPrefs = withContext(Dispatchers.IO) { filmRepo.hasSavedPrefs() }
+            if (!hasLocalSettings || !hasLocalFilmPrefs) {
+                val backupResult = withContext(Dispatchers.IO) { preferencesBackupRepo.readBackup() }
+                if (backupResult is BackupReadResult.Found) {
+                    val snap = backupResult.snapshot
+                    withContext(Dispatchers.IO) {
+                        if (!hasLocalSettings && snap.captureSettings != null) {
+                            settingsStore.save(snap.captureSettings)
+                        }
+                        if (!hasLocalSettings && snap.slate != null) {
+                            settingsStore.saveSlate(snap.slate)
+                            slateInfo.value = snap.slate
+                        }
+                        if (!hasLocalFilmPrefs && (snap.favoriteFilmKeys.isNotEmpty() || snap.recentFilmKeys.isNotEmpty())) {
+                            filmRepo.restoreFromBackup(snap.favoriteFilmKeys, snap.recentFilmKeys)
+                        }
+                    }
+                    uiMessage.value = "Restored preferences & ${snap.favoriteFilmKeys.size} favorites from backup"
+                }
+            }
             val saved = withContext(Dispatchers.IO) { settingsStore.load() }
             if (saved != null) {
                 val liveSensorIds = engine.sensors.value.mapTo(HashSet()) { it.id }
                 val validSensorId = saved.sensorId?.takeIf { it in liveSensorIds }
                     ?: engine.sensors.value.firstOrNull()?.id
                 engine.applySettings(saved.copy(sensorId = validSensorId, focusDiopters = -1f))
+            }
+            if (hasLocalSettings && hasLocalFilmPrefs) {
+                // Keep external backup fresh on upgrade to builds with Preferences sync
+                schedulePreferencesBackup()
             }
             pushActiveFilmLook(reloadLut = true)
             engine.setScopeConfig(scopeConfig.value)
@@ -707,6 +735,7 @@ class MainViewModel @Inject constructor(
         engine.applySettings(new)
         pushActiveFilmLook(reloadLut = (oldKey != new.filmStockKey || oldMode != new.colorPipelineMode))
         withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+        schedulePreferencesBackup()
     }
 
     fun setZoomFromSlider(targetUiZoom: Float, commitSensor: Boolean) {
@@ -751,6 +780,21 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             applyAndPersist(engine.settings.value.copy(sensorId = sensorId, rawWidth = 0, rawHeight = 0))
             syncZoomDisplayToActiveSensor()
+        }
+    }
+
+    /** Switches cleanly between the primary rear and front camera sensors. */
+    fun toggleCameraFacing() {
+        if (isRecording.value) return
+        val all = engine.sensors.value
+        if (all.isEmpty()) return
+        val current = all.firstOrNull { it.id == engine.settings.value.sensorId } ?: all.first()
+        val targetFacing = if (current.facing.equals("FRONT", ignoreCase = true)) "BACK" else "FRONT"
+        val publicMatches = all.filter { !it.hidden && it.facing.equals(targetFacing, ignoreCase = true) }
+        val pool = publicMatches.ifEmpty { all.filter { it.facing.equals(targetFacing, ignoreCase = true) } }
+        val target = pool.firstOrNull { it.supportsRaw } ?: pool.firstOrNull() ?: return
+        if (target.id != current.id) {
+            selectSensor(target.id)
         }
     }
 
@@ -818,7 +862,97 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun toggleFavoriteFilm(key: String) = filmRepo.toggleFavorite(key)
+    fun toggleFavoriteFilm(key: String) {
+        filmRepo.toggleFavorite(key)
+        schedulePreferencesBackup()
+    }
+
+    private fun schedulePreferencesBackup() {
+        backupJob?.cancel()
+        backupJob = viewModelScope.launch {
+            delay(900L)
+            withContext(Dispatchers.IO) {
+                preferencesBackupRepo.saveBackup(
+                    appVersion = appVersionName,
+                    settings = engine.settings.value,
+                    slate = slateInfo.value,
+                    favoriteKeys = filmRepo.favorites.value,
+                    recentKeys = filmRepo.recentKeys.value,
+                )
+            }
+        }
+    }
+
+    fun backupPreferencesNow() {
+        backupJob?.cancel()
+        viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                preferencesBackupRepo.saveBackup(
+                    appVersion = appVersionName,
+                    settings = engine.settings.value,
+                    slate = slateInfo.value,
+                    favoriteKeys = filmRepo.favorites.value,
+                    recentKeys = filmRepo.recentKeys.value,
+                )
+            }
+            uiMessage.value = when (status) {
+                is PreferencesBackupStatus.Saved -> "Saved preferences & ${status.favoriteCount} favorites to DCIM/Halide/Preferences"
+                is PreferencesBackupStatus.Error -> status.message
+                else -> null
+            }
+        }
+    }
+
+    fun restorePreferencesNow(onNeedsPicker: () -> Unit = {}) {
+        viewModelScope.launch {
+            when (val res = withContext(Dispatchers.IO) { preferencesBackupRepo.readBackup() }) {
+                is BackupReadResult.Found -> applyRestoredBackup(res.snapshot)
+                is BackupReadResult.NeedsPermission -> {
+                    uiMessage.value = "Select halide_preferences.json to finish restoring"
+                    onNeedsPicker()
+                }
+                is BackupReadResult.NotFound -> {
+                    uiMessage.value = res.message
+                    onNeedsPicker()
+                }
+                is BackupReadResult.Error -> uiMessage.value = res.message
+            }
+        }
+    }
+
+    fun restorePreferencesFromUri(uri: Uri) {
+        viewModelScope.launch {
+            when (val res = withContext(Dispatchers.IO) { preferencesBackupRepo.readFromUri(uri) }) {
+                is BackupReadResult.Found -> applyRestoredBackup(res.snapshot)
+                is BackupReadResult.NeedsPermission -> uiMessage.value = res.message
+                is BackupReadResult.NotFound -> uiMessage.value = res.message
+                is BackupReadResult.Error -> uiMessage.value = res.message
+            }
+        }
+    }
+
+    private suspend fun applyRestoredBackup(snap: PreferencesBackupSnapshot) {
+        if (snap.favoriteFilmKeys.isNotEmpty() || snap.recentFilmKeys.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                filmRepo.restoreFromBackup(snap.favoriteFilmKeys, snap.recentFilmKeys)
+            }
+        }
+        snap.slate?.let { s ->
+            slateInfo.value = s
+            withContext(Dispatchers.IO) { settingsStore.saveSlate(s) }
+        }
+        snap.captureSettings?.let { restored ->
+            val liveSensorIds = engine.sensors.value.mapTo(HashSet()) { it.id }
+            val validSensorId = restored.sensorId?.takeIf { it in liveSensorIds }
+                ?: engine.sensors.value.firstOrNull()?.id
+            val merged = restored.copy(sensorId = validSensorId, focusDiopters = -1f)
+            engine.applySettings(merged)
+            pushActiveFilmLook(reloadLut = true)
+            withContext(Dispatchers.IO) { settingsStore.save(engine.settings.value) }
+            syncZoomDisplayToActiveSensor()
+        }
+        uiMessage.value = "Restored preferences & ${snap.favoriteFilmKeys.size} favorites"
+    }
 
     private fun pushActiveFilmLook(reloadLut: Boolean) {
         viewModelScope.launch(Dispatchers.Default) {
@@ -932,6 +1066,7 @@ class MainViewModel @Inject constructor(
         val next = transform(slateInfo.value)
         slateInfo.value = next
         settingsStore.saveSlate(next)
+        schedulePreferencesBackup()
     }
 
     fun updateScopes(transform: (ScopeConfig) -> ScopeConfig) {

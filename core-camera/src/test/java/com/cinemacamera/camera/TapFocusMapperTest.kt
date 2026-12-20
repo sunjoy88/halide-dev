@@ -9,17 +9,17 @@ class TapFocusMapperTest {
     @Test
     fun `portrait 90deg rotation maps top-center screen tap to sensor left edge center`() {
         // Portrait SurfaceView 1080x2400 with 4096x3072 RAW buffer rotated 90deg -> effective 3072x4096 (3:4)
-        // Frame height = 1080 / 0.75 = 1440 centered vertically: y in [480..1920]
+        // Frame height = 1080 / 0.75 = 1440 anchored at the top edge: y in [0..1440]
         val vp = TapFocusMapper.computePreviewViewport(1080, 2400, 4096, 3072, 90)
         assertEquals(0f, vp.x, 0.5f)
-        assertEquals(480f, vp.y, 1.0f)
+        assertEquals(0f, vp.y, 1.0f)
         assertEquals(1080f, vp.width, 0.5f)
         assertEquals(1440f, vp.height, 1.0f)
 
-        // Tap at top of preview frame (y = 480 / 2400 = 0.2f), x center (0.5f)
+        // Tap at top of preview frame (y = 0f), x center (0.5f)
         val p = TapFocusMapper.surfaceTapToSensorNormalized(
             tapNormX = 0.5f,
-            tapNormY = 0.2f,
+            tapNormY = 0f,
             surfaceW = 1080,
             surfaceH = 2400,
             rawW = 4096,

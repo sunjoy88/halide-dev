@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemacamera.app.MainViewModel
+import com.cinemacamera.camera.TapFocusMapper
 import com.cinemacamera.domain.ColorPipelineMode
 import com.cinemacamera.domain.FilmCategory
 import com.cinemacamera.domain.FilmStock
@@ -377,8 +379,12 @@ fun FilmShelfSheet(
     }
     val showLive = liveViewMode && isCameraLive
     val settings by viewModel.engine.settings.collectAsState()
+    val engineState by viewModel.engine.state.collectAsState()
+    val previewRotDeg by viewModel.previewRotationDeg.collectAsState()
     val favorites by viewModel.filmFavorites.collectAsState()
     val lutNames by viewModel.lutNames.collectAsState()
+    var rootHeightPx by remember { mutableStateOf(0) }
+    var topBarHeightPx by remember { mutableStateOf(0) }
 
     val importLutLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
@@ -582,7 +588,10 @@ fun FilmShelfSheet(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(if (showLive) Color.Transparent else surfaceDark),
+            .background(if (showLive) Color.Transparent else surfaceDark)
+            .onSizeChanged { sz ->
+                if (sz.height > 0) rootHeightPx = sz.height
+            },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // TOP BAR: Back Arrow | LIVE/SAMPLE Toggle | Golden-Outlined IMPORT Pill
@@ -590,10 +599,13 @@ fun FilmShelfSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(topBarBg)
+                    .onSizeChanged { sz ->
+                        if (sz.height > 0) topBarHeightPx = sz.height
+                    }
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     )
-                    .height(52.dp)
+                    .height(54.dp)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -708,7 +720,7 @@ fun FilmShelfSheet(
             }
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(hairline))
 
-            // MAIN PREVIEW STAGE with 3x3 grid + centered golden reticle ring & dot
+            // MAIN PREVIEW STAGE aligned flush below the top bar to match the camera viewfinder
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -738,6 +750,7 @@ fun FilmShelfSheet(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = activeEntry?.displayTitle() ?: "Film stock preview",
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
                             colorFilter = lutColorFilter,
                             modifier = Modifier.matchParentSize(),
                         )
@@ -758,40 +771,53 @@ fun FilmShelfSheet(
                         ),
                 )
 
-                // Rule-of-thirds 3x3 grid + centered golden-yellow reticle ring & dot
+                // Rule-of-thirds 3x3 grid + centered golden-yellow reticle ring & dot, top-aligned to match camera frame
                 androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
-                    val padX = size.width * 0.06f
-                    val padY = size.height * 0.04f
-                    val gw = size.width - padX * 2f
-                    val gh = size.height - padY * 2f
+                    val vp = if (showLive) {
+                        val refH = (rootHeightPx - topBarHeightPx).takeIf { it > 0 } ?: size.height.toInt()
+                        TapFocusMapper.computePreviewViewport(
+                            surfaceW = size.width.toInt().coerceAtLeast(1),
+                            surfaceH = refH.coerceAtLeast(1),
+                            rawW = engineState.rawWidth.takeIf { it > 0 } ?: 4096,
+                            rawH = engineState.rawHeight.takeIf { it > 0 } ?: 3072,
+                            previewRotDeg = previewRotDeg,
+                            cropAspect = settings.guideAspect,
+                        )
+                    } else {
+                        TapFocusMapper.ViewportRect(0f, 0f, size.width, size.height)
+                    }
+                    val rectLeft = vp.x
+                    val rectTop = vp.y
+                    val gw = vp.width.coerceAtLeast(1f)
+                    val gh = vp.height.coerceAtMost((size.height - rectTop).coerceAtLeast(1f))
                     val gridColor = Color(0x36FFFFFF)
                     val sw = 0.75.dp.toPx()
 
                     drawRect(
                         color = Color(0x22FFFFFF),
-                        topLeft = androidx.compose.ui.geometry.Offset(padX, padY),
+                        topLeft = androidx.compose.ui.geometry.Offset(rectLeft, rectTop),
                         size = androidx.compose.ui.geometry.Size(gw, gh),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = sw),
                     )
                     for (i in 1..2) {
-                        val x = padX + gw * (i / 3f)
-                        val y = padY + gh * (i / 3f)
+                        val x = rectLeft + gw * (i / 3f)
+                        val y = rectTop + gh * (i / 3f)
                         drawLine(
                             color = gridColor,
-                            start = androidx.compose.ui.geometry.Offset(x, padY),
-                            end = androidx.compose.ui.geometry.Offset(x, padY + gh),
+                            start = androidx.compose.ui.geometry.Offset(x, rectTop),
+                            end = androidx.compose.ui.geometry.Offset(x, rectTop + gh),
                             strokeWidth = sw,
                         )
                         drawLine(
                             color = gridColor,
-                            start = androidx.compose.ui.geometry.Offset(padX, y),
-                            end = androidx.compose.ui.geometry.Offset(padX + gw, y),
+                            start = androidx.compose.ui.geometry.Offset(rectLeft, y),
+                            end = androidx.compose.ui.geometry.Offset(rectLeft + gw, y),
                             strokeWidth = sw,
                         )
                     }
 
-                    // Centered golden metering reticle ring + dot
-                    val center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f)
+                    // Centered golden metering reticle ring + dot anchored inside the visible top-aligned frame
+                    val center = androidx.compose.ui.geometry.Offset(rectLeft + gw * 0.5f, rectTop + gh * 0.5f)
                     drawCircle(
                         color = K1000GoldenYellow.copy(alpha = 0.85f),
                         radius = 22.dp.toPx(),

@@ -300,7 +300,7 @@ fun RecessedGaugeWell(
                     size = Size(size.width, shadowH),
                 )
             }
-            .border(1.dp, borderColor, shape),
+            .let { if (borderColor != Color.Transparent) it.border(1.dp, borderColor, shape) else it },
         contentAlignment = Alignment.Center,
         content = content,
     )
@@ -390,7 +390,7 @@ fun K1000PrimeLensPill(
                 contentDescription = "Focal length selector ${equivFocalMm}mm. Tap stop or hold and drag horizontally to zoom smoothly."
             },
         radius = 999.dp,
-        borderColor = K1000Outline,
+        borderColor = Color.Transparent,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = if (compact) 7.dp else 11.dp, vertical = 5.dp),
@@ -463,7 +463,7 @@ fun K1000StillFormatButton(
                     contentDescription = "Picture format ${effectiveFormat.label}. Tap to choose JPG, RAW, or RAW plus JPG."
                 },
             radius = 999.dp,
-            borderColor = if (highlighted) K1000GoldenYellow else K1000Outline,
+            borderColor = Color.Transparent,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
@@ -558,6 +558,55 @@ fun K1000StillFormatButton(
                 }
             }
         }
+    }
+}
+
+/**
+ * Borderless front/rear camera switch button placed to the right of the zoom selector pill.
+ */
+@Composable
+fun K1000CameraFacingButton(
+    isFrontFacing: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val rotation by animateFloatAsState(
+        targetValue = if (isFrontFacing) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "cameraFacingSpin",
+    )
+    val tint = when {
+        !enabled -> K1000MutedInk.copy(alpha = 0.35f)
+        isFrontFacing -> K1000GoldenYellow
+        else -> K1000EngravedWhite
+    }
+    RecessedGaugeWell(
+        modifier = modifier
+            .size(38.dp)
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .semantics {
+                contentDescription = if (isFrontFacing) {
+                    "Front camera active. Tap to switch to rear camera."
+                } else {
+                    "Rear camera active. Tap to switch to front camera."
+                }
+            },
+        radius = 999.dp,
+        borderColor = Color.Transparent,
+    ) {
+        Icon(
+            imageVector = MFilmIcons.SwapLens,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer { rotationZ = rotation },
+        )
     }
 }
 
@@ -1020,7 +1069,7 @@ fun K1000CaptureModePill(
     RecessedGaugeWell(
         modifier = modifier,
         radius = 999.dp,
-        borderColor = K1000Outline,
+        borderColor = Color.Transparent,
     ) {
         Row(
             modifier = Modifier.padding(3.dp),

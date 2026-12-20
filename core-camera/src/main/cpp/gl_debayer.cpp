@@ -646,10 +646,11 @@ bool GlDebayer::drawPreview(const LookParams& look) {
     if (surfAspect > frameAspect) {
         vw = (int)(sh * frameAspect); vx = (sw - vw) / 2;
     } else {
-        vh = (int)(sw / frameAspect); vy = (sh - vh) / 2;
+        vh = (int)(sw / frameAspect); vy = sh - vh;
     }
     if (vw < 1) vw = 1;
     if (vh < 1) vh = 1;
+    if (vy < 0) vy = 0;
     glViewport(vx, vy, vw, vh);
 
     // Vertex shaders apply uTexRange before uRotDeg rotation; swap X/Y bounds for 90/270 turns.

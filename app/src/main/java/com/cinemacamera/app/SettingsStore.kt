@@ -51,11 +51,20 @@ class SettingsStore @Inject constructor(
         file.writeText(merged.toString(2))
     }
 
+    /** True when local settings.json exists on disk (false on fresh install or after clearing app data). */
+    fun hasSavedSettings(): Boolean = file.exists()
+
     /** Returns null if no settings were ever saved, or the file fails to parse. */
     fun load(): CaptureSettings? {
         if (!file.exists()) return null
         return runCatching { read(JSONObject(file.readText())) }.getOrNull()
     }
+
+    /** Serializes [settings] for external preferences backup snapshots. */
+    fun exportSettingsJson(settings: CaptureSettings): JSONObject = write(settings)
+
+    /** Parses a [CaptureSettings] JSON snapshot from an external backup file. */
+    fun parseSettingsJson(json: JSONObject): CaptureSettings? = runCatching { read(json) }.getOrNull()
 
     fun saveSlate(slate: SlateInfo) {
         val merged = readRawJson()
