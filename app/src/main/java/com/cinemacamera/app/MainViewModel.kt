@@ -170,9 +170,24 @@ class MainViewModel @Inject constructor(
     val lastPhotoFlashMs = MutableStateFlow(0L)
     val filmStocks: List<FilmStock> get() = filmRepo.stocks
     val splashCompleted = MutableStateFlow(false)
+    val coachMarksCompleted = MutableStateFlow(settingsStore.loadCoachMarksCompleted())
 
     fun markSplashCompleted() {
         splashCompleted.value = true
+    }
+
+    fun completeCoachMarks() {
+        coachMarksCompleted.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.saveCoachMarksCompleted(true)
+        }
+    }
+
+    fun replayCoachMarks() {
+        coachMarksCompleted.value = false
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.saveCoachMarksCompleted(false)
+        }
     }
 
     val isRecording: StateFlow<Boolean> = engine.state
@@ -1218,6 +1233,24 @@ class MainViewModel @Inject constructor(
     override fun stopSequence() = engine.stopSequence()
 
     override fun armSequence(armed: Boolean) = engine.armSequence(armed)
+
+    fun toggleDollyMove() {
+        if (sequenceTransport.value == SequenceTransport.RUNNING) {
+            stopSequence()
+            uiMessage.value = "Dolly move stopped"
+            return
+        }
+        val target = activeSequence.value ?: sequences.value.firstOrNull()
+        if (target == null) {
+            uiMessage.value = "No saved Dolly move — tap gear to create one"
+            return
+        }
+        if (activeSequence.value?.name != target.name) {
+            loadSequence(target)
+        }
+        playSequence()
+        uiMessage.value = "Playing Dolly move \"${target.name}\""
+    }
 
     // --- Recording ---------------------------------------------------------
 

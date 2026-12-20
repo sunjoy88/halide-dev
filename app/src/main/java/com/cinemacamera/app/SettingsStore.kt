@@ -105,6 +105,19 @@ class SettingsStore @Inject constructor(
         }.getOrNull()
     }
 
+    fun saveCoachMarksCompleted(completed: Boolean) {
+        val merged = readRawJson()
+        merged.put("coachMarksCompleted", completed)
+        file.writeText(merged.toString(2))
+    }
+
+    fun loadCoachMarksCompleted(): Boolean {
+        if (!file.exists()) return false
+        return runCatching {
+            JSONObject(file.readText()).optBoolean("coachMarksCompleted", false)
+        }.getOrDefault(false)
+    }
+
     private fun write(s: CaptureSettings): JSONObject = JSONObject().apply {
         put("sensorId", s.sensorId ?: JSONObject.NULL)
         put("rawWidth", s.rawWidth)

@@ -99,8 +99,11 @@ fun StudioSettingsSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
+    initialOpenStudio: Boolean = false,
 ) {
-    var activeCategory by remember { mutableStateOf(SettingsCategory.PHOTO) }
+    var activeCategory by remember(initialOpenStudio) {
+        mutableStateOf(if (initialOpenStudio) SettingsCategory.STUDIO else SettingsCategory.PHOTO)
+    }
     val headerTitle = activeCategory.label
 
     Column(
@@ -137,7 +140,13 @@ fun StudioSettingsSheet(
                     SettingsCategory.PHOTO -> PhotoSettingsTab(viewModel = viewModel)
                     SettingsCategory.VIDEO -> LensDeck(viewModel = viewModel)
                     SettingsCategory.STUDIO -> StudioToolsTab(viewModel = viewModel)
-                    SettingsCategory.GENERAL -> GeneralSettingsTab(viewModel = viewModel)
+                    SettingsCategory.GENERAL -> GeneralSettingsTab(
+                        viewModel = viewModel,
+                        onReplayGuide = {
+                            viewModel.replayCoachMarks()
+                            onDismiss()
+                        },
+                    )
                 }
             }
         }
@@ -710,7 +719,10 @@ private fun StudioToolsTab(viewModel: MainViewModel) {
 }
 
 @Composable
-private fun GeneralSettingsTab(viewModel: MainViewModel) {
+private fun GeneralSettingsTab(
+    viewModel: MainViewModel,
+    onReplayGuide: () -> Unit,
+) {
     val context = LocalContext.current
     val updateState by viewModel.updateCheckState.collectAsState()
     val backupStatus by viewModel.backupStatus.collectAsState()
@@ -998,6 +1010,46 @@ private fun GeneralSettingsTab(viewModel: MainViewModel) {
                 subtitle = "Direct email draft to ${FeedbackEmailBuilder.FEEDBACK_RECIPIENT}",
                 trailingBadge = null,
                 onClick = { viewModel.openFeedbackSheet(IssueKind.FEEDBACK) },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0xFF262A31)),
+            )
+            GeneralActionRow(
+                icon = MFilmIcons.ShareExport,
+                iconTint = K1000WarmAmber,
+                title = "Share Halide",
+                subtitle = "Share the GitHub page & app overview via WhatsApp, Telegram, Instagram, Facebook & more",
+                trailingBadge = null,
+                onClick = {
+                    val shareText = "Check out Halide — a manual Android RAW16 still & cinema camera with real-time 35mm film simulation, live optical scopes, CinemaDNG recording, and motion-control sequences.\n\n${AppUpdateChecker.GITHUB_PAGES_URL}"
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Halide — Android RAW Film Camera")
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(sendIntent, "Share Halide"))
+                    }.onFailure {
+                        viewModel.uiMessage.value = "No app available to share link"
+                    }
+                },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0xFF262A31)),
+            )
+            GeneralActionRow(
+                icon = MFilmIcons.Info,
+                iconTint = K1000EngravedWhite,
+                title = "Replay Camera Guide",
+                subtitle = "Walk through the 4-step viewfinder & controls tour again",
+                trailingBadge = null,
+                onClick = onReplayGuide,
             )
         }
 

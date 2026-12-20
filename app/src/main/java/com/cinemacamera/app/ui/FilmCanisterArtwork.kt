@@ -88,54 +88,30 @@ fun FilmCanisterArtwork(
         val leaderTop = bodyTop + capH * 1.15f
         val leaderBottom = bodyTop + bodyH - capH * 1.25f
 
-        // 3dp golden-yellow luminous shadow tightly hugging the canister silhouette
+        // Crisp 3px golden-yellow drop shadow hugging the canister silhouette (no ambient glow circle)
         if (selectedGlow) {
-            val glowColor = K1000GoldenYellow
-            val spread3 = 3.dp.toPx()
-            val outerBloom = 10.dp.toPx()
-
-            // Soft radial ambient aura behind canister
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        glowColor.copy(alpha = 0.42f),
-                        glowColor.copy(alpha = 0.16f),
-                        Color.Transparent,
-                    ),
-                    center = Offset(cx, bodyTop + bodyH * 0.5f),
-                    radius = maxOf(bodyW, bodyH) * 0.78f,
-                ),
-                topLeft = Offset(cx - bodyW * 0.88f, bodyTop - outerBloom),
-                size = Size(bodyW * 1.76f, bodyH + outerBloom * 2f),
-            )
-
-            // Crisp layered 3dp gold shadow directly behind body + spindle + leader
-            listOf(
-                outerBloom * 0.72f to 0.18f,
-                spread3 * 1.65f to 0.34f,
-                spread3 to 0.72f,
-            ).forEach { (pad, alpha) ->
-                if (showLeader && !compact) {
-                    drawRoundRect(
-                        color = glowColor.copy(alpha = alpha * 0.6f),
-                        topLeft = Offset(leaderLeft - pad * 0.6f, leaderTop - pad * 0.5f),
-                        size = Size(leaderW + pad * 1.2f, (leaderBottom - leaderTop) + pad),
-                        cornerRadius = CornerRadius(4.dp.toPx() + pad, 4.dp.toPx() + pad),
-                    )
-                }
+            val shadowColor = K1000GoldenYellow
+            val shadowOffset = 3f
+            if (showLeader && !compact) {
                 drawRoundRect(
-                    color = glowColor.copy(alpha = alpha),
-                    topLeft = Offset(bodyLeft - pad, bodyTop - pad),
-                    size = Size(bodyW + pad * 2f, bodyH + pad * 2f),
-                    cornerRadius = CornerRadius(5.dp.toPx() + pad * 0.5f, 5.dp.toPx() + pad * 0.5f),
-                )
-                drawRoundRect(
-                    color = glowColor.copy(alpha = alpha * 0.85f),
-                    topLeft = Offset(cx - spindleW * 0.5f - pad * 0.5f, spindleTop - pad * 0.5f),
-                    size = Size(spindleW + pad, spindleH + pad),
-                    cornerRadius = CornerRadius(2.dp.toPx() + pad * 0.5f, 2.dp.toPx() + pad * 0.5f),
+                    color = shadowColor.copy(alpha = 0.90f),
+                    topLeft = Offset(leaderLeft + shadowOffset, leaderTop + shadowOffset),
+                    size = Size(leaderW, leaderBottom - leaderTop),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                 )
             }
+            drawRoundRect(
+                color = shadowColor.copy(alpha = 0.95f),
+                topLeft = Offset(bodyLeft + shadowOffset, bodyTop + shadowOffset),
+                size = Size(bodyW, bodyH),
+                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+            )
+            drawRoundRect(
+                color = shadowColor.copy(alpha = 0.90f),
+                topLeft = Offset(cx - spindleW * 0.5f + shadowOffset, spindleTop + shadowOffset),
+                size = Size(spindleW, spindleH),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            )
         }
 
         // Emerging 35mm perforated film leader tongue on the left side
@@ -654,39 +630,28 @@ fun StockFilmCanisterIcon(
     selectedGlow: Boolean = false,
     tint: Color = if (selectedGlow) K1000GoldenYellow else Color(0xFFCFD4DC),
     iconSize: Dp = 44.dp,
+    isCustomLut: Boolean = false,
 ) {
     Box(
-        modifier = modifier.semantics { contentDescription = "Stock film canister" },
+        modifier = modifier.semantics { contentDescription = if (isCustomLut) "Custom LUT canister" else "Stock film canister" },
         contentAlignment = Alignment.Center,
     ) {
-        if (selectedGlow) {
+        if (selectedGlow && !isCustomLut) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val spread = 3.dp.toPx()
-                val cw = size.width * 0.46f
-                val ch = size.height * 0.70f
+                val cw = size.width * 0.44f
+                val ch = size.height * 0.68f
                 val left = (size.width - cw) * 0.5f
                 val top = (size.height - ch) * 0.5f
-                drawOval(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            K1000GoldenYellow.copy(alpha = 0.40f),
-                            K1000GoldenYellow.copy(alpha = 0.14f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(size.width * 0.5f, size.height * 0.5f),
-                        radius = maxOf(cw, ch) * 0.85f,
-                    ),
-                )
                 drawRoundRect(
-                    color = K1000GoldenYellow.copy(alpha = 0.42f),
-                    topLeft = Offset(left - spread, top - spread),
-                    size = Size(cw + spread * 2f, ch + spread * 2f),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                    color = K1000GoldenYellow.copy(alpha = 0.82f),
+                    topLeft = Offset(left + 3f, top + 3f),
+                    size = Size(cw, ch),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                 )
             }
         }
         Icon(
-            imageVector = MFilmIcons.FilmCanisterOutline,
+            imageVector = if (isCustomLut) MFilmIcons.FilmCanisterThin else MFilmIcons.FilmCanisterOutline,
             contentDescription = null,
             tint = tint,
             modifier = Modifier

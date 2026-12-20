@@ -370,14 +370,7 @@ fun FilmShelfSheet(
             }
         }
     }
-    var liveViewMode by remember { mutableStateOf(isCameraLive) }
-    var userChoseSample by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(isCameraLive) {
-        if (isCameraLive && !userChoseSample) {
-            liveViewMode = true
-        }
-    }
-    val showLive = liveViewMode && isCameraLive
+    val showLive = isCameraLive
     val settings by viewModel.engine.settings.collectAsState()
     val engineState by viewModel.engine.state.collectAsState()
     val previewRotDeg by viewModel.previewRotationDeg.collectAsState()
@@ -582,7 +575,6 @@ fun FilmShelfSheet(
 
     val surfaceDark = Color(0xFF0C0D0F)
     val topBarBg = Color(0xFF141517)
-    val deckBg = Color(0xFF0A0B0D)
     val hairline = Color(0xFF262A30)
 
     Box(
@@ -630,62 +622,9 @@ fun FilmShelfSheet(
                 }
 
                 val pillShape = RoundedCornerShape(999.dp)
+                // IMPORT pill launching Android system file picker for .cube LUTs
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // LIVE / SAMPLE preview source toggle
-                    Row(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(pillShape)
-                            .background(if (showLive) Color(0xFF221E12) else Color(0xFF1A1B1E))
-                            .border(
-                                1.dp,
-                                if (showLive) K1000GoldenYellow else Color(0xFF3E434B),
-                                pillShape,
-                            )
-                            .clickable(
-                                enabled = isCameraLive,
-                                role = Role.Button,
-                            ) {
-                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                val next = !liveViewMode
-                                liveViewMode = next
-                                userChoseSample = !next
-                            }
-                            .padding(horizontal = 11.dp)
-                            .semantics {
-                                contentDescription = if (showLive) {
-                                    "Live camera preview active. Switch to sample photo"
-                                } else {
-                                    "Sample photo preview active. Switch to live camera"
-                                }
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(if (showLive) K1000GoldenYellow else Color(0xFF6B7078)),
-                        )
-                        androidx.compose.material3.Text(
-                            text = if (showLive) "LIVE" else "SAMPLE",
-                            color = if (showLive) K1000GoldenYellow else Color(0xFFB3B8C2),
-                            fontSize = 10.5.sp,
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.7.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-
-                    // IMPORT pill launching Android system file picker for .cube LUTs
-                    Row(
-                        modifier = Modifier
+                    modifier = Modifier
                             .height(34.dp)
                             .clip(pillShape)
                             .background(Color(0xFF1A1B1E))
@@ -715,7 +654,6 @@ fun FilmShelfSheet(
                             maxLines = 1,
                             softWrap = false,
                         )
-                    }
                 }
             }
             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(hairline))
@@ -854,11 +792,17 @@ fun FilmShelfSheet(
                 }
             }
 
-            // BOTTOM DECK: Canister Carousel | Dots | Title & Subtitle | Action Pills | Tabs
+            // BOTTOM DECK: Black-to-transparent gradient (black at bottom, completely transparent at top)
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(deckBg)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.38f to Color(0xB8000000),
+                            1f to Color.Black,
+                        ),
+                    )
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     ),
@@ -978,6 +922,7 @@ fun FilmShelfSheet(
                                                 selectedGlow = isCentered,
                                                 tint = if (isCentered) K1000GoldenYellow else Color(0xFFBDC2CA),
                                                 iconSize = if (isLandscape) 48.dp else 58.dp,
+                                                isCustomLut = entry is ShelfEntry.CustomLut,
                                                 modifier = Modifier.fillMaxWidth().height(if (isLandscape) 84.dp else 104.dp),
                                             )
                                         }
@@ -1159,38 +1104,40 @@ fun FilmShelfSheet(
                             }
                         }
 
-                        // DETAILS ^ pill button opening Film Details bottom sheet
-                        Row(
-                            modifier = Modifier
-                                .height(36.dp)
-                                .clip(actionShape)
-                                .background(Color(0xFF141518))
-                                .border(1.dp, K1000GoldenYellow, actionShape)
-                                .clickable(role = Role.Button) {
-                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                    detailsEntry = activeEntry
-                                }
-                                .padding(horizontal = 18.dp)
-                                .semantics { contentDescription = "Open film details" },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            androidx.compose.material3.Text(
-                                text = "DETAILS",
-                                color = K1000GoldenYellow,
-                                fontSize = 10.5.sp,
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                            Icon(
-                                imageVector = MFilmIcons.ChevronUp,
-                                contentDescription = null,
-                                tint = K1000GoldenYellow,
-                                modifier = Modifier.size(13.dp),
-                            )
+                        // DETAILS ^ pill button (hidden for Custom LUT entries)
+                        if (activeEntry !is ShelfEntry.CustomLut) {
+                            Row(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(actionShape)
+                                    .background(Color(0xFF141518))
+                                    .border(1.dp, K1000GoldenYellow, actionShape)
+                                    .clickable(role = Role.Button) {
+                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        detailsEntry = activeEntry
+                                    }
+                                    .padding(horizontal = 18.dp)
+                                    .semantics { contentDescription = "Open film details" },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                androidx.compose.material3.Text(
+                                    text = "DETAILS",
+                                    color = K1000GoldenYellow,
+                                    fontSize = 10.5.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.7.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Icon(
+                                    imageVector = MFilmIcons.ChevronUp,
+                                    contentDescription = null,
+                                    tint = K1000GoldenYellow,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1455,6 +1402,7 @@ private fun FilmDetailsBottomSheet(
                     selectedGlow = false,
                     tint = K1000GoldenYellow,
                     iconSize = 30.dp,
+                    isCustomLut = entry is ShelfEntry.CustomLut,
                     modifier = Modifier.size(width = 40.dp, height = 46.dp),
                 )
             }

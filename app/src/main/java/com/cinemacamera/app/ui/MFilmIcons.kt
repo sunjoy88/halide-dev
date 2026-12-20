@@ -27,12 +27,13 @@ object MFilmIcons {
     ).apply(block).build()
 
     private inline fun ImageVector.Builder.strokePath(
+        strokeWidth: Float = 1.85f,
         pathData: PathBuilder.() -> Unit,
     ) {
         path(
             fill = null,
             stroke = SolidColor(Color.White),
-            strokeLineWidth = 1.85f,
+            strokeLineWidth = strokeWidth,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
             pathBuilder = pathData,
@@ -950,6 +951,72 @@ object MFilmIcons {
             }
             fillPath {
                 circle(12f, 16.8f, 1.3f)
+            }
+        }
+    }
+
+    /** Thin-line 35mm film canister icon for custom .cube LUT entries */
+    val FilmCanisterThin: ImageVector by lazy {
+        strokeIcon("FilmCanisterThin") {
+            strokePath(strokeWidth = 0.9f) {
+                // Top center spool spindle knob
+                roundedRect(9.5f, 2f, 5f, 2.2f, 0.8f)
+                // Main cylindrical canister body
+                roundedRect(5f, 4.2f, 11.5f, 17.3f, 1.4f)
+                // Top and bottom crimp cap lines
+                moveTo(5f, 7.2f)
+                lineTo(16.5f, 7.2f)
+                moveTo(5f, 18.6f)
+                lineTo(16.5f, 18.6f)
+                // Right-side velvet slot & emerging film leader tongue
+                moveTo(16.5f, 9f)
+                lineTo(20.5f, 9f)
+                lineTo(20.5f, 14.5f)
+                lineTo(18.5f, 16.5f)
+                lineTo(16.5f, 16.5f)
+                // Subtle label lines inside canister
+                moveTo(8f, 11f)
+                lineTo(13.5f, 11f)
+                moveTo(8f, 14f)
+                lineTo(12f, 14f)
+            }
+        }
+    }
+
+    /** Minimal selfie portrait line icon indicating the front-facing camera */
+    val SelfieCameraLine: ImageVector by lazy {
+        strokeIcon("SelfieCameraLine") {
+            strokePath(strokeWidth = 1.65f) {
+                // Outer frame / rounded viewfinder corners
+                roundedRect(4f, 3.5f, 16f, 17f, 3.5f)
+                // Portrait head
+                circle(12f, 10f, 2.8f)
+                // Shoulders arc
+                moveTo(7.3f, 17.8f)
+                arcTo(5.2f, 4.6f, 0f, false, true, 16.7f, 17.8f)
+            }
+        }
+    }
+
+    /** Minimal classic camera body line icon indicating the rear-facing camera */
+    val RearCameraLine: ImageVector by lazy {
+        strokeIcon("RearCameraLine") {
+            strokePath(strokeWidth = 1.65f) {
+                moveTo(3.5f, 8.2f)
+                arcTo(2f, 2f, 0f, false, true, 5.5f, 6.2f)
+                lineTo(8.1f, 6.2f)
+                lineTo(9.6f, 4.2f)
+                lineTo(14.4f, 4.2f)
+                lineTo(15.9f, 6.2f)
+                lineTo(18.5f, 6.2f)
+                arcTo(2f, 2f, 0f, false, true, 20.5f, 8.2f)
+                lineTo(20.5f, 17.5f)
+                arcTo(2f, 2f, 0f, false, true, 18.5f, 19.5f)
+                lineTo(5.5f, 19.5f)
+                arcTo(2f, 2f, 0f, false, true, 3.5f, 17.5f)
+                close()
+                // Center lens element
+                circle(12f, 12.8f, 3.5f)
             }
         }
     }

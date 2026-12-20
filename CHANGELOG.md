@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.2.8 — Coach Marks, Gradient Deck, Dolly Shortcut, Landscape Scopes & R8 Shrinking
+
+### Features Added
+- **First-Launch Coach Marks**: Added a skippable 4-step tour introducing the top bar, Film Stock Explorer, format/mode/camera row, and zoom/shutter controls, with **Replay Camera Guide** in `Settings -> General`.
+- **Share Halide**: Added a **Share Halide** row in `Settings -> General` launching the Android Share Sheet with the GitHub Pages link and short description for WhatsApp, Facebook, Instagram, Telegram, and other apps.
+- **Video-Mode Dolly Shortcut**: Replaced `A / B / PULL` focus-pull buttons with a single **DOLLY / STOP** toggle plus a small gear icon that opens `Settings -> Studio` (Moves) directly.
+
+### UX Improvements
+- **Black-to-Transparent Deck Gradients**: Switched both the main bottom deck below the telemetry strip and the Film Stock Explorer bottom controls to a black-to-completely-transparent vertical gradient.
+- **Cleaner Full Film Stock Explorer**: Removed the ambient glowing circle behind selected stocks in favor of a crisp `3px` gold drop shadow, removed the top `LIVE` toggle label, and opened the full explorer directly from the main film canister button.
+- **Refined Custom LUT Canister**: Reduced line-icon thickness for custom LUTs, removed the yellow background rectangle, and hid the `Details` button on custom LUT entries.
+- **Centered Mode Row & Circular Buttons**: Made the file format picker (`JPG / RAW / R+J`) a circular button matching the front/rear camera toggle, replaced the camera switch icon with distinct selfie and rear-camera line icons, centered both alongside `PHOTO / VIDEO`, and refined zoom pill padding/spacing.
+- **Landscape Telemetry & Scopes**: Removed `STAB` and `AF-C` badges from the telemetry strip, eliminated mid-air rotation animation (hiding cleanly during transition), extended the strip to the full viewfinder length in landscape, and placed the landscape-oriented waveform monitor and audio meter on opposite sides of the frame.
+
+### Size & Performance
+- **Dead Code Cleanup & R8 Shrinking**: Removed the unused inline film drawer (`K1000InlineFilmDrawer`) and legacy focus-pull button components, and enabled `isMinifyEnabled = true` and `isShrinkResources = true` with tailored ProGuard rules in `app/proguard-rules.pro`.
+
 ## v0.2.7 — Top-Aligned Viewfinder, Borderless Deck, Preferences Backup & Direct Overview
 
 ### Features Added

@@ -18,6 +18,37 @@ data class ReleaseNoteSection(
 object ReleaseNotesRegistry {
     val entries: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            version = "v0.2.8",
+            title = "Coach Marks, Gradient Deck, Dolly Shortcut, Landscape Scopes & R8 Shrinking",
+            sections = listOf(
+                ReleaseNoteSection(
+                    heading = "Features Added",
+                    items = listOf(
+                        "First-launch 4-step interactive coach marks tour with Skip on every step and Replay Camera Guide inside Settings -> General.",
+                        "Share Halide action in Settings -> General using the Android Share Sheet to share the GitHub page and short app overview via WhatsApp, Facebook, Instagram, Telegram, and more.",
+                        "Single video-mode Dolly toggle (starts/stops the active move) paired with a gear icon that opens Settings -> Studio Moves directly.",
+                    ),
+                ),
+                ReleaseNoteSection(
+                    heading = "UX Improvements",
+                    items = listOf(
+                        "Black-to-transparent vertical gradients on the main camera bottom deck and full Film Stock Explorer bottom controls.",
+                        "Film canister button now opens the full Film Stock Explorer directly; removed the LIVE label and replaced the glowing halo behind selected stocks with a crisp 3px gold drop shadow.",
+                        "Custom LUT film canister icon uses a thinner line stroke with no yellow background rectangle, and hides the Details button.",
+                        "Circular JPG/RAW/RAW+JPG format picker and circular selfie/rear line-icon camera switch centered on the same row as PHOTO/VIDEO, with tighter outer padding and wider spacing on zoom stops.",
+                        "Removed STAB and AF-C labels from the telemetry strip, replaced mid-air rotation animation with a clean hide/show transition, and stretched the strip across the full viewfinder length in landscape.",
+                        "Oriented the waveform monitor and audio meter to landscape and placed them on opposite sides of the frame instead of stacking them.",
+                    ),
+                ),
+                ReleaseNoteSection(
+                    heading = "Size & Performance",
+                    items = listOf(
+                        "Removed unused quick film drawer and legacy focus-pull button components (700+ lines of dead UI code) and enabled R8 minification & resource shrinking for release builds.",
+                    ),
+                ),
+            ),
+        ),
+        ReleaseNoteEntry(
             version = "v0.2.7",
             title = "Top-Aligned Viewfinder, Borderless Deck, Preferences Backup & Direct Overview",
             sections = listOf(
