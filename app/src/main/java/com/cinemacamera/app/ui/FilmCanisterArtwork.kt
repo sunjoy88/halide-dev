@@ -636,20 +636,6 @@ fun StockFilmCanisterIcon(
         modifier = modifier.semantics { contentDescription = if (isCustomLut) "Custom LUT canister" else "Stock film canister" },
         contentAlignment = Alignment.Center,
     ) {
-        if (selectedGlow && !isCustomLut) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cw = size.width * 0.44f
-                val ch = size.height * 0.68f
-                val left = (size.width - cw) * 0.5f
-                val top = (size.height - ch) * 0.5f
-                drawRoundRect(
-                    color = K1000GoldenYellow.copy(alpha = 0.82f),
-                    topLeft = Offset(left + 3f, top + 3f),
-                    size = Size(cw, ch),
-                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                )
-            }
-        }
         Icon(
             imageVector = if (isCustomLut) MFilmIcons.FilmCanisterThin else MFilmIcons.FilmCanisterOutline,
             contentDescription = null,

@@ -18,6 +18,40 @@ data class ReleaseNoteSection(
 object ReleaseNotesRegistry {
     val entries: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            version = "v0.2.9",
+            title = "Spotlight Coach Marks, Video Format Toggle, Dolly Sheet, Landscape Scopes & Documents Backup",
+            sections = listOf(
+                ReleaseNoteSection(
+                    heading = "Features Added",
+                    items = listOf(
+                        "Spotlight coach marks now cut out and highlight the exact UI element being introduced (top bar, film canister, format/zoom/camera row, and mode/shutter controls) with a warm-amber frame.",
+                        "Video mode now replaces the still picture quality picker with a circular MP4 / CinemaDNG format selector.",
+                        "Video-mode Dolly gear icon opens an in-viewfinder configuration bottom sheet with start/end zoom, duration, ease curve, Save, and Save & Run (defaulting to 1.0x -> 3.0x over 6.0s).",
+                        "Dolly Zoom prompts you to double-tap a subject to lock AF when unlocked and smoothly hands off across optical sensors while keeping the locked focus distance (stays on the active sensor while recording).",
+                        "Film Stock Explorer adds a centered USE FILM pill between FAVORITE and DETAILS (12dp spacing) that applies the selected stock and returns straight to the shutter screen.",
+                    ),
+                ),
+                ReleaseNoteSection(
+                    heading = "Issues Fixed",
+                    items = listOf(
+                        "Moved automatic preferences backup and restore from DCIM/Halide/Preferences to Documents/Halide/Preferences (with legacy read fallback) so Android 13+ Scoped Storage allows saving halide_preferences.json reliably.",
+                        "Fixed missing telemetry strip in true landscape mode by keeping horizontal orientation instead of applying sideways rotation, and replaced offscreen translation with layout-swapped rotation when portrait-locked.",
+                        "Fixed Dolly Zoom parameter persistence from Studio Moves settings so saved values survive app restarts and run reliably from the viewfinder shortcut.",
+                    ),
+                ),
+                ReleaseNoteSection(
+                    heading = "UX Improvements",
+                    items = listOf(
+                        "Reordered bottom deck so Row 1 holds left-aligned format, centered zoom selector, and right-aligned camera switch, with centered PHOTO/VIDEO directly below at the same 38dp height.",
+                        "Made the telemetry strip background transparent with subtle text shadow and even spacing above the control deck.",
+                        "Positioned the waveform monitor and audio meter side by side in the top-left corner in landscape.",
+                        "Removed the yellow background rectangle behind selected film stocks in Film Stock Explorer and redesigned bottom category tabs as wider 48dp scrollable rounded pills.",
+                        "Release notes and changelog are now collapsed by default inside Settings -> General.",
+                    ),
+                ),
+            ),
+        ),
+        ReleaseNoteEntry(
             version = "v0.2.8",
             title = "Coach Marks, Gradient Deck, Dolly Shortcut, Landscape Scopes & R8 Shrinking",
             sections = listOf(

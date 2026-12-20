@@ -82,6 +82,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -100,6 +102,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -116,6 +119,7 @@ import com.cinemacamera.domain.FilmStock
 import com.cinemacamera.domain.FocusPointState
 import com.cinemacamera.domain.LiveExposureReadout
 import com.cinemacamera.domain.LogProfile
+import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.SensorInfo
 import com.cinemacamera.domain.StillCaptureFormat
 import java.util.Locale
@@ -352,6 +356,7 @@ fun K1000PrimeLensPill(
 
     RecessedGaugeWell(
         modifier = modifier
+            .height(if (compact) 34.dp else 38.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(marks, minZ, maxZ, widthPx) {
                 detectHorizontalDragGestures(
@@ -395,11 +400,13 @@ fun K1000PrimeLensPill(
         borderColor = Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.padding(
-                horizontal = if (compact) 4.dp else 6.dp,
-                vertical = 3.dp,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(
+                    horizontal = if (compact) 4.dp else 5.dp,
+                    vertical = 3.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             marks.forEachIndexed { idx, (zoomMark, mm, opticalStop) ->
@@ -411,7 +418,7 @@ fun K1000PrimeLensPill(
                 }
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 32.dp)
+                        .fillMaxHeight()
                         .clip(RoundedCornerShape(999.dp))
                         .background(if (isAct) K1000WarmAmber else Color.Transparent)
                         .clickable(role = Role.Button) {
@@ -419,8 +426,7 @@ fun K1000PrimeLensPill(
                             if (opticalStop != null) onSelectOpticalStop(opticalStop) else latestOnCommit(zoomMark)
                         }
                         .padding(
-                            horizontal = if (isAct) (if (compact) 7.dp else 10.dp) else (if (compact) 5.dp else 8.dp),
-                            vertical = 6.dp,
+                            horizontal = if (isAct) (if (compact) 7.dp else 10.dp) else (if (compact) 5.dp else 7.dp),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -540,6 +546,137 @@ fun K1000StillFormatButton(
                                 Text(
                                     text = if (!enabled) "RAW sensor required" else format.subtitle,
                                     color = K1000MutedInk.copy(alpha = if (enabled) 0.85f else 0.45f),
+                                    fontSize = 9.sp,
+                                    fontFamily = JetBrainsMono,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = MFilmIcons.Check,
+                                    contentDescription = null,
+                                    tint = K1000GoldenYellow,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact video-format button positioned on the left side of the zoom row in Video mode.
+ * Displays `MP4` or `DNG` (CinemaDNG) and opens a 2-choice popover.
+ */
+@Composable
+fun K1000VideoFormatButton(
+    selectedMode: OutputMode,
+    isRawSupported: Boolean,
+    enabled: Boolean = true,
+    onSelectMode: (OutputMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    var expanded by remember { mutableStateOf(false) }
+    val effectiveMode = if (isRawSupported) selectedMode else OutputMode.VIDEO
+    val highlighted = expanded || effectiveMode == OutputMode.CINEMA_DNG
+    val shortLabel = if (effectiveMode == OutputMode.CINEMA_DNG) "DNG" else "MP4"
+    val density = LocalDensity.current
+    val popupOffsetY = with(density) { (-124).dp.roundToPx() }
+    val options = listOf(
+        Triple(OutputMode.VIDEO, "MP4", "Encoded video file"),
+        Triple(OutputMode.CINEMA_DNG, "CinemaDNG", "Uncompressed RAW frames"),
+    )
+
+    Box(modifier = modifier) {
+        RecessedGaugeWell(
+            modifier = Modifier
+                .size(38.dp)
+                .clickable(enabled = enabled, role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    expanded = !expanded
+                }
+                .semantics {
+                    contentDescription = "Video format $shortLabel. Tap to choose MP4 or CinemaDNG."
+                },
+            radius = 999.dp,
+            borderColor = Color.Transparent,
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = shortLabel,
+                    color = when {
+                        !enabled -> K1000MutedInk.copy(alpha = 0.45f)
+                        highlighted -> K1000GoldenYellow
+                        else -> K1000EngravedWhite
+                    },
+                    fontSize = 9.5.sp,
+                    fontFamily = JetBrainsMono,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+
+        if (expanded) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, popupOffsetY),
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(214.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xEB101215))
+                        .border(1.dp, K1000Outline.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    options.forEach { (mode, label, subtitle) ->
+                        val choiceEnabled = isRawSupported || mode == OutputMode.VIDEO
+                        val selected = effectiveMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    if (selected) K1000GoldenYellow.copy(alpha = 0.16f) else Color.Transparent,
+                                )
+                                .clickable(enabled = choiceEnabled, role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectMode(mode)
+                                    expanded = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = label,
+                                    color = when {
+                                        selected -> K1000GoldenYellow
+                                        !choiceEnabled -> K1000MutedInk.copy(alpha = 0.45f)
+                                        else -> K1000EngravedWhite
+                                    },
+                                    fontSize = 11.sp,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = if (!choiceEnabled) "RAW sensor required" else subtitle,
+                                    color = K1000MutedInk.copy(alpha = if (choiceEnabled) 0.85f else 0.45f),
                                     fontSize = 9.sp,
                                     fontFamily = JetBrainsMono,
                                     maxLines = 1,
@@ -1060,21 +1197,24 @@ fun K1000CaptureModePill(
 ) {
     val isVideo = captureMode == CaptureMode.VIDEO
     RecessedGaugeWell(
-        modifier = modifier,
+        modifier = modifier.height(if (compact) 34.dp else 38.dp),
         radius = 999.dp,
         borderColor = Color.Transparent,
     ) {
         Row(
-            modifier = Modifier.padding(3.dp),
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (!isVideo) K1000WarmAmber else Color.Transparent)
                     .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.PHOTO) }
-                    .padding(horizontal = if (compact) 8.dp else 13.dp, vertical = 4.dp),
+                    .padding(horizontal = if (compact) 8.dp else 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1088,10 +1228,11 @@ fun K1000CaptureModePill(
             }
             Box(
                 modifier = Modifier
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (isVideo) K1000SafelightRed else Color.Transparent)
                     .clickable(enabled = !isRecording, role = Role.Tab) { onSelect(CaptureMode.VIDEO) }
-                    .padding(horizontal = if (compact) 8.dp else 13.dp, vertical = 4.dp),
+                    .padding(horizontal = if (compact) 8.dp else 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1157,53 +1298,70 @@ fun K1000ViewfinderTelemetryStrip(
     LaunchedEffect(deviceOrientationDeg) {
         if (deviceOrientationDeg != settledOrientationDeg) {
             visible = false
-            delay(220L)
+            delay(180L)
             settledOrientationDeg = deviceOrientationDeg
             visible = true
         }
     }
-
-    if (!visible) return
-
-    val targetRotation = when (settledOrientationDeg) {
-        90 -> -90f
-        180 -> 180f
-        270 -> 90f
-        else -> 0f
-    }
+    val stripAlpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "telemetryAlpha",
+    )
     val isSideways = settledOrientationDeg == 90 || settledOrientationDeg == 270
-    var barSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val edgeShiftPx = if (isSideways && barSize.width > barSize.height) {
-        val halfDiff = (barSize.width - barSize.height) / 2f
-        if (settledOrientationDeg == 90) halfDiff else -halfDiff
-    } else {
-        0f
+    val telemetryShadow = remember {
+        Shadow(
+            color = Color(0xCC000000),
+            offset = Offset(0f, 1f),
+            blurRadius = 5f,
+        )
     }
 
     Box(
         modifier = modifier
             .then(
-                if (isSideways && stripLengthDp > 0.dp) {
-                    Modifier.requiredWidth(stripLengthDp)
-                } else if (isSideways) {
-                    Modifier.wrapContentWidth(unbounded = true)
+                if (isSideways) {
+                    Modifier.layout { measurable, constraints ->
+                        val maxLen = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.maxWidth
+                        val minLen = if (stripLengthDp > 0.dp) {
+                            stripLengthDp.roundToPx().coerceAtMost(maxLen)
+                        } else {
+                            0
+                        }
+                        val placeable = measurable.measure(
+                            Constraints(
+                                minWidth = minLen,
+                                maxWidth = maxLen,
+                                minHeight = 0,
+                                maxHeight = constraints.maxWidth,
+                            ),
+                        )
+                        layout(placeable.height, placeable.width) {
+                            val x = (placeable.height - placeable.width) / 2
+                            val y = (placeable.width - placeable.height) / 2
+                            placeable.placeRelativeWithLayer(x, y) {
+                                rotationZ = if (settledOrientationDeg == 90) -90f else 90f
+                                alpha = stripAlpha
+                            }
+                        }
+                    }
                 } else {
-                    Modifier.fillMaxWidth()
+                    Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            rotationZ = if (settledOrientationDeg == 180) 180f else 0f
+                            alpha = stripAlpha
+                        }
                 },
             )
-            .onSizeChanged { barSize = it }
-            .graphicsLayer {
-                rotationZ = targetRotation
-                translationX = edgeShiftPx
-            }
-            .heightIn(min = 40.dp)
-            .background(Color(0x94000000)),
+            .heightIn(min = 32.dp)
+            .background(Color.Transparent),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1213,46 +1371,67 @@ fun K1000ViewfinderTelemetryStrip(
                 fontSize = 10.sp,
                 fontFamily = JetBrainsMono,
                 fontWeight = if (isCine && isRecording) FontWeight.Bold else FontWeight.Medium,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                style = TextStyle(fontFeatureSettings = "tnum", shadow = telemetryShadow),
                 maxLines = 1,
                 softWrap = false,
             )
-            Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+            Text(
+                text = "·",
+                color = K1000MutedInk,
+                fontSize = 10.sp,
+                style = TextStyle(shadow = telemetryShadow),
+            )
             Text(
                 text = if (isoVal > 0) "ISO $isoVal" else "ISO AUTO",
                 color = K1000WarmAmber,
                 fontSize = 10.sp,
                 fontFamily = JetBrainsMono,
                 fontWeight = FontWeight.SemiBold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                style = TextStyle(fontFeatureSettings = "tnum", shadow = telemetryShadow),
                 maxLines = 1,
                 softWrap = false,
             )
-            Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+            Text(
+                text = "·",
+                color = K1000MutedInk,
+                fontSize = 10.sp,
+                style = TextStyle(shadow = telemetryShadow),
+            )
             Text(
                 text = evStr,
                 color = if (abs(settings.filmPushEv) > 0.04f) K1000WarmAmber else K1000EngravedWhite,
                 fontSize = 10.sp,
                 fontFamily = JetBrainsMono,
                 fontWeight = FontWeight.Medium,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+                style = TextStyle(fontFeatureSettings = "tnum", shadow = telemetryShadow),
                 maxLines = 1,
                 softWrap = false,
             )
             if (settings.noiseReductionLevel != com.cinemacamera.domain.NoiseReductionLevel.OFF) {
-                Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+                Text(
+                    text = "·",
+                    color = K1000MutedInk,
+                    fontSize = 10.sp,
+                    style = TextStyle(shadow = telemetryShadow),
+                )
                 Text(
                     text = "NR ${settings.noiseReductionLevel.label}",
                     color = K1000WarmAmber,
                     fontSize = 10.sp,
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(shadow = telemetryShadow),
                     maxLines = 1,
                     softWrap = false,
                 )
             }
             if (!isRawActive) {
-                Text(text = "·", color = K1000MutedInk, fontSize = 10.sp)
+                Text(
+                    text = "·",
+                    color = K1000MutedInk,
+                    fontSize = 10.sp,
+                    style = TextStyle(shadow = telemetryShadow),
+                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))

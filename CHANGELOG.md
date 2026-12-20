@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.9 — Spotlight Coach Marks, Video Format Toggle, Dolly Sheet, Landscape Scopes & Documents Backup
+
+### Features Added
+- **Spotlight Coach Marks**: Highlighted each introduced UI area (`Top Bar`, `Film Canister`, `Format / Zoom / Camera` row, and `Mode Toggle / Shutter`) using real measured screen bounds with a transparent cutout and warm-amber outline.
+- **Video-Mode Format Selector (`MP4 / CinemaDNG`)**: Replaced the still quality picker with a circular `MP4 / DNG` selector when in `VIDEO` mode (disabling `CinemaDNG` on sensors without RAW support).
+- **In-Viewfinder Dolly Config Sheet**: Tapping the Dolly gear icon now opens a bottom sheet with start/end zoom, duration, easing curve, **Save**, and **Save & Run**, defaulting to `1.0x → 3.0x` over `6.0s`.
+- **AF-Lock Prompt & Multi-Sensor Dolly Zoom**: Prompts to double-tap a subject to lock AF when starting unlocked, preserves locked focus diopters across smooth optical sensor switches, and locks the current sensor while actively recording to protect the encoded stream.
+- **Film Stock Explorer `USE FILM` Button**: Added a centered `USE FILM` pill between `FAVORITE` and `DETAILS` (`12dp` spacing) that applies the stock and returns directly to the shutter screen.
+
+### Issues Fixed
+- **Preferences Backup Moved to `Documents/Halide/Preferences`**: Android 13+ Scoped Storage blocks writing `application/json` files inside `DCIM/`. Saving now targets `Documents/Halide/Preferences/halide_preferences.json`, with legacy read fallback from `DCIM/Halide/Preferences/`.
+- **Telemetry Strip Missing in Landscape**: Kept the telemetry strip horizontal in true landscape (`effectiveOrientationDeg = 0`) and switched portrait-locked sideways rendering to a layout-swapped rotation modifier so it always renders across the full viewfinder width.
+- **Dolly Settings Persistence**: Wired `Studio -> Moves` and the viewfinder Dolly sheet through `SettingsStore` so configured parameters persist and run reliably.
+
+### UX Improvements
+- **Reordered Bottom Deck & Matching Heights**: Placed format (left), zoom selector (center), and camera toggle (right) on Row 1, with `PHOTO / VIDEO` centered below at the same `38dp` height.
+- **Transparent Telemetry & Even Spacing**: Made the telemetry strip transparent with subtle text shadow and balanced breathing room above the deck.
+- **Top-Left Side-by-Side Landscape Scopes**: Placed the waveform monitor and audio meter side by side at the top-left corner in landscape.
+- **Film Stock Explorer Polish**: Removed the yellow rectangle behind selected stocks and redesigned bottom category tabs into wider `48dp` scrollable pill buttons to prevent mis-taps.
+- **Collapsed Release Notes**: Kept Release Notes and Changelog hidden by default inside `Settings -> General`.
+
 ## v0.2.8 — Coach Marks, Gradient Deck, Dolly Shortcut, Landscape Scopes & R8 Shrinking
 
 ### Features Added

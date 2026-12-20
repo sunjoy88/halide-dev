@@ -987,10 +987,12 @@ fun FilmShelfSheet(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Action Pills: FAVORITED/FAVORITE (or ACTIVE/APPLY) | DETAILS ^
+                    // Action Pills: FAVORITE | USE FILM | DETAILS ^ (centered with 12dp spacing)
                     Row(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val actionShape = RoundedCornerShape(999.dp)
@@ -1007,9 +1009,9 @@ fun FilmShelfSheet(
                                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                             viewModel.toggleFavoriteFilm(activeEntry.stock.key)
                                         }
-                                        .padding(horizontal = 18.dp),
+                                        .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(
                                         imageVector = if (isFav) MFilmIcons.StarFilled else MFilmIcons.StarOutline,
@@ -1020,10 +1022,44 @@ fun FilmShelfSheet(
                                     androidx.compose.material3.Text(
                                         text = if (isFav) "FAVORITED" else "FAVORITE",
                                         color = Color.White,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                         fontFamily = JetBrainsMono,
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.7.sp,
+                                        letterSpacing = 0.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+
+                                // USE FILM pill button between FAVORITE and DETAILS: applies stock and returns to shutter
+                                Row(
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .clip(actionShape)
+                                        .background(K1000GoldenYellow)
+                                        .clickable(role = Role.Button) {
+                                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            applyEntry(activeEntry)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 12.dp)
+                                        .semantics { contentDescription = "Use ${activeEntry.displayTitle()} and return to camera" },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = MFilmIcons.Check,
+                                        contentDescription = null,
+                                        tint = K1000OnWarmAmber,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    androidx.compose.material3.Text(
+                                        text = "USE FILM",
+                                        color = K1000OnWarmAmber,
+                                        fontSize = 10.sp,
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.6.sp,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -1116,7 +1152,7 @@ fun FilmShelfSheet(
                                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                         detailsEntry = activeEntry
                                     }
-                                    .padding(horizontal = 18.dp)
+                                    .padding(horizontal = 12.dp)
                                     .semantics { contentDescription = "Open film details" },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1124,10 +1160,10 @@ fun FilmShelfSheet(
                                 androidx.compose.material3.Text(
                                     text = "DETAILS",
                                     color = K1000GoldenYellow,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 10.sp,
                                     fontFamily = JetBrainsMono,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.7.sp,
+                                    letterSpacing = 0.5.sp,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -1209,29 +1245,36 @@ fun FilmShelfSheet(
                     }
                 }
 
-                // Bottom Flat Underlined Category Tab Row + Search Icon
+                // Bottom Wider 48dp Scrollable Pill Category Tabs + Search Icon
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 6.dp),
+                        .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LazyRow(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         contentPadding = PaddingValues(horizontal = 4.dp),
                     ) {
                         items(SHELF_TABS) { cat ->
                             val isAct = !(searchOpen && searchQuery.isNotBlank()) && selectedCategory == cat
-                            androidx.compose.foundation.layout.Column(
+                            val pillShape = RoundedCornerShape(999.dp)
+                            Box(
                                 modifier = Modifier
-                                    .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-                                    .clickable(
-                                        indication = null,
-                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                        role = Role.Tab,
-                                    ) {
+                                    .height(48.dp)
+                                    .clip(pillShape)
+                                    .background(
+                                        if (isAct) K1000GoldenYellow else Color(0xFF1A1C21),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isAct) K1000GoldenYellow else Color(0xFF32363E),
+                                        shape = pillShape,
+                                    )
+                                    .clickable(role = Role.Tab) {
                                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                         if (searchOpen) {
                                             searchQuery = ""
@@ -1239,25 +1282,18 @@ fun FilmShelfSheet(
                                         }
                                         selectedCategory = cat
                                     }
-                                    .padding(top = 12.dp, bottom = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 androidx.compose.material3.Text(
                                     text = shelfTabLabel(cat),
-                                    color = if (isAct) K1000GoldenYellow else Color(0xFFA0A5AE),
-                                    fontSize = 10.sp,
+                                    color = if (isAct) K1000OnWarmAmber else Color(0xFFD5D9DF),
+                                    fontSize = 11.sp,
                                     fontFamily = JetBrainsMono,
                                     fontWeight = if (isAct) FontWeight.Bold else FontWeight.Medium,
                                     letterSpacing = 0.6.sp,
                                     maxLines = 1,
                                     softWrap = false,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(if (isAct) K1000GoldenYellow else Color.Transparent),
                                 )
                             }
                         }
@@ -1265,8 +1301,14 @@ fun FilmShelfSheet(
 
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color(0xFF1A1C21))
+                            .border(
+                                width = 1.dp,
+                                color = if (searchOpen) K1000GoldenYellow else Color(0xFF32363E),
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                            )
                             .clickable(role = Role.Button) {
                                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 if (searchOpen) {
@@ -1283,7 +1325,7 @@ fun FilmShelfSheet(
                             imageVector = MFilmIcons.Search,
                             contentDescription = null,
                             tint = if (searchOpen) K1000GoldenYellow else Color.White,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }

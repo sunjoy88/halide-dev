@@ -25,6 +25,30 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.json.JSONObject
 
+enum class DollyEase(val label: String) {
+    LINEAR("LINEAR"),
+    EASE_IN("EASE IN"),
+    EASE_OUT("EASE OUT"),
+    EASE_IN_OUT("IN-OUT");
+
+    fun apply(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return when (this) {
+            LINEAR -> x
+            EASE_IN -> x * x
+            EASE_OUT -> 1f - (1f - x) * (1f - x)
+            EASE_IN_OUT -> x * x * (3f - 2f * x)
+        }
+    }
+}
+
+data class DollyConfig(
+    val fromZoom: Float = 1.0f,
+    val toZoom: Float = 3.0f,
+    val durationS: Float = 6.0f,
+    val ease: DollyEase = DollyEase.EASE_IN_OUT,
+)
+
 /**
  * Persists [CaptureSettings] across app restarts as a single JSON file — same
  * hand-rolled org.json style as [SequencesRepository]/[LutRepository], so
@@ -116,6 +140,34 @@ class SettingsStore @Inject constructor(
         return runCatching {
             JSONObject(file.readText()).optBoolean("coachMarksCompleted", false)
         }.getOrDefault(false)
+    }
+
+    fun saveDollyConfig(config: DollyConfig) {
+        val merged = readRawJson()
+        merged.put(
+            "dollyConfig",
+            JSONObject().apply {
+                put("fromZoom", config.fromZoom.toDouble())
+                put("toZoom", config.toZoom.toDouble())
+                put("durationS", config.durationS.toDouble())
+                put("ease", config.ease.name)
+            },
+        )
+        file.writeText(merged.toString(2))
+    }
+
+    fun loadDollyConfig(): DollyConfig {
+        if (!file.exists()) return DollyConfig()
+        return runCatching {
+            val o = JSONObject(file.readText()).optJSONObject("dollyConfig") ?: return DollyConfig()
+            val defaults = DollyConfig()
+            DollyConfig(
+                fromZoom = o.optDouble("fromZoom", defaults.fromZoom.toDouble()).toFloat().coerceIn(0.5f, 8.0f),
+                toZoom = o.optDouble("toZoom", defaults.toZoom.toDouble()).toFloat().coerceIn(0.5f, 8.0f),
+                durationS = o.optDouble("durationS", defaults.durationS.toDouble()).toFloat().coerceIn(0.5f, 30.0f),
+                ease = runCatching { DollyEase.valueOf(o.optString("ease")) }.getOrDefault(defaults.ease),
+            )
+        }.getOrDefault(DollyConfig())
     }
 
     private fun write(s: CaptureSettings): JSONObject = JSONObject().apply {

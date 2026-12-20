@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -171,6 +172,10 @@ class MainViewModel @Inject constructor(
     val filmStocks: List<FilmStock> get() = filmRepo.stocks
     val splashCompleted = MutableStateFlow(false)
     val coachMarksCompleted = MutableStateFlow(settingsStore.loadCoachMarksCompleted())
+    val dollyConfig = MutableStateFlow(settingsStore.loadDollyConfig())
+    val dollyRunning = MutableStateFlow(false)
+    val dollyAfPromptVisible = MutableStateFlow(false)
+    private var dollyJob: Job? = null
 
     fun markSplashCompleted() {
         splashCompleted.value = true
@@ -231,7 +236,12 @@ class MainViewModel @Inject constructor(
     val focusB = MutableStateFlow<Float?>(null)
 
     /** Hoisted MOVE panel state: survives the panel closing/reopening. */
-    val proMoves = ProMovesUiState()
+    val proMoves = ProMovesUiState().apply {
+        val cfg = dollyConfig.value
+        zoomFrom = cfg.fromZoom
+        zoomTo = cfg.toZoom
+        zoomDurationS = cfg.durationS
+    }
 
     /** Battery/thermal/storage HUD snapshot, polled every 5s. */
     val deviceHealth = MutableStateFlow(DeviceHealth())
@@ -1234,22 +1244,143 @@ class MainViewModel @Inject constructor(
 
     override fun armSequence(armed: Boolean) = engine.armSequence(armed)
 
-    fun toggleDollyMove() {
+    fun setOutputMode(mode: OutputMode) {
+        val active = engine.sensors.value.firstOrNull { it.id == engine.settings.value.sensorId }
+            ?: engine.sensors.value.firstOrNull()
+        val effective = if (mode == OutputMode.CINEMA_DNG && active?.supportsRaw == false) {
+            uiMessage.value = "CinemaDNG requires a RAW-capable sensor"
+            OutputMode.VIDEO
+        } else {
+            mode
+        }
+        updateSettings { it.copy(outputMode = effective) }
+    }
+
+    fun saveDollyConfig(config: DollyConfig) {
+        val normalized = config.copy(
+            fromZoom = config.fromZoom.coerceIn(0.5f, 8.0f),
+            toZoom = config.toZoom.coerceIn(0.5f, 8.0f),
+            durationS = config.durationS.coerceIn(0.5f, 30.0f),
+        )
+        dollyConfig.value = normalized
+        proMoves.zoomFrom = normalized.fromZoom
+        proMoves.zoomTo = normalized.toZoom
+        proMoves.zoomDurationS = normalized.durationS
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsStore.saveDollyConfig(normalized)
+        }
+        uiMessage.value = "Dolly saved (${"%.1f".format(normalized.fromZoom)}x → ${"%.1f".format(normalized.toZoom)}x · ${"%.1f".format(normalized.durationS)}s)"
+    }
+
+    fun dismissDollyAfPrompt() {
+        dollyAfPromptVisible.value = false
+    }
+
+    fun runDollyIgnoringAfLock() {
+        dollyAfPromptVisible.value = false
+        startDollyMoveInternal(dollyConfig.value)
+    }
+
+    fun runDollyMove(config: DollyConfig = dollyConfig.value, requireAfPrompt: Boolean = true) {
+        saveDollyConfig(config)
+        if (requireAfPrompt && !focusState.value.locked) {
+            dollyAfPromptVisible.value = true
+            return
+        }
+        dollyAfPromptVisible.value = false
+        startDollyMoveInternal(dollyConfig.value)
+    }
+
+    fun stopDollyMove() {
+        dollyJob?.cancel()
+        dollyJob = null
+        dollyRunning.value = false
         if (sequenceTransport.value == SequenceTransport.RUNNING) {
             stopSequence()
+        }
+    }
+
+    fun toggleDollyMove() {
+        if (dollyRunning.value || sequenceTransport.value == SequenceTransport.RUNNING) {
+            stopDollyMove()
             uiMessage.value = "Dolly move stopped"
             return
         }
-        val target = activeSequence.value ?: sequences.value.firstOrNull()
-        if (target == null) {
-            uiMessage.value = "No saved Dolly move — tap gear to create one"
+        if (!focusState.value.locked) {
+            dollyAfPromptVisible.value = true
             return
         }
-        if (activeSequence.value?.name != target.name) {
-            loadSequence(target)
+        startDollyMoveInternal(dollyConfig.value)
+    }
+
+    private fun startDollyMoveInternal(config: DollyConfig) {
+        dollyJob?.cancel()
+        zoomSwitchJob?.cancel()
+        val topo = zoomTopology.value
+        val startZ = config.fromZoom.coerceIn(topo.minZoom, topo.maxZoom)
+        val endZ = config.toZoom.coerceIn(topo.minZoom, topo.maxZoom)
+        val durationMs = (config.durationS * 1000f).toLong().coerceAtLeast(500L)
+        val lockedDiopters = focusState.value.takeIf { it.locked }?.focusDiopters?.takeIf { it >= 0f }
+
+        dollyRunning.value = true
+        uiMessage.value = "Dolly ${"%.1f".format(startZ)}x → ${"%.1f".format(endZ)}x (${"%.1f".format(durationMs / 1000f)}s)"
+
+        dollyJob = viewModelScope.launch {
+            try {
+                // Jump cleanly to start zoom (and switch sensor if needed when not recording)
+                val initialResolved = OpticalZoomMapper.resolveZoom(
+                    topo,
+                    startZ,
+                    lockedSensorId = if (isRecording.value) engine.settings.value.sensorId else null,
+                )
+                uiZoomRatio.value = startZ
+                displayEquivFocalMm.value = initialResolved.equivFocalMm
+                if (!isRecording.value && engine.settings.value.sensorId != initialResolved.targetSensorId) {
+                    val cur = engine.settings.value
+                    engine.setZoomRatio(initialResolved.sensorDigitalZoom)
+                    applyAndPersist(
+                        cur.copy(
+                            sensorId = initialResolved.targetSensorId,
+                            focusDiopters = lockedDiopters ?: cur.focusDiopters,
+                        ),
+                    )
+                } else {
+                    engine.setZoomRatio(initialResolved.sensorDigitalZoom)
+                }
+
+                val startNs = System.nanoTime()
+                while (isActive) {
+                    val rawT = ((System.nanoTime() - startNs) / 1_000_000.0 / durationMs).toFloat().coerceIn(0f, 1f)
+                    val easedT = config.ease.apply(rawT)
+                    val targetZ = startZ + (endZ - startZ) * easedT
+                    uiZoomRatio.value = targetZ
+
+                    val recLockedId = if (isRecording.value) engine.settings.value.sensorId else null
+                    val resolved = OpticalZoomMapper.resolveZoom(topo, targetZ, lockedSensorId = recLockedId)
+                    displayEquivFocalMm.value = resolved.equivFocalMm
+
+                    val cur = engine.settings.value
+                    if (resolved.targetSensorId != cur.sensorId && recLockedId == null) {
+                        // Smooth optical sensor handoff preserving locked AF subject focus distance
+                        engine.setZoomRatio(resolved.sensorDigitalZoom)
+                        engine.applySettings(
+                            cur.copy(
+                                sensorId = resolved.targetSensorId,
+                                focusDiopters = lockedDiopters ?: cur.focusDiopters,
+                            ),
+                        )
+                    } else {
+                        engine.setZoomRatio(resolved.sensorDigitalZoom)
+                    }
+
+                    if (rawT >= 1f) break
+                    delay(33L)
+                }
+            } finally {
+                dollyRunning.value = false
+                dollyJob = null
+            }
         }
-        playSequence()
-        uiMessage.value = "Playing Dolly move \"${target.name}\""
     }
 
     // --- Recording ---------------------------------------------------------

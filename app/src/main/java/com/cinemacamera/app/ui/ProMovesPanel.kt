@@ -73,23 +73,48 @@ fun MovesDeck(
 
     // --- DOLLY ZOOM --------------------------------------------------------
     SectionLabel("Dolly zoom")
+    val savedDolly by viewModel.dollyConfig.collectAsState()
     LabeledSlider(
-        label = "FROM ${"%.2f".format(moves.zoomFrom)}x", value = moves.zoomFrom,
-        valueRange = 1.0f..4.0f, onValueChange = { moves.zoomFrom = it }
+        label = "FROM ${"%.1f".format(moves.zoomFrom)}x", value = moves.zoomFrom,
+        valueRange = 0.5f..6.0f, onValueChange = { moves.zoomFrom = it }
     )
     LabeledSlider(
-        label = "TO ${"%.2f".format(moves.zoomTo)}x", value = moves.zoomTo,
-        valueRange = 1.0f..4.0f, onValueChange = { moves.zoomTo = it }
+        label = "TO ${"%.1f".format(moves.zoomTo)}x", value = moves.zoomTo,
+        valueRange = 0.5f..6.0f, onValueChange = { moves.zoomTo = it }
     )
     LabeledSlider(
         label = "DURATION ${"%.1f".format(moves.zoomDurationS)}s", value = moves.zoomDurationS,
-        valueRange = 0.5f..10.0f, onValueChange = { moves.zoomDurationS = it }
+        valueRange = 1.0f..15.0f, onValueChange = { moves.zoomDurationS = it }
     )
-    ActionButton(
-        text = "RUN",
-        onClick = { viewModel.runZoomRamp(moves.zoomFrom, moves.zoomTo, (moves.zoomDurationS * 1000).toLong()) },
-        modifier = Modifier.fillMaxWidth()
-    )
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ActionButton(
+            text = "SAVE",
+            onClick = {
+                viewModel.saveDollyConfig(
+                    savedDolly.copy(
+                        fromZoom = moves.zoomFrom,
+                        toZoom = moves.zoomTo,
+                        durationS = moves.zoomDurationS,
+                    ),
+                )
+            },
+            modifier = Modifier.weight(1f).padding(end = 6.dp),
+        )
+        ActionButton(
+            text = "RUN",
+            onClick = {
+                viewModel.runDollyMove(
+                    savedDolly.copy(
+                        fromZoom = moves.zoomFrom,
+                        toZoom = moves.zoomTo,
+                        durationS = moves.zoomDurationS,
+                    ),
+                    requireAfPrompt = false,
+                )
+            },
+            modifier = Modifier.weight(1f).padding(start = 6.dp),
+        )
+    }
 
     // --- EXPOSURE RAMP -----------------------------------------------------
     SectionLabel("Exposure ramp")

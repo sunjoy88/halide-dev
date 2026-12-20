@@ -728,7 +728,7 @@ private fun GeneralSettingsTab(
     val backupStatus by viewModel.backupStatus.collectAsState()
     val favorites by viewModel.filmFavorites.collectAsState()
     var showCredits by remember { mutableStateOf(false) }
-    var showReleaseNotes by remember { mutableStateOf(true) }
+    var showReleaseNotes by remember { mutableStateOf(false) }
 
     val restorePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),

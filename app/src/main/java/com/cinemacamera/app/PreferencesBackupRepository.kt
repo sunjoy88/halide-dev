@@ -53,12 +53,13 @@ sealed interface BackupReadResult {
 
 /**
  * Mirrors user preferences, slate info, and favorite/recent film stocks to
- * `DCIM/Halide/Preferences/halide_preferences.json` so user setups survive
+ * `Documents/Halide/Preferences/halide_preferences.json` so user setups survive
  * app upgrades and reinstalls.
  *
- * Uses MediaStore `Files` (`RELATIVE_PATH`) on API 29+ with a direct file
- * fallback and explicit SAF document-picker retry when Android scoped storage
- * restricts cross-install reads after a fresh reinstall.
+ * Android 11+ Scoped Storage blocks non-media MIME types (`application/json`)
+ * inside `DCIM/`, whereas `Documents/` permits JSON read/write through
+ * `MediaStore.Files` without extra permissions. Keeps a legacy `DCIM` read
+ * fallback and explicit SAF document-picker retry for cross-install recovery.
  */
 @Singleton
 class PreferencesBackupRepository @Inject constructor(
@@ -104,19 +105,25 @@ class PreferencesBackupRepository @Inject constructor(
 
     fun readBackup(): BackupReadResult {
         _status.value = PreferencesBackupStatus.Restoring
-        val result = when (val ms = readViaMediaStore()) {
+        val result = when (val ms = readViaMediaStore(RELATIVE_PATH)) {
             is BackupReadResult.Found -> ms
             is BackupReadResult.NeedsPermission -> {
-                when (val direct = readViaDirectFile()) {
+                when (val direct = readViaDirectFile(directBackupFile())) {
                     is BackupReadResult.Found -> direct
                     else -> ms
                 }
             }
             is BackupReadResult.NotFound, is BackupReadResult.Error -> {
-                when (val direct = readViaDirectFile()) {
+                when (val direct = readViaDirectFile(directBackupFile())) {
                     is BackupReadResult.Found -> direct
                     is BackupReadResult.NeedsPermission -> direct
-                    else -> ms
+                    else -> when (val legacyMs = readViaMediaStore(LEGACY_RELATIVE_PATH)) {
+                        is BackupReadResult.Found -> legacyMs
+                        else -> when (val legacyDirect = readViaDirectFile(legacyBackupFile())) {
+                            is BackupReadResult.Found -> legacyDirect
+                            else -> ms
+                        }
+                    }
                 }
             }
         }
@@ -231,7 +238,7 @@ class PreferencesBackupRepository @Inject constructor(
     private fun writeViaMediaStore(bytes: ByteArray): Boolean = runCatching {
         val resolver = context.contentResolver
         val collection = MediaStore.Files.getContentUri("external")
-        val existingUri = findMediaStoreUri()
+        val existingUri = findMediaStoreUri(RELATIVE_PATH)
         val targetUri = if (existingUri != null) {
             existingUri
         } else {
@@ -256,7 +263,7 @@ class PreferencesBackupRepository @Inject constructor(
         true
     }.getOrDefault(false)
 
-    private fun findMediaStoreUri(): Uri? = runCatching {
+    private fun findMediaStoreUri(relativePath: String): Uri? = runCatching {
         val resolver = context.contentResolver
         val collection = MediaStore.Files.getContentUri("external")
         val projection = arrayOf(
@@ -271,7 +278,7 @@ class PreferencesBackupRepository @Inject constructor(
             "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
         }
         val args = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            arrayOf(BACKUP_FILE_NAME, "$RELATIVE_PATH%")
+            arrayOf(BACKUP_FILE_NAME, "$relativePath%")
         } else {
             arrayOf(BACKUP_FILE_NAME)
         }
@@ -291,26 +298,33 @@ class PreferencesBackupRepository @Inject constructor(
         }
     }.getOrNull()
 
-    private fun readViaMediaStore(): BackupReadResult = try {
-        val uri = findMediaStoreUri()
-            ?: return BackupReadResult.NotFound("No config found in $RELATIVE_PATH_LABEL")
+    private fun readViaMediaStore(relativePath: String): BackupReadResult = try {
+        val label = "$relativePath$BACKUP_FILE_NAME"
+        val uri = findMediaStoreUri(relativePath)
+            ?: return BackupReadResult.NotFound("No config found in $label")
         val text = context.contentResolver.openInputStream(uri)?.use { stream ->
             stream.bufferedReader(Charsets.UTF_8).readText()
         } ?: return BackupReadResult.NeedsPermission(
             "Android scoped storage requires selecting $BACKUP_FILE_NAME after reinstall.",
         )
-        val parsed = parseBackupJson(text, source = RELATIVE_PATH_LABEL)
-            ?: return BackupReadResult.Error("Backup file in $RELATIVE_PATH_LABEL could not be parsed.")
+        val parsed = parseBackupJson(text, source = label)
+            ?: return BackupReadResult.Error("Backup file in $label could not be parsed.")
         BackupReadResult.Found(parsed)
     } catch (_: SecurityException) {
         BackupReadResult.NeedsPermission(
             "Android scoped storage blocked automatic read. Tap Restore / Retry to select $BACKUP_FILE_NAME.",
         )
     } catch (t: Throwable) {
-        BackupReadResult.Error("Could not read $RELATIVE_PATH_LABEL: ${t.message ?: "unknown error"}")
+        BackupReadResult.Error("Could not read $relativePath$BACKUP_FILE_NAME: ${t.message ?: "unknown error"}")
     }
 
     private fun directBackupFile(): File {
+        val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        val dir = File(docs, "Halide/Preferences")
+        return File(dir, BACKUP_FILE_NAME)
+    }
+
+    private fun legacyBackupFile(): File {
         val dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
         val dir = File(dcim, "Halide/Preferences")
         return File(dir, BACKUP_FILE_NAME)
@@ -323,17 +337,16 @@ class PreferencesBackupRepository @Inject constructor(
         true
     }.getOrDefault(false)
 
-    private fun readViaDirectFile(): BackupReadResult = try {
-        val file = directBackupFile()
+    private fun readViaDirectFile(file: File): BackupReadResult = try {
         if (!file.exists()) {
             BackupReadResult.NotFound("No config found in $RELATIVE_PATH_LABEL")
         } else if (!file.canRead()) {
             BackupReadResult.NeedsPermission(
-                "Permission needed to read $RELATIVE_PATH_LABEL. Tap Restore / Retry to select the file.",
+                "Permission needed to read ${file.path}. Tap Restore / Retry to select the file.",
             )
         } else {
             val parsed = parseBackupJson(file.readText(Charsets.UTF_8), source = RELATIVE_PATH_LABEL)
-                ?: return BackupReadResult.Error("Backup file in $RELATIVE_PATH_LABEL could not be parsed.")
+                ?: return BackupReadResult.Error("Backup file could not be parsed.")
             BackupReadResult.Found(parsed)
         }
     } catch (_: SecurityException) {
@@ -347,8 +360,9 @@ class PreferencesBackupRepository @Inject constructor(
     companion object {
         const val SCHEMA_VERSION = 1
         const val BACKUP_FILE_NAME = "halide_preferences.json"
-        const val RELATIVE_PATH = "DCIM/Halide/Preferences/"
-        const val RELATIVE_PATH_LABEL = "DCIM/Halide/Preferences/$BACKUP_FILE_NAME"
+        const val RELATIVE_PATH = "Documents/Halide/Preferences/"
+        const val RELATIVE_PATH_LABEL = "Documents/Halide/Preferences/$BACKUP_FILE_NAME"
+        private const val LEGACY_RELATIVE_PATH = "DCIM/Halide/Preferences/"
 
         fun formatTimestamp(epochMs: Long): String {
             if (epochMs <= 0L) return ""

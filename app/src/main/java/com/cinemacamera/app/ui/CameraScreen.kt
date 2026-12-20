@@ -60,6 +60,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -71,6 +72,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -79,6 +81,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -90,6 +95,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -111,6 +117,7 @@ import com.cinemacamera.domain.GalleryItem
 import com.cinemacamera.domain.GrainLevel
 import com.cinemacamera.domain.HalationLevel
 import com.cinemacamera.domain.NoiseReductionLevel
+import com.cinemacamera.domain.OutputMode
 import com.cinemacamera.domain.SensorInfo
 import com.cinemacamera.domain.SequenceTransport
 import com.cinemacamera.domain.StillCaptureFormat
@@ -183,13 +190,33 @@ fun CameraScreen(viewModel: MainViewModel) {
     val pendingCrash by viewModel.pendingCrash.collectAsState()
     val splashCompleted by viewModel.splashCompleted.collectAsState()
     val coachMarksCompleted by viewModel.coachMarksCompleted.collectAsState()
+    val dollyConfig by viewModel.dollyConfig.collectAsState()
+    val dollyRunning by viewModel.dollyRunning.collectAsState()
+    val dollyAfPromptVisible by viewModel.dollyAfPromptVisible.collectAsState()
 
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
-    var openSettingsToStudio by remember { mutableStateOf(false) }
+    var dollySheetOpen by remember { mutableStateOf(false) }
     var activeTopStrip by remember { mutableStateOf(ActiveTopStrip.NONE) }
     var liveElapsedTickMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var zoomExpanded by remember { mutableStateOf(false) }
     var zoomDragging by remember { mutableStateOf(false) }
+    val coachTargetBounds = remember { mutableStateMapOf<CoachMarkTarget, Rect>() }
+    var modePillBounds by remember { mutableStateOf<Rect?>(null) }
+    var shutterBounds by remember { mutableStateOf<Rect?>(null) }
+    val updateZoomShutterBounds: () -> Unit = {
+        val m = modePillBounds
+        val s = shutterBounds
+        when {
+            m != null && s != null -> coachTargetBounds[CoachMarkTarget.ZOOM_SHUTTER] = Rect(
+                left = minOf(m.left, s.left),
+                top = minOf(m.top, s.top),
+                right = maxOf(m.right, s.right),
+                bottom = maxOf(m.bottom, s.bottom),
+            )
+            s != null -> coachTargetBounds[CoachMarkTarget.ZOOM_SHUTTER] = s
+            m != null -> coachTargetBounds[CoachMarkTarget.ZOOM_SHUTTER] = m
+        }
+    }
 
     val activeSensor = remember(sensors, settings.sensorId) {
         sensors.firstOrNull { it.id == settings.sensorId } ?: sensors.firstOrNull()
@@ -263,16 +290,17 @@ fun CameraScreen(viewModel: MainViewModel) {
 
     BackHandler(
         enabled = feedbackDraft != null ||
+            dollyAfPromptVisible ||
+            dollySheetOpen ||
             activeSheet != ActiveSheet.NONE ||
             activeTopStrip != ActiveTopStrip.NONE ||
             zoomExpanded,
     ) {
         when {
             feedbackDraft != null -> viewModel.dismissFeedbackSheet()
-            activeSheet != ActiveSheet.NONE -> {
-                openSettingsToStudio = false
-                activeSheet = ActiveSheet.NONE
-            }
+            dollyAfPromptVisible -> viewModel.dismissDollyAfPrompt()
+            dollySheetOpen -> dollySheetOpen = false
+            activeSheet != ActiveSheet.NONE -> activeSheet = ActiveSheet.NONE
             activeTopStrip != ActiveTopStrip.NONE -> activeTopStrip = ActiveTopStrip.NONE
             zoomExpanded -> zoomExpanded = false
         }
@@ -290,25 +318,25 @@ fun CameraScreen(viewModel: MainViewModel) {
     val toggleTopStrip: (ActiveTopStrip) -> Unit = { strip ->
         zoomExpanded = false
         activeSheet = ActiveSheet.NONE
-        openSettingsToStudio = false
+        dollySheetOpen = false
         activeTopStrip = if (activeTopStrip == strip) ActiveTopStrip.NONE else strip
     }
     val toggleStudioSettings: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
-        openSettingsToStudio = false
+        dollySheetOpen = false
         activeSheet = if (activeSheet == ActiveSheet.STUDIO_SETTINGS) ActiveSheet.NONE else ActiveSheet.STUDIO_SETTINGS
     }
     val openDollyMovesSettings: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
-        openSettingsToStudio = true
-        activeSheet = ActiveSheet.STUDIO_SETTINGS
+        activeSheet = ActiveSheet.NONE
+        dollySheetOpen = true
     }
     val openFilmShelf: () -> Unit = {
         activeTopStrip = ActiveTopStrip.NONE
         zoomExpanded = false
-        openSettingsToStudio = false
+        dollySheetOpen = false
         activeSheet = ActiveSheet.FILM_SHELF
     }
     val handleShutterOrRecord: () -> Unit = {
@@ -363,7 +391,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         scopeConfigWaveform = scopeConfig.waveform,
                         waveform = waveform,
                         audioLevels = audioLevels,
-                        isDollyRunning = sequenceTransport == SequenceTransport.RUNNING,
+                        isDollyRunning = dollyRunning || sequenceTransport == SequenceTransport.RUNNING,
                         activeTopStrip = activeTopStrip,
                         zoomExpanded = zoomExpanded,
                         activeSheet = activeSheet,
@@ -375,7 +403,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         isLandscape = true,
                         topOverlayOffset = topBarHeightDp,
                         bottomOverlayOffset = 0.dp,
-                        deviceOrientationDeg = deviceOrientationDeg,
+                        deviceOrientationDeg = 0,
                         onDismissOverlays = {
                             activeTopStrip = ActiveTopStrip.NONE
                             zoomExpanded = false
@@ -402,6 +430,9 @@ fun CameraScreen(viewModel: MainViewModel) {
                             onOpenSettings = toggleStudioSettings,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
+                                .onGloballyPositioned { coords ->
+                                    coachTargetBounds[CoachMarkTarget.TOP_BAR] = coords.boundsInRoot()
+                                }
                                 .onSizeChanged { size ->
                                     topBarHeightDp = with(density) { size.height.toDp() }
                                 },
@@ -451,7 +482,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                     scopeConfigWaveform = scopeConfig.waveform,
                     waveform = waveform,
                     audioLevels = audioLevels,
-                    isDollyRunning = sequenceTransport == SequenceTransport.RUNNING,
+                    isDollyRunning = dollyRunning || sequenceTransport == SequenceTransport.RUNNING,
                     activeTopStrip = activeTopStrip,
                     zoomExpanded = zoomExpanded,
                     activeSheet = activeSheet,
@@ -491,6 +522,9 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onOpenSettings = toggleStudioSettings,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
+                            .onGloballyPositioned { coords ->
+                                coachTargetBounds[CoachMarkTarget.TOP_BAR] = coords.boundsInRoot()
+                            }
                             .onSizeChanged { size ->
                                 topBarHeightDp = with(density) { size.height.toDp() }
                             },
@@ -514,6 +548,7 @@ fun CameraScreen(viewModel: MainViewModel) {
                         isFrontFacing = isFrontFacing,
                         canSwitchCamera = canSwitchCamera,
                         onSelectStillFormat = { viewModel.setStillFormat(it) },
+                        onSelectVideoMode = { viewModel.setOutputMode(it) },
                         onToggleCameraFacing = { viewModel.toggleCameraFacing() },
                         onOpenFilmShelf = openFilmShelf,
                         onZoomDrag = { viewModel.setZoomFromSlider(it, commitSensor = false) },
@@ -523,6 +558,16 @@ fun CameraScreen(viewModel: MainViewModel) {
                         onShutterOrRecord = handleShutterOrRecord,
                         onModeSelect = selectCaptureMode,
                         onOpenGallery = { activeSheet = ActiveSheet.GALLERY },
+                        onFilmBounds = { coachTargetBounds[CoachMarkTarget.FILM_CANISTER] = it },
+                        onModeRowBounds = { coachTargetBounds[CoachMarkTarget.MODE_ROW] = it },
+                        onCaptureModeBounds = {
+                            modePillBounds = it
+                            updateZoomShutterBounds()
+                        },
+                        onShutterBounds = {
+                            shutterBounds = it
+                            updateZoomShutterBounds()
+                        },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .onSizeChanged { size ->
@@ -535,15 +580,36 @@ fun CameraScreen(viewModel: MainViewModel) {
 
         SheetHostOverlay(
             activeSheet = activeSheet,
-            openSettingsToStudio = openSettingsToStudio,
+            openSettingsToStudio = false,
             isLandscape = isLandscape,
             isCameraLive = isCameraLive,
             viewModel = viewModel,
             onDismiss = {
-                openSettingsToStudio = false
                 activeSheet = ActiveSheet.NONE
             },
         )
+
+        if (dollySheetOpen) {
+            DollyConfigSheet(
+                initialConfig = dollyConfig,
+                onSave = { config ->
+                    viewModel.saveDollyConfig(config)
+                    dollySheetOpen = false
+                },
+                onSaveAndRun = { config ->
+                    dollySheetOpen = false
+                    viewModel.runDollyMove(config)
+                },
+                onDismiss = { dollySheetOpen = false },
+            )
+        }
+
+        if (dollyAfPromptVisible) {
+            DollyAfLockPromptOverlay(
+                onLockFirst = { viewModel.dismissDollyAfPrompt() },
+                onRunAnyway = { viewModel.runDollyIgnoringAfLock() },
+            )
+        }
 
         feedbackDraft?.let { draft ->
             FeedbackSheet(
@@ -553,8 +619,16 @@ fun CameraScreen(viewModel: MainViewModel) {
             )
         }
 
-        if (splashCompleted && !coachMarksCompleted && activeSheet == ActiveSheet.NONE && feedbackDraft == null) {
+        if (
+            splashCompleted &&
+            !coachMarksCompleted &&
+            activeSheet == ActiveSheet.NONE &&
+            !dollySheetOpen &&
+            !dollyAfPromptVisible &&
+            feedbackDraft == null
+        ) {
             CameraCoachMarksOverlay(
+                targetBounds = coachTargetBounds,
                 onComplete = { viewModel.completeCoachMarks() },
             )
         }
@@ -1278,53 +1352,85 @@ private fun K1000ViewfinderStage(
             ) {
                 val viewfinderHeightDp = (maxHeight - topOverlayOffset - bottomOverlayOffset).coerceAtLeast(0.dp)
 
-                // Scopes oriented cleanly to landscape and placed on opposite sides of the frame
+                // Scopes oriented cleanly to landscape and placed side by side in the top-left corner
                 if (isLandscape) {
-                    if (isCine) {
-                        VuMeter(
-                            levels = audioLevels,
-                            compact = true,
+                    if (scopeConfigWaveform || isCine) {
+                        Row(
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(start = 10.dp)
-                                .width(84.dp)
-                                .height(44.dp),
-                        )
-                    }
-                    if (scopeConfigWaveform) {
-                        WaveformOverlay(
-                            data = waveform,
-                            compact = true,
-                            onClick = onOpenSettings,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 10.dp),
-                        )
+                                .align(Alignment.TopStart)
+                                .padding(top = topOverlayOffset + 10.dp, start = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            if (scopeConfigWaveform) {
+                                WaveformOverlay(
+                                    data = waveform,
+                                    compact = true,
+                                    onClick = onOpenSettings,
+                                )
+                            }
+                            if (isCine) {
+                                VuMeter(
+                                    levels = audioLevels,
+                                    compact = true,
+                                    modifier = Modifier
+                                        .width(88.dp)
+                                        .height(44.dp),
+                                )
+                            }
+                        }
                     }
                 } else if (isSideways) {
-                    // Phone is portrait-locked but held sideways (90°/270°): top & bottom edges become left & right sides
-                    if (isCine) {
-                        VuMeter(
-                            levels = audioLevels,
-                            compact = true,
+                    // Phone is portrait-locked but tilted sideways: place Waveform & Audio Monitor side by side
+                    // at the physical top-left corner of the landscape frame (90° -> TopStart, 270° -> BottomEnd).
+                    if (scopeConfigWaveform || isCine) {
+                        val scopeCorner = if (deviceOrientationDeg == 90) Alignment.TopStart else Alignment.BottomEnd
+                        val scopePadding = if (deviceOrientationDeg == 90) {
+                            Modifier.padding(top = topOverlayOffset + 10.dp, start = 10.dp)
+                        } else {
+                            Modifier.padding(bottom = bottomOverlayOffset + 46.dp, end = 10.dp)
+                        }
+                        Row(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = topOverlayOffset + 28.dp)
-                                .graphicsLayer { rotationZ = scopeRotation }
-                                .width(84.dp)
-                                .height(44.dp),
-                        )
-                    }
-                    if (scopeConfigWaveform) {
-                        WaveformOverlay(
-                            data = waveform,
-                            compact = true,
-                            onClick = onOpenSettings,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = bottomOverlayOffset + 28.dp)
-                                .graphicsLayer { rotationZ = scopeRotation },
-                        )
+                                .align(scopeCorner)
+                                .then(scopePadding)
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(
+                                        Constraints(
+                                            minWidth = 0,
+                                            maxWidth = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.maxWidth,
+                                            minHeight = 0,
+                                            maxHeight = constraints.maxWidth,
+                                        ),
+                                    )
+                                    layout(placeable.height, placeable.width) {
+                                        val x = (placeable.height - placeable.width) / 2
+                                        val y = (placeable.width - placeable.height) / 2
+                                        placeable.placeRelativeWithLayer(x, y) {
+                                            rotationZ = scopeRotation
+                                        }
+                                    }
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            if (scopeConfigWaveform) {
+                                WaveformOverlay(
+                                    data = waveform,
+                                    compact = true,
+                                    onClick = onOpenSettings,
+                                )
+                            }
+                            if (isCine) {
+                                VuMeter(
+                                    levels = audioLevels,
+                                    compact = true,
+                                    modifier = Modifier
+                                        .width(84.dp)
+                                        .height(44.dp),
+                                )
+                            }
+                        }
                     }
                 } else {
                     Column(
@@ -1397,13 +1503,14 @@ private fun K1000ViewfinderStage(
                     )
                 }
 
-                // Telemetry strip hides cleanly during orientation transitions (no mid-air rotation)
-                // and stretches full length of the viewfinder once settled in landscape.
-                var settledTelemetryDeg by remember { mutableStateOf(deviceOrientationDeg) }
-                LaunchedEffect(deviceOrientationDeg) {
-                    if (deviceOrientationDeg != settledTelemetryDeg) {
-                        delay(220L)
-                        settledTelemetryDeg = deviceOrientationDeg
+                // Telemetry strip stays horizontal in true landscape (effectiveDeg = 0),
+                // and stretches cleanly along the physical bottom edge when portrait-locked & tilted sideways.
+                val effectiveTelemetryDeg = if (isLandscape) 0 else deviceOrientationDeg
+                var settledTelemetryDeg by remember { mutableStateOf(effectiveTelemetryDeg) }
+                LaunchedEffect(effectiveTelemetryDeg) {
+                    if (effectiveTelemetryDeg != settledTelemetryDeg) {
+                        delay(180L)
+                        settledTelemetryDeg = effectiveTelemetryDeg
                     }
                 }
                 val telemetryAlignment = when (settledTelemetryDeg) {
@@ -1419,16 +1526,16 @@ private fun K1000ViewfinderStage(
                     activeSensor = activeSensor,
                     liveExposure = liveExposure,
                     isRawActive = engineState.isRawActive && (activeSensor?.supportsRaw != false),
-                    deviceOrientationDeg = deviceOrientationDeg,
+                    deviceOrientationDeg = effectiveTelemetryDeg,
                     stripLengthDp = viewfinderHeightDp,
                     modifier = Modifier
                         .align(telemetryAlignment)
                         .padding(
                             top = if (settledTelemetryDeg == 90 || settledTelemetryDeg == 270) topOverlayOffset else 0.dp,
                             bottom = if (settledTelemetryDeg == 90 || settledTelemetryDeg == 270) {
-                                bottomOverlayOffset * 0.5f
-                            } else {
                                 bottomOverlayOffset
+                            } else {
+                                bottomOverlayOffset + 8.dp
                             },
                         ),
                 )
@@ -1439,8 +1546,8 @@ private fun K1000ViewfinderStage(
 
 /**
  * ZONE 3 (Portrait): Black-to-transparent gradient control deck overlaid below telemetry strip:
- *   Row 1: Centered circular Format (`JPG`/`RAW`/`R+J`) | `PHOTO`/`VIDEO` pill | circular Selfie/Rear Camera icon
- *   Row 2: Centered Prime Lens Detent Pill
+ *   Row 1: Format left (`JPG/RAW/R+J` or `MP4/DNG`) | Zoom Selector center | Selfie/Rear toggle right
+ *   Row 2: Centered `PHOTO / VIDEO` pill (exact same height as zoom selector)
  *   Row 3: Borderless Film Canister (Left) | Brushed Chrome Shutter (Center) | Stacked Frames (Right)
  */
 @Composable
@@ -1459,6 +1566,7 @@ private fun K1000PortraitThumbDeck(
     isFrontFacing: Boolean,
     canSwitchCamera: Boolean,
     onSelectStillFormat: (StillCaptureFormat) -> Unit,
+    onSelectVideoMode: (OutputMode) -> Unit,
     onToggleCameraFacing: () -> Unit,
     onOpenFilmShelf: () -> Unit,
     onZoomDrag: (Float) -> Unit,
@@ -1468,6 +1576,10 @@ private fun K1000PortraitThumbDeck(
     onShutterOrRecord: () -> Unit,
     onModeSelect: (CaptureMode) -> Unit,
     onOpenGallery: () -> Unit,
+    onFilmBounds: (Rect) -> Unit = {},
+    onModeRowBounds: (Rect) -> Unit = {},
+    onCaptureModeBounds: (Rect) -> Unit = {},
+    onShutterBounds: (Rect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val bottomDeckGradient = remember {
@@ -1486,43 +1598,62 @@ private fun K1000PortraitThumbDeck(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Row 1: Center-aligned Circular Format Picker | PHOTO / VIDEO Mode Pill | Circular Selfie/Rear Camera Toggle
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
+            // Row 1: Left-aligned Format Picker (JPG/RAW/R+J or MP4/DNG) | Centered Zoom Selector | Right-aligned Camera Switch
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords -> onModeRowBounds(coords.boundsInRoot()) },
             ) {
-                K1000StillFormatButton(
-                    selectedFormat = settings.stillFormat,
-                    isRawSupported = isRawSupported,
-                    onSelectFormat = onSelectStillFormat,
+                Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                    if (isCine) {
+                        K1000VideoFormatButton(
+                            selectedMode = settings.outputMode,
+                            isRawSupported = isRawSupported,
+                            enabled = !isRecording,
+                            onSelectMode = onSelectVideoMode,
+                        )
+                    } else {
+                        K1000StillFormatButton(
+                            selectedFormat = settings.stillFormat,
+                            isRawSupported = isRawSupported,
+                            onSelectFormat = onSelectStillFormat,
+                        )
+                    }
+                }
+
+                K1000PrimeLensPill(
+                    topology = zoomTopology,
+                    currentZoom = uiZoomRatio,
+                    equivFocalMm = equivFocalMm,
+                    onZoomDrag = onZoomDrag,
+                    onZoomCommit = onZoomCommit,
+                    onSelectOpticalStop = onSelectOpticalStop,
+                    onExpandVernier = onExpandVernier,
+                    modifier = Modifier.align(Alignment.Center),
                 )
-                K1000CaptureModePill(
-                    captureMode = captureMode,
-                    isRecording = isRecording,
-                    onSelect = onModeSelect,
-                )
+
                 if (canSwitchCamera) {
                     K1000CameraFacingButton(
                         isFrontFacing = isFrontFacing,
                         enabled = !isRecording,
                         onClick = onToggleCameraFacing,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
 
-            // Row 2: Centered Zoom Selector Pill
-            K1000PrimeLensPill(
-                topology = zoomTopology,
-                currentZoom = uiZoomRatio,
-                equivFocalMm = equivFocalMm,
-                onZoomDrag = onZoomDrag,
-                onZoomCommit = onZoomCommit,
-                onSelectOpticalStop = onSelectOpticalStop,
-                onExpandVernier = onExpandVernier,
+            // Row 2: Centered PHOTO / VIDEO Mode Pill (consistent height with zoom selector)
+            K1000CaptureModePill(
+                captureMode = captureMode,
+                isRecording = isRecording,
+                onSelect = onModeSelect,
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    onCaptureModeBounds(coords.boundsInRoot())
+                },
             )
 
             // Row 3: 3-Column Thumb-Arc Primary Row
@@ -1541,6 +1672,9 @@ private fun K1000PortraitThumbDeck(
                         expanded = false,
                         onClick = onOpenFilmShelf,
                         buttonSize = 76.dp,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            onFilmBounds(coords.boundsInRoot())
+                        },
                     )
                 }
 
@@ -1554,6 +1688,9 @@ private fun K1000PortraitThumbDeck(
                         busy = isCapturingPhoto,
                         onClick = onShutterOrRecord,
                         buttonSize = 80.dp,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            onShutterBounds(coords.boundsInRoot())
+                        },
                     )
                 }
 
